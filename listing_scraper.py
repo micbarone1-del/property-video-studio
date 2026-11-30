@@ -671,7 +671,7 @@ def extract_listing(url: str, attempt_resolution_upgrade: bool = True) -> dict:
 # ── Uncategorized-photo fallback via existing vision QC ─────────────────────
 
 _VISION_DESCRIBE_PROMPT = (
-    "Look at this real estate photo and answer with TWO words: first WHAT it mainly shows, then WHAT KIND of picture it is.\n\n"
+    "Look at this real estate photo and answer with THREE words: first WHAT it mainly shows, then WHAT KIND of picture it is, then HOW it is rotated.\n\n"
     "FIRST word (exactly one of these):\n"
     "- exterior: the building's exterior walls and windows seen from the street OR from an inner courtyard. If the main subject is the building's outer walls, it is exterior even if a courtyard is visible.\n"
     "- living: only when a sofa, lounge or dining table is the main subject.\n"
@@ -699,7 +699,11 @@ _VISION_DESCRIBE_PROMPT = (
     "of the scene itself (on a wall, a door, a product) is NOT marked: that is photo.\n"
     "- render: a drawing, an architectural render, a CGI image, a 3D visualisation or a sketch (even if it looks realistic, with perfect colours, "
     "people drawn as silhouettes or a computer-generated sky and plants).\n\n"
-    "Answer with ONLY two words, for example: kitchen photo"
+    "THIRD word: upright, sideways or inverted. This is ONLY about how the picture is ROTATED, never about the room or the photographer's style.\n"
+    "- upright: the picture is the right way up: the floor is at the bottom, the ceiling or sky at the top, walls and door frames are vertical. A slightly tilted horizon or a deliberate wide-angle look is still upright. If you are not sure, answer upright.\n"
+    "- sideways: the picture is turned by a quarter turn: the floor, the ground or the ceiling is along the LEFT or RIGHT edge, and walls, door frames, tubs or furniture that should be vertical run horizontally.\n"
+    "- inverted: the picture is upside down: the floor or ground is at the TOP and the ceiling or sky at the bottom.\n\n"
+    "Answer with ONLY three words, for example: kitchen photo upright"
 )
 DESCRIBE_WHAT = ("exterior", "living", "kitchen", "bedrooms", "bathrooms", "outdoor", "emptyroom", "hall", "stairs", "floorplan", "shared", "parking",
                  "storage", "closet", "cellar", "aerial", "detail", "other")
@@ -771,7 +775,22 @@ def vision_model() -> str:
 
 def _answer_line_suffix(words: int) -> str:
     return ("\n\nYou may write ONE short sentence of reasoning first. Then finish with ONE final line of exactly this form, with exactly "
-            + ("TWO words after the colon: ANSWER: <kind> <source>" if words == 2 else "ONE word after the colon: ANSWER: <word>"))
+            + ("THREE words after the colon: ANSWER: <kind> <source> <orientation>" if words == 3 else
+               "TWO words after the colon: ANSWER: <kind> <source>" if words == 2 else "ONE word after the colon: ANSWER: <word>"))
+
+
+def _vision_one_word_from_bytes(content: bytes, label: str, prompt: str, words: int = 1) -> tuple:
+    """2026-11-30: the sending half of _vision_one_word for a photo we already HAVE (manual upload: bytes, no URL). Same sender, same model branch.
+    (word, ok): ok is False only when the call itself failed."""
+    try:
+        b64 = _image_b64_for_vision(content)
+    except Exception as e:
+        log.warning(f"[Scraper] Vision question failed for {label}: {e}")
+        return "", False
+    vm = vision_model()
+    if not vm:
+        return _vision_word_from_b64([b64], prompt, label, words=words)
+    return _vision_word_from_b64([b64], prompt + _answer_line_suffix(words), label, words=words, max_tokens=VISION_REASONING_TOKENS, marker="answer:", model=vm)
 
 
 def _vision_one_word(image_url: str, fallback_url: str, prompt: str, words: int = 1) -> tuple:
@@ -802,16 +821,36 @@ def _describe_photo(image_url: str, fallback_url: str = None) -> tuple:
     hit = _describe_cache.get(image_url)
     if hit is not None:
         return hit
-    word, ok = _vision_one_word(image_url, fallback_url, _VISION_DESCRIBE_PROMPT, words=2)
+    word, ok = _vision_one_word(image_url, fallback_url, _VISION_DESCRIBE_PROMPT, words=3)
     if not ok:
         return "other", "photo", False
+    what, source, _orientation = _parse_describe(word)
+    _describe_cache[image_url] = (what, source, True)
+    return what, source, True
+
+
+ORIENTATIONS = ("upright", "sideways", "inverted")
+
+
+def _parse_describe(word: str) -> tuple:
+    """(what, source, orientation) from the answer words of _VISION_DESCRIBE_PROMPT. The first two words are read exactly as before (the ONE parser, shared by
+    the URL path and the manual path). 2026-11-30: the THIRD word is the orientation; missing or unknown = upright (an unclear answer is never a problem)."""
     toks = word.split()
     what = toks[0] if toks and toks[0] in DESCRIBE_WHAT else "other"
     source = "render" if len(toks) > 1 and toks[1] in ("render", "illustration", "rendering", "drawing", "sketch") else ("banner" if len(toks) > 1 and toks[1] == "banner" else ("marked" if len(toks) > 1 and toks[1] == "marked" else "photo"))
     if toks and toks[0] in ("render", "illustration"):
         what, source = "other", "render"
-    _describe_cache[image_url] = (what, source, True)
-    return what, source, True
+    orientation = toks[2] if len(toks) > 2 and toks[2] in ORIENTATIONS else "upright"
+    return what, source, orientation
+
+
+def _describe_photo_bytes(content: bytes, label: str = "") -> tuple:
+    """The same ONE question as _describe_photo, for a photo we already have (manual upload). (what, source, orientation, ok). Not cached."""
+    word, ok = _vision_one_word_from_bytes(content, label, _VISION_DESCRIBE_PROMPT, words=3)
+    if not ok:
+        return "other", "photo", "upright", False
+    what, source, orientation = _parse_describe(word)
+    return what, source, orientation, True
 
 
 def _classify_photo_vision(image_url: str, fallback_url: str = None) -> tuple:
@@ -1183,11 +1222,20 @@ def _confirm_render(image_url: str, fallback_url: str = None) -> tuple:
         fetched = fetch_photo_bytes(image_url, fallback_url, timeout=15)
         if not fetched["ok"]:
             raise RuntimeError(fetched["error"])
-        b64 = _image_b64_for_vision(fetched["content"], RENDER_SECOND_LOOK_SIDE)
     except Exception as e:
         log.warning(f"[Scraper] Render second look failed for {image_url}: {e}")
         return True, False
-    word, ok = _vision_word_from_b64([b64], _RENDER_SECOND_LOOK_PROMPT, image_url, words=1, model=vision_model())
+    return _confirm_render_bytes(fetched["content"], image_url)
+
+
+def _confirm_render_bytes(content: bytes, label: str = "") -> tuple:
+    """The second look itself, on bytes (2026-11-30: shared by the URL path above and the manual feedback). (is_render, ok)."""
+    try:
+        b64 = _image_b64_for_vision(content, RENDER_SECOND_LOOK_SIDE)
+    except Exception as e:
+        log.warning(f"[Scraper] Render second look failed for {label}: {e}")
+        return True, False
+    word, ok = _vision_word_from_b64([b64], _RENDER_SECOND_LOOK_PROMPT, label, words=1, model=vision_model())
     return (word.startswith("render") or not ok), ok
 
 
@@ -1398,6 +1446,60 @@ def photo_usability(content: bytes) -> dict:
     if max(w, h) < MIN_PHOTO_LONG_SIDE:
         return {"ok": False, "width": w, "height": h, "reason": f"foto troppo piccola: {w}x{h} px (lato lungo minimo {MIN_PHOTO_LONG_SIDE} px)"}
     return {"ok": True, "width": w, "height": h, "reason": None}
+
+
+def selection_feedback(content: bytes, label: str = "") -> dict:
+    """2026-11-30 (Michele): the MANUAL workflow's selection feedback. In a manual job the operator picks the photos, so the app can only SAY what it sees. It asks
+    the SAME questions the URL selection asks, through the SAME functions (photo_usability, _describe_photo_bytes, _confirm_render_bytes, assess_photo_quality),
+    on the photo as the video will receive it (EXIF applied, photo_format.open_upright). Never raises; a failed or unclear check adds nothing ("unknown" is never a problem).
+    Returns {"issues": [{"code", "level": "block"|"warn", "message"}], "block": bool}. block = rotated / upside down, a sale banner, a portal or agency mark;
+    warn = low resolution, poor technical quality, a render. Categories the URL selection drops (aerial, shared...) are NOT reported: the operator chose this photo."""
+    issues = []
+    try:
+        import io, photo_format
+        img, _changed = photo_format.open_upright(content)
+        buf = io.BytesIO(); img.save(buf, format="JPEG", quality=92)
+        upright = buf.getvalue()
+    except Exception as e:
+        log.warning(f"[Scraper] Selection feedback: could not open {label}: {e}")
+        return {"issues": [], "block": False}
+    use = photo_usability(upright)
+    if not use["ok"] and use["width"]:
+        issues.append({"code": "low_resolution", "level": "warn",
+                       "message": f"Risoluzione bassa: {use['width']}x{use['height']} px (sotto i {MIN_PHOTO_LONG_SIDE} px sul lato lungo). Il video potrebbe risultare sgranato."})
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_desc = ex.submit(_describe_photo_bytes, upright, label)
+        f_qual = ex.submit(assess_photo_quality, upright, label)
+        try:
+            what, source, orientation, ok = f_desc.result()
+        except Exception as e:
+            log.warning(f"[Scraper] Selection feedback (describe) failed for {label}: {e}")
+            what, source, orientation, ok = "other", "photo", "upright", False
+        try:
+            quality = f_qual.result()
+        except Exception as e:
+            log.warning(f"[Scraper] Selection feedback (quality) failed for {label}: {e}")
+            quality = {"verdict": "unknown"}
+    if ok:
+        if orientation == "sideways":
+            issues.append({"code": "rotated", "level": "block", "message": "La foto sembra ruotata di lato: caricala dritta (o toglila) prima di generare."})
+        elif orientation == "inverted":
+            issues.append({"code": "upside_down", "level": "block", "message": "La foto sembra capovolta: caricala dritta (o toglila) prima di generare."})
+        if source == "banner":
+            issues.append({"code": "banner", "level": "block", "message": "Sulla foto c'è un banner (es. VENDUTO, RISERVATO): usa una foto senza banner."})
+        elif source == "marked":
+            issues.append({"code": "marked", "level": "block", "message": "Sulla foto c'è un watermark o un logo (portale o agenzia): usa una foto senza marchio."})
+        elif source == "render":
+            confirmed = True
+            if what in INTERIOR_CATEGORIES and render_second_look_enabled():
+                confirmed, _ok2 = _confirm_render_bytes(upright, label)      # same second look as the URL selection: an interior called a render must be confirmed
+            if confirmed:
+                issues.append({"code": "render", "level": "warn", "message": "La foto sembra un render o un'illustrazione, non una foto vera: il video potrebbe venire male."})
+    if quality.get("verdict") in PHOTO_QUALITY_POOR:
+        issues.append({"code": "poor_quality", "level": "warn",
+                       "message": "Qualità tecnica scarsa (" + ("sfocata" if quality["verdict"] == "soft" else "a blocchi/pixelata") + "): il video potrebbe risultare di bassa qualità."})
+    return {"issues": issues, "block": any(i["level"] == "block" for i in issues)}
 
 
 def download_photo(photo_url: str, output_dir: Path, filename_stem: str, fallback_url: str = None) -> dict:
