@@ -21,6 +21,9 @@ from pathlib import Path
 SIDECAR_SUFFIX = ".model.json"
 
 
+FROZEN_MARKER = ".ids_frozen"
+
+
 def is_fal_substitute(used_model, model_tier):
     """True when a clip came from fal.ai instead of the provider the tier is
     meant to use: any '-fallback' model, the LTX emergency model, or (for the
@@ -99,16 +102,46 @@ def used_model_of(clip_path):
     return (meta or {}).get("model")
 
 
+def legacy_allowed(job_dir):
+    """2026-11-30: the by-position fallback (scene_NNN.mp4 for scene N) is only valid while the scene order has never changed.
+    Once ids are frozen (freeze_ids, called before any add/remove/reorder of scenes) a missing scene_id file means 'no clip',
+    never 'the clip that happens to sit at this position' (job 575efc11: facade kept, bedroom lost)."""
+    return not (Path(job_dir) / "clips" / FROZEN_MARKER).exists()
+
+
+def freeze_ids(job_dir, scenes_config):
+    """Bind every scene of the CURRENT scenes_config to its own files while positions are still right: copy (never move)
+    scene_NNN.mp4 / scene_NNN.mp3 to <scene_id>.mp4 / .mp3 when the id file is missing, then write the marker that turns the
+    by-position fallback off for this job. Call it BEFORE scenes_config is replaced. Returns the list of copied files."""
+    import shutil
+    job_dir = Path(job_dir)
+    done = []
+    for i, sc in enumerate(scenes_config or []):
+        sid = (sc or {}).get("scene_id")
+        if not sid:
+            continue
+        for sub, ext in (("clips", ".mp4"), ("audio", ".mp3")):
+            dst = job_dir / sub / f"{sid}{ext}"
+            src = job_dir / sub / f"scene_{i:03d}{ext}"
+            if not dst.exists() and src.exists():
+                shutil.copy2(str(src), str(dst))
+                done.append(dst.name)
+    (job_dir / "clips").mkdir(parents=True, exist_ok=True)
+    (job_dir / "clips" / FROZEN_MARKER).write_text("scene ids frozen; by-position fallback off\n")
+    return done
+
+
 def clip_file_for_scene(job_dir, scene_index, scene_id=None):
-    """The ONE resolver for 'which file is this scene's clip'. Same order the
-    reassemble step uses: the scene's stable scene_id file first (a rework
-    writes a new scene_id), then the legacy scene_NNN.mp4. Returns None if
-    neither exists."""
+    """The ONE resolver for 'which file is this scene's clip'. The scene's stable scene_id file first (a rework writes a
+    new scene_id), then, only for jobs whose scene order never changed (legacy_allowed), the legacy scene_NNN.mp4.
+    Returns None if neither exists."""
     clips = Path(job_dir) / "clips"
     if scene_id:
         p = clips / f"{scene_id}.mp4"
         if p.exists():
             return p
+    if not legacy_allowed(job_dir):
+        return None
     p = clips / f"scene_{int(scene_index):03d}.mp4"
     return p if p.exists() else None
 
