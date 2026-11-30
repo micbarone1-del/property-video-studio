@@ -1533,3 +1533,13 @@ Regole di Michele: (1) NESSUNO step manuale nel flusso: escalation = notifica/au
 - P11: fake instance as pvsdev (own folder, own venv, no real keys), tests through the API; spending only with Michele's ok.
 - P10 (return): remove /etc/sudoers.d/pvsdev, /usr/local/bin/pvs-deploy and pvs-status, `apt remove claude-code` and /etc/apt/sources.list.d/claude-code.list, user pvsdev (its home holds only its working copy and token; revoke the GitHub token first). Do NOT revert .env to 644.
 - Update `ARCHITECTURE.md`: server in screen (not systemd), plan P scripts, `.env` mode.
+
+## 2026-11-30 (DOC-2026-11-30f) - after P11
+- P11: built and tested on a branch, waiting for Michele's merge. Local access from the iPad is not decided; port 8001 must not be opened to the internet.
+- OPEN, numpy: `requirements.txt` pins numpy 1.26.4 but the production venv has 2.5.1, so a rebuild from requirements.txt would not reproduce production. Neither was touched. Decide which version is right and test it before changing either.
+- OPEN, fake network leak: `agency_logo.py` (fetch_logo_bytes) downloads with urllib, which `fake_providers` does not replace (it covers `requests`, fal_client, anthropic, smtplib). An `agency_logo_url` on the fake instance makes a REAL outbound request. Own LETTURA needed; until then no logos in fake tests. Same check for other network libraries (the Whisper model download).
+- OPEN: the word-timing checks need the Whisper model for pvsdev (free download, to be decided); until then they are NOT RUN, never PASS.
+- OPEN: test_data_dir D3 fails (it expects one module to read PVS_DATA_DIR, several do); failed before P11 too. Decide: fix the code or the expectation.
+- STILL OPEN: P1e in fake_partial_clips.py (since 2026-11-20); fake_failure_paths T1 still expects `failed` while the job stays awaiting_approval (risk accepted 2026-11-20): align the test with the decision.
+- OPEN, privacy: `maintenance_alert_emails.json` is tracked in the public repo and holds an e-mail address. The alerts read it, so moving it is a change of its own; it stays in the git history anyway.
+- OPEN: CLAUDE.md still says the register is only in the claude.ai project: point it to `registro-operativo.md`. ARCHITECTURE.md update: see DOC-2026-11-30e.

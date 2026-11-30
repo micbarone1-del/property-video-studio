@@ -12,14 +12,16 @@ Safety: refuses to run unless /health says fake_providers true; own partner and 
 import os, sys, json, time, uuid, random, threading, http.server, tempfile
 from pathlib import Path
 
-STATE = Path("/var/www/pvs_fake_state")
-JOBS = Path("/var/www/pvs_fake_jobs")
+STATE = Path(os.getenv("PVS_FAKE_DIR") or "/var/www/pvs_fake_state")   # same variables and defaults as start_fake.sh
+JOBS = Path(os.getenv("PVS_JOBS_DIR") or "/var/www/pvs_fake_jobs")
 os.environ["PVS_DATA_DIR"] = str(STATE / "data")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 BASE = "http://127.0.0.1:8001"
 KEYFILE = STATE / "failure_key.txt"
 RES = []
-_k = [l.split('=', 1)[1].strip().strip(chr(34) + chr(39) + ' ') for l in open('/var/www/property-video-studio/.env') if l.startswith('UI_ACCESS_KEY=')]
+_k = [os.getenv('UI_ACCESS_KEY', '').strip()]   # the environment first (pvsdev cannot read the production .env), then the file
+if not _k[0]:
+    _k = [l.split('=', 1)[1].strip().strip(chr(34) + chr(39) + ' ') for l in open('/var/www/property-video-studio/.env') if l.startswith('UI_ACCESS_KEY=')]
 OPH = {'X-Access-Key': _k[0]} if _k else {}
 
 

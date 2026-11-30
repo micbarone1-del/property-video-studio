@@ -888,3 +888,26 @@ Righe FMEA non ri-valutate (da proporre a Michele).
 | Giro reale del ciclo nel cron di produzione (versione precedente) | 102 scene, 0 regole, nessun errore | PASS (1 giro; versione attuale: primo giro 26/11) |
 | Istanza finta con codice attuale, job 85a36151 | done, QC 6/6, nessun learn_*, 0 Traceback | PASS (flusso, non qualita') |
 | Avvisi con mail e push veri; regola applicata in generazione; job vero col codice nuovo | | NON ESEGUITO |
+
+## 2026-11-30 (DOC-2026-11-30f) - P11: fake instance as pvsdev (branch, test tooling only)
+Changed: `start_fake.sh`, `fake_failure_paths.py` (the other three fake scripts inherit its paths; `fake_webhook_fail.py` restarts `start_fake.sh`). No production module changed. Evidence: command output of 2026-11-30, register blocks 70-80.
+| Test | What | Result |
+|---|---|---|
+| T1 | `/health` says `fake_providers:true` | PASS |
+| T2 | port 8001 listens on 127.0.0.1 only | PASS |
+| T3 | refuses the default jobs/ folder of the copy, and a start without its own data folder | PASS (both refused) |
+| T4 | `/operator/status` without key 403, with key 200 (only this endpoint checked; previews, downloads, /v1 are exempt by design) | PASS |
+| T5 | manual job, 6 synthetic photos, no logo, no voice: done, 1920x1080, 27.5 s, 6 fake Luma calls | first run FAIL (error in the one-off test script: wrong file name, Kling tier); corrected, rerun PASS |
+| T6 fake_failure_paths | T3 and T2 all PASS; T1 (every clip fails) 4 checks FAIL: the job stays awaiting_approval (T1 = risk accepted 2026-11-20) | 17 PASS / 4 FAIL |
+| T6 fake_partial_clips | P1e FAIL = known defect of the test (2026-11-20), same 11/1 result | 11 PASS / 1 FAIL |
+| T6 fake_idempotency | I1-I4 | 10/10 PASS |
+| T6 fake_webhook_fail | W1-W9 with a restart in the middle | 10/10 PASS |
+| T7 | production commit, process (pid, start time) and HTTP 200 unchanged; no pvsdev-owned file and nothing writable for pvsdev under /var/www | PASS |
+| T8 | with no variables: same jobs/state folders, 0.0.0.0, port 8001; the log moves (approved). Variable defaults evaluated; NOT started as root | PASS (defaults only) |
+| T9 | bash -n, py_compile PASS; test_data_dir 4/5: D3 FAIL, identical before the change | PASS / 4 of 5 |
+| T10 | 71 package versions identical to the production venv, pip check clean | PASS |
+| Word-timing checks (Whisper) | model not installed, download blocked (HF_HUB_OFFLINE=1) | NOT RUN |
+| Partner logo download | not captured by the fake (urllib), no logos used | NOT RUN |
+- First T6 run: 17/4, 8/4, 8/2 with LUMA_DIRECT, FAL_FALLBACK_ENABLED and mail login missing. INVALID as evidence (no direct Luma call, no mail; some PASS were empty). Settings added outside the repo, code unchanged, all rerun.
+- Outbound connections: sampled every 0.5 s during T6 and the first T5 (0.2 s on the T5 rerun): none seen. Short connections can be missed, so this is not a proof of none.
+- FMEA: F46 (test traffic pollutes production) has one more control, a separate user that cannot write to production. Open gap: agency_logo via urllib. S/O/D NOT re-scored (Michele reviews).
