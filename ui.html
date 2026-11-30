@@ -1480,6 +1480,32 @@ function confirmBelowStandard() {
   if (cfg.length >= standardVideo.min_scenes && secs >= standardVideo.min_secs) return true;
   return confirm(`Questo video avrà ${cfg.length} scene e ${secs} secondi, sotto il minimo standard (${standardVideo.min_scenes} scene, ${standardVideo.min_secs} secondi).\n\nContinuare comunque?`);
 }
+// 2026-11-30 (Michele): MANUAL workflow selection feedback. The operator picks the photos, so the app only says what it sees (POST /analyse-image -> data.feedback).
+// A photo that is rotated / upside down or carries a banner or a mark BLOCKS the start; low resolution, poor quality or a render only ask for a confirmation.
+// A photo whose analysis failed has no feedback and never blocks. The UI only: a direct API call is not stopped here.
+function photoFeedbackLines() {
+  const blocks = [], warns = [];
+  files.forEach((f, i) => {
+    const fb = sceneAnalysis[i] && sceneAnalysis[i].feedback;
+    if (!fb || !fb.issues) return;
+    fb.issues.forEach(it => (it.level === 'block' ? blocks : warns).push(`Scena ${i + 1} (${f.name}): ${it.message}`));
+  });
+  return { blocks, warns };
+}
+function confirmPhotoFeedback() {
+  const { blocks, warns } = photoFeedbackLines();
+  if (blocks.length) { alert('Non posso proseguire con queste foto:\n\n' + blocks.join('\n') + '\n\nCorreggi o togli la scena, poi riprova.'); return false; }
+  const pending = files.map((f, i) => (sceneAnalysis[i] && sceneAnalysis[i].analysing) ? i + 1 : 0).filter(Boolean);
+  if (pending.length) warns.push(`Analisi delle foto ancora in corso (scene ${pending.join(', ')}): i controlli non sono completi.`);
+  if (warns.length) return confirm(warns.join('\n') + '\n\nContinuare comunque?');
+  return true;
+}
+function feedbackHtml(ai) {
+  const fb = ai && ai.feedback;
+  if (!fb || !fb.issues || !fb.issues.length) return '';
+  return '<div class="sc-feedback">' + fb.issues.map(it =>
+    `<div style="font-size:.72rem;margin-top:3px;color:${it.level === 'block' ? 'var(--danger)' : 'var(--warn)'}">${it.level === 'block' ? '⛔' : '⚠️'} ${it.message}</div>`).join('') + '</div>';
+}
 async function loadTtsVoices() {
   loadInfraCost();
   loadStandardVideo();
@@ -2249,6 +2275,12 @@ async function analyseImage(index) {
 
     const label = spaceLabel(data.v7_space_type || data.space_type) + (data.confidence < 0.7 ? ' ?' : '');
     updateSceneBadge(index, 'ok', `🏠 ${label}`);
+    if (card) {      // 2026-11-30: selection feedback under the name (renderScenes draws it again after a move / removal, from sceneAnalysis)
+      const nameDiv = card.querySelector('.sc-name');
+      const old = card.querySelector('.sc-feedback');
+      if (old) old.remove();
+      if (nameDiv) nameDiv.insertAdjacentHTML('afterend', feedbackHtml(data));
+    }
 
 
   } catch(e) {
@@ -2483,6 +2515,7 @@ function renderScenes() {
         <div>
           <div class="sc-num">Scena ${i+1} <span style="opacity:.6">(scene_${String(i).padStart(3,'0')})</span></div>
           <div class="sc-name">${file.name} ${badge} ${statusBadge}</div>
+          ${feedbackHtml(ai)}
         </div>
         ${reworkBtn}
         <button class="sc-remove" onclick="removeScene(${i})">✕</button>
@@ -2989,6 +3022,7 @@ genBtn.addEventListener('click', async () => {
 
 
     if (jobStatus === 'draft') {
+      if (!confirmPhotoFeedback()) return;
       if (!confirmBelowStandard()) return;
       genBtn.disabled    = true;
       genBtn.textContent = 'Avvio generazione…';
@@ -3058,6 +3092,7 @@ genBtn.addEventListener('click', async () => {
 
 
   // Full new job — reset all rework state
+  if (!confirmPhotoFeedback()) return;
   if (!confirmBelowStandard()) return;
   Object.keys(sceneUserData).forEach(i => {
     if (sceneUserData[i]) sceneUserData[i].rework_open = false;
