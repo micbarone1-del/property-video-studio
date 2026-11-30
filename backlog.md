@@ -1525,3 +1525,11 @@ Regole di Michele: (1) NESSUNO step manuale nel flusso: escalation = notifica/au
 - Correction of an earlier statement: clip-QC details ARE persisted (`job["qc_results"]` in job_meta.json, index-based, a rework replaces the previous result); "QC uses Haiku" is false: the clip QC uses claude-sonnet-5-5. PVS_QUALITY_MODELS in .env has only Haiku 4.5.
 - Small items seen: low-resolution stored images in job 575efc11 (scene_000 620x348, scene_006 600x337); old `KeyError: 'RGBA'` traceback (see status.md); Opus requests R2 (job 4724f243 log lines) and R3 (flag/reject QC table) not run.
 - PROCESS: the one-line log addition (commit 3503b7c) went to main without a LETTURA entry or a branch/Opus review (declared in the register); every code change must go to a branch first (Opus rule N3).
+
+## 2026-11-30 (DOC-2026-11-30e) - plan P: what is left
+- P7 part 2: Michele logs Claude Code in as pvsdev (browser step), starts it in tmux with `claude --remote-control "PVS"`; then the Opus session drives it. Check that the session can read the project docs (claude/controlli-opus.md, claude/registro-operativo.md) or decide how to give it the sections it needs.
+- Run `pvs-deploy` once for real on a docs-only release and register the result (not proven yet); test its refusal path with a job in progress on the fake instance, never on a real job.
+- GitHub ruleset on `main` (pull request required) so the pvsdev token cannot push to main; the release runs main as root.
+- P11: fake instance as pvsdev (own folder, own venv, no real keys), tests through the API; spending only with Michele's ok.
+- P10 (return): remove /etc/sudoers.d/pvsdev, /usr/local/bin/pvs-deploy and pvs-status, `apt remove claude-code` and /etc/apt/sources.list.d/claude-code.list, user pvsdev (its home holds only its working copy and token; revoke the GitHub token first). Do NOT revert .env to 644.
+- Update `ARCHITECTURE.md`: server in screen (not systemd), plan P scripts, `.env` mode.
