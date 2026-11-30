@@ -1472,6 +1472,25 @@ async function loadStandardVideo() {
     if (res.ok) standardVideo = await res.json();
   } catch (e) {}
 }
+// 2026-11-30 (Michele): a generation / reassembly is refused (409) when the narration does not fit the scenes. The operator may force it
+// (recorded by the server) or remove the narration (video without audio). Same text as narration.SYNC_BLOCK_PREFIX (test_narration_gate.py checks it).
+const NARRATION_BLOCK_PREFIX = 'NARRAZIONE NON SINCRONIZZATA';
+async function removeNarrationNow(jobId) {
+  try {
+    const r = await authFetch(`${API_BASE}/jobs/${jobId}/narration/remove`, { method: 'POST' });
+    if (!r.ok) { let d = `Errore ${r.status}`; try { d = (await r.json()).detail || d; } catch (_) {} showError(d); return; }
+    activeJobId = jobId; startPolling(jobId);
+  } catch (e) { showError(e.message); }
+}
+// res: a response; resend(force) sends the same request again. Returns the response to go on with, or null (cancelled / narration removed).
+async function handleNarrationBlock(res, resend, jobId) {
+  if (res.status !== 409) return res;
+  let detail = ''; try { detail = (await res.clone().json()).detail || ''; } catch (_) {}
+  if (!String(detail).startsWith(NARRATION_BLOCK_PREFIX)) return res;
+  if (confirm(detail + '\n\nOK = forzare comunque (resta registrato). Annulla = altre opzioni.')) return await resend(true);
+  if (currentJobStatus !== 'draft' && confirm('Rimuovere la narrazione e rimontare il video SENZA audio? Non costa niente, il file audio resta. Poi premi di nuovo "Genera video".')) await removeNarrationNow(jobId);
+  return null;
+}
 // 2026-11-30 (Michele): before a generation starts, warn (never block) when the video has fewer scenes or seconds than the standard. The operator decides.
 function confirmBelowStandard() {
   if (!standardVideo) return true;
@@ -2645,7 +2664,10 @@ async function addSceneNewSolid(file, sceneConfig) {
 
 
   try {
-    const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/scenes`, { method: 'POST', body: fd });
+    let res = await authFetch(`${API_BASE}/jobs/${currentJobId}/scenes`, { method: 'POST', body: fd });
+    const _addJobId = currentJobId;
+    res = await handleNarrationBlock(res, f => { if (f) fd.append('force_narration', '1'); return authFetch(`${API_BASE}/jobs/${_addJobId}/scenes`, { method: 'POST', body: fd }); }, _addJobId);
+    if (!res) return;
     if (res.status === 409) {
       const e = await res.json();
       showError(`⚠ ${e.detail}`);
@@ -3037,7 +3059,10 @@ genBtn.addEventListener('click', async () => {
       progSec.style.display = 'block';
       updateProgress(5, 'Applicazione nuova narrazione al video…');
       try {
-        const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/narration/reassemble`, { method: 'POST' });
+        const _reJob = currentJobId;
+        let res = await authFetch(`${API_BASE}/jobs/${_reJob}/narration/reassemble`, { method: 'POST' });
+        res = await handleNarrationBlock(res, f => authFetch(`${API_BASE}/jobs/${_reJob}/narration/reassemble${f ? '?force_narration=1' : ''}`, { method: 'POST' }), _reJob);
+        if (!res) { genBtn.disabled = false; genBtn.textContent = 'Genera video'; return; }
         if (!res.ok) {
           let detail = `Errore ${res.status}`;
           try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
@@ -3156,7 +3181,9 @@ async function submitRework(reworkScenes) {
 
 
   try {
-    const res = await authFetch(`${API_BASE}/jobs/${targetJobId}/scenes/redo-batch`, { method:'POST', body:fd });
+    let res = await authFetch(`${API_BASE}/jobs/${targetJobId}/scenes/redo-batch`, { method:'POST', body:fd });
+    res = await handleNarrationBlock(res, f => { if (f) fd.append('force_narration', '1'); return authFetch(`${API_BASE}/jobs/${targetJobId}/scenes/redo-batch`, { method:'POST', body:fd }); }, targetJobId);
+    if (!res) { genBtn.disabled = false; genBtn.textContent = 'Genera video'; return; }
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
       try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
