@@ -37,7 +37,7 @@ p = ls._VISION_DESCRIBE_PROMPT
 check("O10 classifier: aerial / drone / satellite are NOT exterior or outdoor -> other", "- aerial:" in p and "drone" in p.lower() and "NOT aerial" in p)
 check("O11 classifier: landmark or monument from outside the property is excluded", "landmark or monument" in p)
 check("O12 classifier: the view from the home's OWN window / balcony is still allowed", "view FROM A WINDOW of this home" in p and "this home's own balcony, terrace or window" in p)
-check("O13 classifier still ends with the two-word answer line", p.rstrip().endswith("Answer with ONLY two words, for example: kitchen photo"))
+check("O13 classifier ends with the three-word answer line (2026-11-30: kind, source, orientation)", p.rstrip().endswith("Answer with ONLY three words, for example: kitchen photo upright"))
 check("O14 room prompt: an aerial photo is other_exterior, not building_exterior", "aerial or drone photo" in va.ROOM_PROMPT and "other_exterior" in va.ROOM_PROMPT.split("aerial or drone photo")[1][:120])
 print(f"\nRESULT: {'ALL PASS' if not fails else 'FAILURES'} ({total - len(fails)}/{total})")
 sys.exit(1 if fails else 0)
