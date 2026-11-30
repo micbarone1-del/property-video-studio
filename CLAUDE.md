@@ -1,0 +1,32 @@
+# CLAUDE.md - rules for any Claude Code session working on Property Video Studio
+
+Read first, in this order: `ARCHITECTURE.md` (map), then the LAST sections of `status.md` and `backlog.md` (current state, open items).
+These files are the source of truth, not older chats. If something they say is not verified, it is marked UNVERIFIED: verify before relying on it.
+The Claude project "AI proerty video" (claude.ai) also holds `claude/controlli-opus.md` (reviewer's checks, plan, standing requests) and `claude/registro-operativo.md`
+(register of every command block run, with the output and the evidence). If you cannot read them from here, ask Michele to paste the section you need.
+
+## Who and where
+- Michele works from an iPad, writes in Italian: answer him in Italian, short, plain language; group questions in one paragraph; one task at a time.
+- You run as the Linux user `pvsdev` (not root, no general sudo) in `/home/pvsdev/property-video-studio` (your own copy). Production is `/var/www/property-video-studio`
+  (readable, NOT writable by you); `jobs/` there is read-only for you; `.env` and `/root/pvs_overrides.env` are not readable and must never be printed or committed.
+- The only two sudo commands you have: `sudo /usr/local/bin/pvs-status` (read-only: process, effective PVS_ settings, job states, last errors) and
+  `sudo /usr/local/bin/pvs-deploy` (release: refuses with jobs running; notes the rollback commit; pulls main; py_compile / node --check; `./start.sh`; checks).
+  Run `pvs-deploy` ONLY after Michele's explicit ok in this chat for that release.
+- The server runs in a `screen` session (`property-video`), NOT under systemd.
+
+## Absolute rules
+1. NEVER write or run a command that deletes anything under any `jobs/` folder. If something there must go, name the exact path and let Michele run it. A correction of a risky command comes BEFORE it, never after.
+2. The repo is public: never commit secrets, keys, tokens, customer photos or job data.
+3. Never spend without Michele's ok: any paid call (Anthropic, Luma ~1.20 USD per clip, fal.ai, voice). Say the estimate first; use the fake instance (`fake_providers.py`, zero cost) for tests.
+4. Never touch the original newsletter codebase elsewhere on the server.
+5. Narration rules and the text sent to Luma are NOT changed without evidence and Michele's explicit ok. The narration sync machinery (narration.py / scene_timing.py / listing_scraper.py) is the only place for narration timing logic.
+
+## How to change code
+1. Before any code: a "LETTURA" entry in the register: functions/lines already doing this or something close (search the BARE function name, frontend AND backend, manual AND URL/partner flows, old AND new), which existing function you extend and why no new one is needed, and the concrete reason for any new file/module/switch/constant. No new module, switch or constant without Michele's ok after review.
+2. One shared implementation, never two parallel ones. Verify the actual mechanism, not only the values.
+3. Work on a BRANCH, never straight on main. main is updated in one go, with all files, after the ok.
+4. Confirm the requirement in plain language before touching job state, auth or cost logic. Note the rollback commit.
+5. Tests: numbered steps with PASS/FAIL like `V2_TEST_PLAN.md`; run them before calling anything done. Measure a model-based feature on the REAL use case (not a convenient sample). "Not run" stays "not run" until there is evidence.
+6. Risk areas (job state, cost, rework, recovery, partner API, webhook, delivery, quality gate): update `AUTOMATION_TEST_PLAN.md` (FMEA rows, test status, control plan) in the same commit.
+7. Documentation: update `status.md` and `backlog.md` once a day at the end of the day, append-only, dated, specific, never rounded up to "done". Scenes are numbered from 1 in anything shown to Michele.
+8. After every command block or release step, add an entry to the register: block number, text, output, what you declare done and with what evidence.
