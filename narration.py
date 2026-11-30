@@ -482,60 +482,6 @@ def suggest_pause_padding(
     return sentence_pause_ms + extra_ms_per_gap
 
 
-# ── Narration sync gate (2026-11-30, Michele: "se la narrazione non e' sincronizzata con scene e durate, la generazione non parte") ──
-# ONE rule, the same constants the rest of this module uses (MAX_OVERFLOW_SECS, TOO_SHORT_THRESHOLD_SECS). Pure: no job state is changed here.
-SYNC_BLOCK_PREFIX = "NARRAZIONE NON SINCRONIZZATA"
-_NARRATION_KEYS = ("narration_path", "narration_duration_secs", "narration_sync", "narration_mode", "timeline", "timeline_fallback")
-
-
-def narration_sync_problems(narration_secs, scene_secs, timeline=None):
-    """Reasons (Italian) why a narration does not fit the scenes, [] when it does.
-    narration_secs: speech length; scene_secs: the duration of every scene of the video as it WOULD be; timeline: job["timeline"] or None."""
-    out = []
-    n, total = len(scene_secs), float(sum(scene_secs))
-    if timeline and timeline.get("mode") == "anchored":
-        t = timeline.get("targets") or []
-        if len(t) != n:
-            out.append(f"la narrazione ancorata e' costruita per {len(t)} scene, il video ne avra' {n}")
-    if narration_secs and total > 0:
-        if narration_secs - total > MAX_OVERFLOW_SECS:
-            out.append(f"la voce dura {narration_secs:.0f}s, {narration_secs - total:.0f}s oltre le scene ({total:.0f}s; il buffer finale ne assorbe al massimo {MAX_OVERFLOW_SECS:.0f}s)")
-        elif total - narration_secs > TOO_SHORT_THRESHOLD_SECS:
-            out.append(f"la voce dura {narration_secs:.0f}s, {total - narration_secs:.0f}s meno delle scene ({total:.0f}s; oltre {TOO_SHORT_THRESHOLD_SECS:.0f}s di silenzio)")
-    return out
-
-
-def narration_gate(job, scene_secs, force=False):
-    """None when the job may go on (no narration, in sync, or the operator forces); otherwise the message for the operator."""
-    if force or not job.get("narration_path"):
-        return None
-    problems = narration_sync_problems(job.get("narration_duration_secs") or 0, [float(s or 0) for s in scene_secs], job.get("timeline"))
-    if not problems:
-        return None
-    return (f"{SYNC_BLOCK_PREFIX}: " + "; ".join(problems) + ". Strade: tornare al numero di scene della narrazione, "
-            "oppure rimuovere la narrazione (video senza audio), oppure forzare (resta registrato).")
-
-
-def detach_narration(job):
-    """Removes the narration from the job record (the audio file and the text stay on disk / in the record under narration_removed).
-    Returns what was removed, {} when there was no narration. The caller reassembles."""
-    if not job.get("narration_path"):
-        return {}
-    removed = {k: job.pop(k) for k in _NARRATION_KEYS if k in job}
-    job["narration_removed"] = {"path": removed.get("narration_path"), "mode": removed.get("narration_mode")}
-    return removed
-
-
-def scene_audio_in_use(job_dir, scenes_config):
-    """True when a scene has its OWN voice file AND a voiceover text: such a job is not a single-track narration, removing 'the narration' would leave half the audio."""
-    from pathlib import Path
-    for sc in scenes_config or []:
-        sid = (sc or {}).get("scene_id")
-        if sid and (sc.get("voiceover") or "").strip() and (Path(job_dir) / "audio" / f"{sid}.mp3").exists():
-            return True
-    return False
-
-
 if __name__ == "__main__":
     import sys
     logging.basicConfig(level=logging.INFO)
