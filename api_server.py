@@ -1592,7 +1592,7 @@ async def apply_narration_durations(job_id: str, new_durations: str = Form(...))
 
 
 @app.post("/jobs/{job_id}/narration/reassemble")
-async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTasks):
+async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTasks, force_narration: str = None):
     """
     Cheap path for when narration text changed but scene durations did
     NOT — no video regeneration needed, just re-run assembly with the
@@ -1607,6 +1607,7 @@ async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTas
     if not job.get("narration_path"):
         raise HTTPException(status_code=400, detail="No narration generated yet for this job")
 
+    _narration_block(job_id, [s_.get("duration") or 0 for s_ in (job.get("scenes_config") or [])], force_narration)   # 2026-11-30
 
     if not _acquire_job_lock(job_id, "reassemble with narration"):
         lock = _job_lock_status(job_id)
@@ -1654,6 +1655,48 @@ async def run_revoice_anchored(job_id: str):
         _save_job(job_id)
     finally:
         _release_job_lock(job_id)
+
+
+def _narration_block(job_id: str, scene_secs: list, force=None):
+    """2026-11-30 (Michele): the ONE place that refuses a generation / reassembly whose narration does not fit the scenes (rule: narration.narration_gate).
+    409 with the reasons and the ways out; force is the operator's decision and stays in the job record."""
+    import narration as _nar
+    job = JOBS[job_id]
+    forced = str(force or "").strip().lower() in ("1", "true", "yes")
+    msg = _nar.narration_gate(job, scene_secs, force=False)
+    if not msg:
+        return
+    if forced:
+        job.setdefault("narration_forced", []).append({"at": datetime.utcnow().isoformat(), "reason": msg[:300]})
+        _save_job(job_id)
+        log.warning(f"[Job {job_id}] narration out of sync, FORCED by the operator: {msg[:200]}")
+        return
+    raise HTTPException(status_code=409, detail=msg)
+
+
+@app.post("/jobs/{job_id}/narration/remove")
+async def remove_narration(job_id: str, background_tasks: BackgroundTasks):
+    """2026-11-30 (Michele): the operator removes the narration of a finished job and the video is reassembled WITHOUT audio (no cost).
+    The audio file and the text stay (job["narration_removed"]); nothing is deleted."""
+    import narration as _nar
+    if job_id not in JOBS:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = JOBS[job_id]
+    if job.get("status") not in ("done", "failed", "awaiting_approval"):
+        raise HTTPException(status_code=400, detail=f"Job must be completed first (current status: {job.get('status')})")
+    if not job.get("narration_path"):
+        raise HTTPException(status_code=400, detail="The job has no narration")
+    if _nar.scene_audio_in_use(JOBS_DIR / job_id, job.get("scenes_config")):
+        raise HTTPException(status_code=400, detail="Some scenes have their own voice file: not a single-track narration, nothing removed")
+    if not _acquire_job_lock(job_id, "remove narration"):
+        lock = _job_lock_status(job_id)
+        raise HTTPException(status_code=409, detail=f"Job is busy ({lock.get('operation')})")
+    _nar.detach_narration(job)
+    job["status"] = "running"
+    job["message"] = "Narrazione rimossa: riassemblaggio senza audio…"
+    _save_job(job_id)
+    background_tasks.add_task(run_reassemble_only, job_id)
+    return {"job_id": job_id, "status": "running"}
 
 
 @app.post("/jobs/{job_id}/narration/revoice-anchored")
@@ -3020,6 +3063,7 @@ async def add_scene(
     background_tasks: BackgroundTasks,
     image: UploadFile = File(...),
     scene_config: str = Form(...),   # JSON: {caption, voiceover, space_type, pov_movement, duration}
+    force_narration: str = Form(None),
 ):
     """Adds one new scene to an existing job, in place. Saves the image
     directly into this job's own images/ folder — no ambiguity about
@@ -3066,6 +3110,11 @@ async def add_scene(
         "pov_movement": cfg.get("pov_movement", "walk_in_explore"),
         "duration":     cfg.get("duration", 8),
     }
+    try:   # 2026-11-30: no spend with a narration that does not fit the new scene list (the lock is released before refusing)
+        _narration_block(job_id, [s_.get("duration") or 0 for s_ in (job.get("scenes_config") or [])] + [new_scene["duration"]], force_narration)
+    except HTTPException:
+        _release_job_lock(job_id)
+        raise
 
 
     job_dir = JOBS_DIR / job_id
@@ -4445,6 +4494,7 @@ async def redo_scenes_batch(
     new_image_indices: list[str] = Form(default=[]),
     transition_style: str = Form(None),
     force_rework: str = Form(None),
+    force_narration: str = Form(None),
 ):
     """
     Batches multiple scene redos into ONE locked operation with ONE final
@@ -4524,6 +4574,7 @@ async def redo_scenes_batch(
         valid_ids = {s.get("scene_id") for s in new_scenes_config}
         redo_ids = [rid for rid in redo_ids if rid in valid_ids]
         await _rework_gate(job_id, redo_ids, force=str(force_rework or "").strip().lower() in ("1", "true", "yes"))
+        _narration_block(job_id, [s_.get("duration") or 0 for s_ in new_scenes_config], force_narration)   # 2026-11-30: no spend with a narration that does not fit the new scene list
 
         if transition_style:
             job["transition_style"] = transition_style
