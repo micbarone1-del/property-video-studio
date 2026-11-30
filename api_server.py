@@ -2687,8 +2687,8 @@ def _resolve_clip_path(job_id: str, scene_index: int) -> Path:
     _cfg = JOBS[job_id].get("scenes_config") or []
     _sid = (_cfg[scene_index].get("scene_id") if 0 <= scene_index < len(_cfg) else None)
     clip_path = clip_provenance.clip_file_for_scene(JOBS_DIR / job_id, scene_index, _sid) \
-        or (JOBS_DIR / job_id / "clips" / f"scene_{scene_index:03d}.mp4")
-    if not clip_path.exists():
+        or (JOBS_DIR / job_id / "clips" / (f"scene_{scene_index:03d}.mp4" if clip_provenance.legacy_allowed(JOBS_DIR / job_id) else "_no_clip_for_this_scene.mp4"))
+    if not clip_path.exists() and clip_provenance.legacy_allowed(JOBS_DIR / job_id):
         for job_dir in JOBS_DIR.glob(f"{job_id}*"):
             candidate = job_dir / "clips" / f"scene_{scene_index:03d}.mp4"
             if candidate.exists():
@@ -3073,6 +3073,8 @@ async def add_scene(
     log.info(f"[AddScene] Saved new scene image: {dest}")
 
 
+    import clip_provenance as _cp
+    _cp.freeze_ids(job_dir, job.get("scenes_config", []))   # 2026-11-30: bind existing clips to their ids BEFORE the scene list changes
     scenes_config = job.get("scenes_config", [])
     scenes_config.append(new_scene)
     job["scenes_config"]  = scenes_config
@@ -3101,6 +3103,8 @@ async def delete_scene(job_id: str, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=409, detail=f"Job is currently being modified ({lock.get('operation')})")
 
 
+    import clip_provenance as _cp
+    _cp.freeze_ids(JOBS_DIR / job_id, job.get("scenes_config", []))   # 2026-11-30: bind clips to ids BEFORE positions shift
     scenes_config = job.get("scenes_config", [])
     scenes_config = [s for s in scenes_config if s.get("scene_id") != scene_id]
     job["scenes_config"] = scenes_config
@@ -4156,14 +4160,16 @@ async def run_reassemble_only(job_id: str):
             # index-based name — and self-heal by copying it to the new
             # scene_id name, so this fallback is never needed again for
             # this job on future reassembly calls.
-            if not clip_path.exists():
+            import clip_provenance as _cp
+            _legacy_ok = _cp.legacy_allowed(job_dir)   # 2026-11-30: off once ids are frozen (the position no longer says which clip is whose)
+            if _legacy_ok and not clip_path.exists():
                 legacy_clip = job_dir / "clips" / f"scene_{scene_idx:03d}.mp4"
                 if legacy_clip.exists():
                     shutil.copy2(str(legacy_clip), str(clip_path))
                     log.info(f"[Job {job_id}] Migrated legacy clip scene_{scene_idx:03d}.mp4 → {sid}.mp4")
 
 
-            if not audio_path.exists():
+            if _legacy_ok and not audio_path.exists():
                 legacy_audio = job_dir / "audio" / f"scene_{scene_idx:03d}.mp3"
                 if legacy_audio.exists():
                     shutil.copy2(str(legacy_audio), str(audio_path))
@@ -4513,6 +4519,8 @@ async def redo_scenes_batch(
         if transition_style:
             job["transition_style"] = transition_style
 
+        import clip_provenance as _cp
+        _cp.freeze_ids(job_dir, job.get("scenes_config", []))   # 2026-11-30: bind OLD scenes to their clips BEFORE the new list replaces it
         job["scenes_config"] = new_scenes_config
         job["total_scenes"]  = len(new_scenes_config)
         job["status"]  = "running"
