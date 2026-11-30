@@ -1770,3 +1770,7 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Step 2 (warning below the standard minimum) DEPLOYED and seen working in the UI with a 1-scene job (popup; OK starts, never blocks). Cancel and the 6-scene default-duration case not tested.
 - Step 3 (narration gate) NOT built: design finding in backlog.md (re-voice uses the old scene list; circular for anchored jobs).
 - Repo cleanup and ARCHITECTURE.md planned in backlog.md, not started.
+
+## 2026-11-30 (DOC-2026-11-30c)
+- Step 3 (narration sync gate) built, tested, NOT deployed, then reverted by decision of Michele (commit 7e309ba): narration rules unchanged. Details and the lesson in backlog.md. Clip-id binding and the standard-minimum warning remain deployed.
+- ARCHITECTURE.md added to the repo (entry point for a new engineer or chat).
