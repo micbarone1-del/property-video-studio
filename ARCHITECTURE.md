@@ -1,0 +1,65 @@
+# ARCHITECTURE.md - Property Video Studio (entry point for a new engineer or a new chat)
+
+Written 2026-11-30 from the repository at commit a700a22. Everything below was read from the code or from the project docs;
+what could not be verified is marked **UNVERIFIED**. status.md and backlog.md are dated chronologies (history, decisions,
+open items); this file is the map. Read this first, then the last sections of status.md and backlog.md.
+
+## 1. What it is
+AI video generator for properties: photos + text (or a listing URL / partner request) in, an edited video out
+(camera-moved clips, optional narration, captions, agency logo). Customers: real-estate agencies, directly or through a
+partner CRM (Relinx / GIAL). One server, one operator (Michele), Claude as the main development resource.
+
+## 2. Runtime
+- One FastAPI app: `api_server.py` (5018 lines; routes, job state, pipelines) + one single-page UI `ui.html` (+ `operator_page.html`).
+  Started with `./start.sh` (screen session `property-video`, port 8000). Hostinger VPS, folder `/var/www/property-video-studio`.
+  A second, unrelated codebase lives elsewhere on the same server and must never be touched.
+- Job state: in-memory dict `JOBS` persisted to `jobs/<job_id>/job_meta.json` (`_save_job`). One job = one folder:
+  `images/ enhanced/ audio/ clips/ narration.mp3 Property_final.mp4 job_meta.json`.
+- Paid providers: Luma (video clips, ~1.20 USD per 5 s 1080p clip), fal.ai (enhance, watermark/object removal, fallback video),
+  ElevenLabs (voice), Anthropic Claude (vision, QC, narration text). `fake_providers.py` replaces all of them locally (fake instance, port 8001, zero cost).
+- Backups: `backup_jobs.sh` (cron 03:00, /var/backups/pvs_jobs, 30 days, outside the repo); `backup_mail.py` (weekly encrypted config + monthly code by mail).
+
+## 3. Safety rules (absolute)
+1. Nothing deletes anything under `jobs/`, ever (not code, not a command in chat). Move to a recovery folder instead.
+2. The repo is public: no secrets in git (`.env` is gitignored).
+3. Changing job state, auth or cost logic: state the requirement in plain language first, note the rollback commit, then a numbered PASS/FAIL test plan.
+4. Before adding a constant, calculation or workflow step: search the whole codebase (frontend AND backend, manual AND URL-scraper paths, legacy AND current)
+   for existing logic. One shared implementation beats two parallel ones. Grep the bare function name, not `name(`.
+5. Docs (status.md, backlog.md, AUTOMATION_TEST_PLAN.md) are append-only, dated, never rounded up to "done" without evidence.
+
+## 4. Main flows
+- **New job** (manual upload): `POST /jobs/` -> `photo_format.normalize_photo_to_format` (the ONE place a photo is cut to the video shape;
+  `open_upright` applies EXIF orientation and converts to RGB) -> `run_pipeline`: enhance (`image_enhance`, `watermark_removal`) -> voice (`narration`,
+  `voice_generation`) -> clip per scene (`video_generation`, camera from `camera_plan`/`movement_director`) -> clip QC (`vision_analysis`, `clip_standard`)
+  -> assembly (`video_assembly`, `video_editor`, `_overlay_narration_audio`).
+- **URL / partner job**: `listing_scraper` (scrape, photo selection, standard 6-scene sequence, narration planning) -> `scene_script` / `scene_timing` /
+  `word_align` (anchor-driven timeline) -> the same pipeline. Partner entry: `partner_api`, `auto_start`, `release_rule`, `partner_webhook`, `partner_messages`.
+- **Rework** (any change to a finished job): one engine, `scene_rework.redo_scenes`, run by `_run_redo`; entry points `POST /jobs/{id}/scenes/redo-batch`,
+  audio-only, add scene, delete scene. Budget/caps: `rework_policy`, gate `_rework_gate`. Reassembly: `run_reassemble_only` (one place).
+- **Clip <-> scene binding**: by `scene_id`, never by position. `clip_provenance.clip_file_for_scene` is the ONE resolver; `freeze_ids` (called before any
+  add/remove/redo-batch) binds old `scene_NNN` files to their ids and switches the by-position fallback off (marker `clips/.ids_frozen`).
+- **Standard video**: 6 scenes x 5 s = 30 s; accepted range 5-7 scenes (`listing_scraper.MIN_SCENES/MAX_SCENES`). The UI warns (never blocks) below the minimum
+  (`GET /standard-video`, `confirmBelowStandard`). Premium (11-13 scenes) is a separate, less developed template.
+- **Costs**: `cost_tracker` (technical), `cost_model` (commercial); shown to the operator before and after.
+- **Operator side**: dashboard and inbox (`operator_inbox`, `kpi_stats`, `health_kpi`, `status_log`), notifications (`maintenance_scheduler`), recovery after restart (`job_recovery`).
+
+## 5. Module map (139 .py files; what matters in production vs. tools)
+Production core: `api_server.py`, `listing_scraper.py` (3486 lines), `video_generation.py`, `scene_script.py`, `vision_analysis.py`, `video_editor.py`, `video_assembly.py`,
+`narration.py`, `voice_generation.py`, `scene_rework.py`, `scene_timing.py`, `image_enhance.py`, `watermark_removal.py`, `photo_format.py`, `clip_provenance.py`,
+`cost_tracker.py`, `cost_model.py`, `partner_*.py`, `maintenance_scheduler.py`, `job_recovery.py`, `rework_policy.py`, `camera_plan.py`, `movement_director.py`, `clip_standard.py`.
+Quality / learning (shadow or measuring): `clip_pace`, `clip_flow`, `clip_arrival`, `clip_speed_probe`, `scene_risk`, `learning_*`, `narration_log`, `italian_check`, `word_*`.
+Tools that are NOT production (safe to ignore when reading the app): `exp_*.py` (experiments), `docs_*.py` and `docs_append_*.py` (one-off doc appenders), `patch_*.py`, `p35/p36_apply.py`,
+`gial_*.py`, `prod_*.py` (run against production on purpose), `fake_*.py` (fake-instance scenarios), `calibrate_quality`, `batch_depth_test`, `camera_test_clips`, `eval_*`, `qc_validate`.
+Tests: 177 `test_*.py` / `.js` files, each prints PASS/FAIL lines; run the file for the area you touched.
+**UNVERIFIED**: the exact call graph between modules (read the imports at the top of `api_server.py` first); which of the "tools" are still used.
+
+## 6. Where to look first
+- Behaviour of a route: grep the path in `api_server.py`. UI behaviour: `ui.html` (`genBtn` handler for generation, `submitRework` for rework).
+- Why a decision was made: backlog.md (search the feature), status.md (what is deployed and what is NOT proven).
+- Risk and tests: AUTOMATION_TEST_PLAN.md (FMEA, control plan), QUALITY_CRITERIA.md, V2_TEST_PLAN.md.
+- Deploy routine: commit and push to GitHub, `git pull --no-rebase` on the server, grep check that the change landed, `py_compile` / `node --check`,
+  `./start.sh` only when no job is running, then the PASS/FAIL tests, then update the docs.
+
+## 7. Known weaknesses (open, see backlog.md)
+Clip QC misses rotation and hallucinations (high priority); rework on existing jobs needs restart-assembly, replace-photo, arrows and a narration sync gate;
+no "wrong job" marker for the dashboard; repo clutter (patches, backups, experiments in the root); `api_server.py` and `listing_scraper.py` are too large (split only after the Relinx pilot).
