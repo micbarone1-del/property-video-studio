@@ -1041,12 +1041,32 @@ async def analyse_image(image: UploadFile = File(...)):
     # Save to temp file
     tmp_path = str(JOBS_DIR / f"tmp_analyse_{uuid.uuid4().hex[:8]}.jpg")
     try:
+        # 2026-11-30: the room analysis looks at the photo AS THE VIDEO WILL GET IT (EXIF applied, photo_format.open_upright); before, a photo with a rotation
+        # tag was analysed sideways while the video received it upright. A file that cannot be opened keeps the old behaviour (raw bytes).
+        upright = content
+        try:
+            import io as _io
+            from photo_format import open_upright
+            _img, _changed = open_upright(content)
+            _buf = _io.BytesIO(); _img.save(_buf, format="JPEG", quality=92)
+            upright = _buf.getvalue()
+        except Exception:
+            pass
         with open(tmp_path, "wb") as f:
-            f.write(content)
+            f.write(upright)
 
 
         from vision_analysis import analyse_input
-        result = await asyncio.to_thread(analyse_input, tmp_path)
+        from listing_scraper import selection_feedback      # 2026-11-30: manual-workflow selection feedback (same questions as the URL selection)
+
+        async def _feedback():
+            try:
+                return await asyncio.to_thread(selection_feedback, content, image.filename or "upload")
+            except Exception as e:
+                log.warning(f"[analyse-image] selection feedback failed: {e}")
+                return {"issues": [], "block": False}
+        result, feedback = await asyncio.gather(asyncio.to_thread(analyse_input, tmp_path), _feedback())
+        result["feedback"] = feedback
         return result
 
 
