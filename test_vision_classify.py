@@ -141,7 +141,7 @@ def _hw(ans):
     ls._describe_cache.clear()
     ls._vision_one_word = lambda u, fb, prompt, words=1: (sent.update(p=prompt, w=words) or (ans, True))
 _hw("hall photo")
-check("H5 _is_hall_photo reads the one answer (same prompt, two words)", ls._is_hall_photo("u")[0] is True and sent["p"] == HP and sent["w"] == 2)
+check("H5 _is_hall_photo reads the one answer (same prompt, three words since 2026-11-30: kind, source, orientation)", ls._is_hall_photo("u")[0] is True and sent["p"] == HP and sent["w"] == 3)
 _hw("emptyroom photo")
 check("H5b an unlabeled empty room / stairs is not a living room either", ls._is_hall_photo("u")[0] is True)
 _hw("living photo")
