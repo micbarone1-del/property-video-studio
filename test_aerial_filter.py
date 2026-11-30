@@ -15,7 +15,7 @@ AERIAL_URLS = {"u_aerial", "u_aerial_cap"}
 ILLUS_URLS = {"u_render", "u_render_living"}
 def fake_word(url, fb, prompt, words=1):
     # the ONE question: "<what> <photo|render>"
-    assert prompt == ls._VISION_DESCRIBE_PROMPT and words == 2
+    assert prompt == ls._VISION_DESCRIBE_PROMPT and words == 3
     if url == "u_fail": return ("", False)
     if url == "u_render_living": return ("living render", True)
     if url in ILLUS_URLS: return ("exterior render", True)
