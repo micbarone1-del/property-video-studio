@@ -778,6 +778,15 @@ def infra_cost_per_job_endpoint():
             "luma_eur_per_sec": luma_eur_per_sec(), "luma_price_measured": luma_price_is_measured()}   # 2026-11-12: the page reads the Luma rate for the CURRENT resolution here
 
 
+@app.get("/standard-video")
+def standard_video_endpoint():
+    """2026-11-30 (Michele): READ-ONLY view of the EXISTING standard range (listing_scraper.MIN_SCENES..MAX_SCENES x SCENE_CLIP_SECS,
+    i.e. 5-7 scenes = 25-35 s). Nothing is defined here; the page warns (never blocks) when a video would fall below the minimum."""
+    import listing_scraper as scraper
+    return {"min_scenes": scraper.MIN_SCENES, "max_scenes": scraper.MAX_SCENES, "scene_secs": scraper.SCENE_CLIP_SECS,
+            "min_secs": scraper.MIN_SCENES * scraper.SCENE_CLIP_SECS, "max_secs": scraper.MAX_SCENES * scraper.SCENE_CLIP_SECS}
+
+
 @app.get("/test-scratch/{filename}")
 def serve_test_scratch(filename: str):
     """Serves files ONLY from jobs/_test_scratch/ — a dedicated directory
