@@ -1481,6 +1481,7 @@ def selection_feedback(content: bytes, label: str = "") -> dict:
         except Exception as e:
             log.warning(f"[Scraper] Selection feedback (quality) failed for {label}: {e}")
             quality = {"verdict": "unknown"}
+    log.info(f"[Scraper] Selection feedback {label}: what={what} source={source} orientation={orientation} describe_ok={ok} quality={quality.get('verdict')}")   # 2026-11-30: the verdict was not logged anywhere
     if ok:
         if orientation == "sideways":
             issues.append({"code": "rotated", "level": "block", "message": "La foto sembra ruotata di lato: caricala dritta (o toglila) prima di generare."})
