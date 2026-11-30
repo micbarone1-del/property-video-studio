@@ -1760,3 +1760,13 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - DEPLOYED earlier today: moveScene up/down arrows (before job creation only).
 - KNOWN BUGS, NOT FIXED: clip QC missed a rotated bathroom + hallucination (job 575efc11); removing/adding photos on an existing job shifts the clip mapping by index and does not restart assembly cleanly; progress counts from 0; dashboard often lacks previews.
 - Landing-page demo (no audio, manual ffmpeg from 575efc11 clips, outside the app): demo_v3 1080p and 720p in jobs/_test_scratch. Declutter workflow scoped in backlog.md, not built.
+
+## 2026-11-30 (DOC-2026-11-30a)
+- DEPLOYED: clip<->scene binding by id (freeze_ids, .ids_frozen marker); tests 10/10 and 28/28 PASS on the server; server restarted. NOT proven on a real job.
+- READY, NOT DEPLOYED: warning below the standard minimum (5 scenes / 25 s). Premium alignment and the narration gate are in backlog.md.
+- Encrypted backup mail (2026-11-29) received; bundle holds .env + 20 json; Michele's passphrase opens a test file made with the server password file. The mailed attachment itself was not decrypted.
+
+## 2026-11-30 (DOC-2026-11-30b)
+- Step 2 (warning below the standard minimum) DEPLOYED and seen working in the UI with a 1-scene job (popup; OK starts, never blocks). Cancel and the 6-scene default-duration case not tested.
+- Step 3 (narration gate) NOT built: design finding in backlog.md (re-voice uses the old scene list; circular for anchored jobs).
+- Repo cleanup and ARCHITECTURE.md planned in backlog.md, not started.
