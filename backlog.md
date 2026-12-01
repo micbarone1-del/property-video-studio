@@ -1551,3 +1551,12 @@ Regole di Michele: (1) NESSUNO step manuale nel flusso: escalation = notifica/au
 - DECISION (Michele 2026-12-01): the address in `maintenance_alert_emails.json` is Michele's, is used for notifications on purpose and is the recipient for ANY alert. Alerts go through the single existing path (`maintenance_scheduler.send_notification`, recipients from `load_alert_emails`): no second list, no second sender. This closes the "OPEN, privacy" line of DOC-2026-11-30f as a separate item; public repo exposure stays under DOC-2026-11-25i (private repo first).
 - DONE: the register is now `docs/registro.md` and CLAUDE.md points to it (this closes that part of DOC-2026-11-30f). The ARCHITECTURE.md update stays open (DOC-2026-11-30e).
 - OPEN, for Michele: one check on the notification settings; details given in chat, not here.
+
+## 2026-12-01 (DOC-2026-12-01b) - open items after the read-only checks
+- OPEN, job state: save `stopped` when the user stops the first generation (LETTURA A, block 84, one line proposed). Needs Michele's confirmation of the requirement, then code on a branch, fake-instance tests S1-S5, a new sub-agent on the diff and Opus's review with the pull request number. This is one cause of hung jobs, not the whole "expired job" requirement of DOC-2026-11-30d, which stays open.
+- OPEN, decision: what Relinx should see for `stopped` and `interrupted` (today `processing`, because they are not in the partner mapping).
+- OPEN, decision: job 748be538, released but back in review. First find out whether Relinx already has the video. Do not approve, rework or change it until Michele decides. Separate requirement: what may happen to a job after its release.
+- OPEN, decision: five other jobs in `awaiting_approval` (0fb0ec48, 10e6e3b5, a49a2b7d, 3fcff5a9, 50472245). No file under `jobs/` is to be deleted. Related: the "wrong/test job" marker (DOC-2026-11-27b).
+- OPEN, decision: `plan_check` is due for removal by 7/12, but it is in the same prompt as the extra questions measured until 40 clips or 14/12. Proposal: remove it after that measure is read (LETTURA B, block 85).
+- R2 of DOC-2026-11-30d is CLOSED. R3: a first table is in block 83, waiting for Opus.
+- STILL OPEN: protection of `main` (DOC-2026-11-30e). A rule that requires a pull request does not by itself prove that only Michele can merge: check the token's limits too.

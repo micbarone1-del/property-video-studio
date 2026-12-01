@@ -62,3 +62,45 @@ I blocchi sono riassunti: i comandi e gli output completi sono nella chat di Cla
 - Trovato: gli avvisi passano gia' da un punto solo (`maintenance_scheduler.send_notification`: cruscotto, mail, push) e i destinatari sono letti da `load_alert_emails`. La lista in produzione e quella del repository coincidono (confronto senza mostrarla). Non avevo usato questa informazione: errore mio.
 - Fatto: `git mv registro-operativo.md docs/registro.md`; riferimento corretto in CLAUDE.md; DOC-2026-12-01a aggiunto a status.md e backlog.md. Le citazioni nelle sezioni vecchie restano (append-only) e sono corrette dalla sezione nuova.
 - Nessun codice modificato, nessun avviso inviato, `pvs-deploy` non lanciato. Commit nello stesso branch della pull request n. 1, ancora aperta: la unisce Michele.
+
+## Blocco 82 - 2026-12-01 - merge della pull request n. 1 e nuova regola di revisione (pvsdev, spesa 0)
+- Michele ha unito la pull request n. 1 (merge 080b471). Controllo: ac147e4 e' in main e il contenuto del branch e' uguale a main, quindi il branch `p11-fake-instance-pvsdev` si puo' cancellare da GitHub.
+- `sudo pvs-status`: produzione al commit 3503b7c, HTTP 200, nessun job in corso; draft 39, done 51, awaiting_approval 6, failed 8, interrupted 1. Differenza tra produzione e main: documenti e due script dell'istanza finta. Nessun rilascio.
+- Regola di revisione di Michele e Opus aggiunta a CLAUDE.md (sezione "Review rule"). Restano validi: ok di Michele per ogni spesa e per ogni `pvs-deploy`, LETTURA prima del codice, requisito confermato.
+- GitHub (solo lettura): nessuna regola di protezione attiva su main. La pull request n. 1 risulta aperta dall'account proprietario. I permessi letti sono quelli dell'account, quindi i limiti del token NON sono stati verificati.
+
+## Blocco 83 - 2026-12-01 - letture sulla produzione (pvsdev, sola lettura, spesa 0)
+- Errore nel log: un solo evento (righe 4557-4566), `KeyError: 'RGBA'` durante `POST /jobs/`. Le righe non hanno data. Dopo ci sono 5 avvii del server (4700, 6191, 6204, 6586, 6659) e nessun nuovo Traceback. Corrisponde all'errore corretto il 2026-11-27 in photo_format.py. Che sia proprio quello resta molto probabile, non provato.
+- R2 (righe del log di 4724f243): avvio 2%, 5%; `POST /stop` 200 (riga 6259); miglioramento della foto finito e 20% (6435-6436); "Cancellation requested" e 35% "Fermato dall'utente" (6437-6438); dopo il riavvio `running->interrupted`, avviso inviato (email e push True, righe 6581-6583). Causa: vedi LETTURA A.
+- Job in attesa di approvazione (nessuno modificato):
+  - 0fb0ec48, 10e6e3b5, a49a2b7d: senza partner, 3 scene, nessun video finale.
+  - 3fcff5a9, 50472245: source relinx ma callback locale e riferimento di prova "T-"; nome del partner non trovato nell'elenco letto. 6 scene, nessun video finale, keep=True.
+  - 748be538: job REALE di Relinx, 6 scene, 12 clip, video finale del 2026-11-17 08:55, 3 rework, `released=True` ma stato `awaiting_approval`. Il rilascio richiede lo stato `done` (`release_job`), quindi lo stato e' cambiato dopo. Dal codice, GET /v1/videos risponde `in_review` e il download del partner risponde 400. Non verificato con una richiesta vera. Data del rilascio ed esito del webhook non sono nel job (l'esito si salva dal 2026-11-20). `reject_job` rifiuta un job gia' rilasciato.
+- R3 (verdetti QC salvati in job_meta.json, clip video): 58 job, 323 verdetti: 246 pass, 63 flag, 14 reject; tutti con motore claude, nessun errore. Ottobre: 41/9/4. Novembre: 205/54/10 (per data di creazione del job).
+  - Segnali sui flag: nuova struttura 55, geometria 1, altro 8. Sui reject: nuova struttura 12, spazio diverso 3, persone 2, geometria 2. Una clip puo' avere piu' segnali.
+  - Limiti: un rework sostituisce il risultato precedente; ci sono anche job di prova e possono esserci copie; non ci sono etichette umane. NON misura la precisione del QC. La definizione completa di R3 e' in `controlli-opus.md`, che da qui non si legge: Opus deve dire se basta.
+- Registro del giudice (`standard_shadow_events.jsonl`): 102 eventi, 58 con `plan_check`. Dall'accensione delle domande extra: 18 eventi, 18 clip diverse di 3 job (575efc11: 8, da983c2e: 6, 1f6eb67f: 4). Tutte le 18 risposte contengono anche `plan_check`.
+
+## Blocco 84 - 2026-12-01 - LETTURA A: "stop" durante la prima generazione (NESSUN codice scritto)
+- Tocca lo stato dei job: servono il requisito confermato da Michele, un sotto-agente nuovo sul diff e la revisione di Opus con il numero della pull request. Punto di ritorno: 080b471 (main); produzione 3503b7c.
+- Esiste gia' (api_server.py):
+  - `stop_job` (2832-2845) scrive `cancel_requested` e salva. Lo chiama solo ui.html (riga 608).
+  - `run_pipeline` (4614-5018): la sua `update` (4632-4634) cambia lo stato solo in memoria. Il controllo dello stop (4807-4812) chiama `update("stopped")` e poi fa `return`. I salvataggi (4908, 4944, 4958, 4976, 5001, 5010) vengono tutti dopo e non c'e' un `finally`.
+  - La seconda `update` (4162-4165) salva gia' con `_save_job`.
+  - `_save_job` (568-578) e' l'unico punto che scrive job_meta.json e registra lo stato (`status_log.note_status`).
+  - La ripresa (686-711) accetta gia' `interrupted` e `stopped` e toglie `cancel_requested`.
+  - `job_recovery.py`: `ORPHAN_STATES` = running, queued. Per questo, dopo il riavvio, lo stop diventa `interrupted`.
+- Flussi: `run_pipeline` e' l'unica pipeline della prima generazione (chiamate alle righe 711, 1237 e 1294: ripresa, nuovo job, avvio di una bozza). Il rework ha il suo percorso e non viene toccato. Da rivedere prima del codice: i chiamanti nei flussi URL e partner. "stopped" compare solo in api_server.py (cercato anche in ui.html e operator_page.html).
+- Estensione proposta: una riga, `_save_job(job_id)`, tra `update("stopped", ...)` e `return`. Usa la funzione esistente: nessuna funzione, modulo, interruttore o costante nuovi. Non si fa salvare sempre la `update` della pipeline, perche' aggiungerebbe scritture a ogni passo e cambierebbe piu' del necessario.
+- Non cambia: il controllo avviene solo prima di ogni clip. Uno stop durante foto o voce aspetta la fine di quei passi, che possono costare; uno stop durante l'ultima clip non viene letto da questo ciclo.
+- Fuori da questa LETTURA, da decidere: (1) `stopped` e `interrupted` non sono nella mappa del partner, quindi Relinx vede `processing`; (2) i job davvero bloccati e il rinvio dello stesso external_ref; (3) un job gia' rilasciato che torna in revisione (caso 748be538).
+- Test proposti sull'istanza finta (NON ESEGUITI): S1 stop prima della prima clip: stato `stopped` su disco; S2 riavvio: resta `stopped`; S3 ripresa: arriva a `done`, `cancel_requested` tolto; S4 stop dopo almeno una clip: le clip restano; S5 job senza stop: stesso esito di prima. AUTOMATION_TEST_PLAN.md va aggiornato nello stesso commit del codice.
+
+## Blocco 85 - 2026-12-01 - LETTURA B: `plan_check` nel prompt del giudice (NESSUN codice scritto)
+- Esiste gia' (clip_standard.py): `plan_lines` (205-212) aggiunge la domanda; `evaluate` (riga 265) costruisce un prompt solo: testo del giudice, con le domande extra se accese, piu' la riga geometrica e `plan_lines`; `record` (riga 302) salva `plan_check`. Fuori da questo file lo citano solo i test (S26, S28) e vecchi script di patch o documenti. Nei file .py non ho trovato una decisione che lo legga.
+- Dati: 58 risposte. past_target: 6 si', 52 no. direction_matches_plan: 35 si', 23 no. more_than_planned: 30 a_lot, 24 a_little, 4 no. Senza etichette umane questi numeri non dicono se la domanda e' utile.
+- Rischio: le 18 clip con le domande extra usano lo stesso prompt con `plan_check`. Toglierlo prima della fine della misura (40 clip o 14/12) potrebbe cambiare le risposte e renderebbe le clip prima e dopo non confrontabili.
+- Proposta: spostare la rimozione a dopo la lettura della misura. Richiede una decisione di Michele, perche' la scadenza attuale e' il 7/12. Togliere allora solo la domanda; per i campi salvati e il parametro `plan` (usato anche per registrare il piano) servira' una nuova ricerca dei chiamanti. Nessuna soglia del QC cambia.
+
+## Blocco 86 - 2026-12-01 - documenti (pvsdev, spesa 0)
+- Aggiornati CLAUDE.md, status.md, backlog.md (DOC-2026-12-01b) e questo registro sul branch `docs-review-rule-and-readings`. Nessun codice dell'app modificato, quindi vale il punto 1 della regola: nessun sotto-agente. Nessun file di produzione modificato, nessun avviso inviato, `pvs-deploy` non lanciato. Push e pull request riportati in chat.
