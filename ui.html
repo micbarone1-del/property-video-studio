@@ -899,9 +899,9 @@ async function toggleLibrary() {
 // jobs predating this feature (no property_id at all) land in a
 // "Senza proprieta" bucket rather than being hidden or erroring.
 // 2026-10-09 (stage 4b): "needs a human" = waiting for QC approval, interrupted by a
-// restart, or flagged needs_operator (rework cap / failed rework / interrupted rework).
+// restart, stopped by the user (2026-12-01), or flagged needs_operator (rework cap / failed rework / interrupted rework).
 // ONE definition feeds the counter, the banner and the auto-open of client/property groups.
-function isPendingApproval(j) { return j.status === 'awaiting_approval' || j.status === 'interrupted' || !!j.needs_operator; }
+function isPendingApproval(j) { return j.status === 'awaiting_approval' || j.status === 'interrupted' || j.status === 'stopped' || !!j.needs_operator; }
 
 function setLibCount(jobs) {
   const pending = jobs.filter(isPendingApproval).length;

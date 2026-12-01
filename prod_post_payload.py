@@ -19,6 +19,7 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__); return 2
     import requests
+    from relinx_pilot_check import partner_wait_over
     key = os.environ.get("PVS_POST_KEY", "").strip()
     if not key:
         import partner_api
@@ -61,7 +62,7 @@ def main(argv):
         return 1
     jid = r.json()["id"]
     print("job id:", jid, "| external_ref:", p["external_ref"], flush=True)
-    last, t0 = None, time.time()
+    last, t0, over = None, time.time(), False
     while time.time() - t0 < 3000:
         try:
             g = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
@@ -70,11 +71,12 @@ def main(argv):
         cur = (g.get("status"), str(g.get("message") or g.get("progress") or "")[:80])
         if cur != last:
             print("[%s] %s" % (now(), cur), flush=True); last = cur
-        if g.get("status") in ("completed", "failed", "in_review"):
+        over = partner_wait_over(g.get("status"))
+        if over:
             break
         time.sleep(15)
     time.sleep(3)
-    print("FINAL status=%s | webhooks received: %d | job %s" % (last and last[0], len(hooks), jid), flush=True)
+    print("FINAL status=%s%s | webhooks received: %d | job %s" % (last and last[0], "" if over else " (TIME OUT: not ready)", len(hooks), jid), flush=True)
     return 0
 
 

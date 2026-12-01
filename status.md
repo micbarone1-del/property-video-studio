@@ -1825,3 +1825,21 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - LETTURE E (partner states) and F (clean-up of the test files): written, no code. Michele's three agents are in backlog.md.
 - 748be538: no partner request in the available log, but the data does not show a simulation.
 - Pull requests 2 and 3 were still open at the last check.
+
+## 2026-12-01 (DOC-2026-12-01e) - partner states and stopped jobs built (NOT merged, NOT deployed); retention audit
+- BUILT: the partner sees `processing` until release or failure (no more `in_review`); a stopped job stays in the library's waiting list, without new alerts. Tests PASS; fake instance LV1 (23 jobs), LV2, T2 and T3 PASS. NOT proven: production, Relinx's system, a browser. Independent review: APPROVE WITH NOTES, nothing blocking introduced; later test and tool changes were not reviewed again. Opus's review is required, and Relinx must be told before the release.
+- FOUND, existed before, NOT fixed: a defect in the delivery control, reproduced on the fake instance (details out of the public repo until the fix). Also, from the code: a reworked released job becomes `completed` again without a new release, and GET by external_ref can answer with an old failed job. LETTURA H, block 100.
+- Retention audit (LETTURA G, block 97): the times in the code, the backups and the partner documents do NOT agree. The test-file clean-up (LETTURA F) is on hold, and so is the copy from the backups.
+- Labels: their origin is still not proven. The judge test was started by Michele with the 3 EUR cap; no final result yet.
+
+## 2026-12-01 (DOC-2026-12-01f) - partner states back to the agreed contract (NOT merged, NOT deployed)
+- Pull request 2 was merged by Michele. SUPERSEDES the partner-state part of DOC-2026-12-01e: the mapping is again the one agreed on 2026-09-30, with `in_review`, identical to production. Stopped jobs stay in the waiting list. The test tools use one shared wait. Tests PASS; the fake instance was NOT run again. Production has never had the removed mapping.
+- NEW RULE (Michele): any change Relinx sees is proposed to Michele with its effect, and made only after Relinx agrees. Decisions go to Michele. For Opus, everything is in the pull request.
+- Pull request 5 no longer needs Opus. Pull request 3 still does: the message Michele passed on has no approval of it.
+- Delivery control defect (block 100, point 1): NOT fixed. The reading is complete (block 105), and the planned fix alone is not enough. No partner download requests in the available log (from about 20/11; earlier days are not covered).
+- Judge test: no test process is visible to pvsdev, and the results are not readable. Finished or interrupted is NOT known.
+
+## 2026-12-01 (DOC-2026-12-01g) - judge results and decisions
+- Judge test COMPLETE: 154/154 answers, 1.956 EUR counted. On 38 production clips the verdict changes on 14 without the plan, against 4 with the same prompt twice (one run). The direction and the correct answer are NOT known; `plan_check` stays. The labels (origin not confirmed) decide nothing. Table in register block 106.
+- Pull request 3 was approved by Opus (reported by Michele); not merged at the last check.
+- CORRECTION: da983c2e is our own test (partner "TEST prod-dryrun"), not a Relinx job. Its preview was opened from the operator page, after requests accepted with the key. No sign of outside access to this job.

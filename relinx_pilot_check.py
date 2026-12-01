@@ -16,6 +16,11 @@ UA = {"User-Agent": "Mozilla/5.0"}
 WHITE = 245          # a channel value above this counts as white padding
 
 
+def partner_wait_over(partner_status) -> bool:
+    """Shared by the test tools: True when there is nothing more to wait for (partner states agreed with Relinx on 2026-09-30)."""
+    return partner_status in ("in_review", "completed", "failed")
+
+
 def _full_visible_text(page: str, desc: str) -> str:
     # relinx.it caps the structured-data description at 500 characters; the full text is in the visible page (2026-11-11)
     base = " ".join(desc.split())
@@ -212,7 +217,7 @@ def main(argv):
             t0, st = time.time(), None
             while time.time() - t0 < 900:
                 st = requests.get(base + "/v1/videos/" + jid, headers=auth, timeout=30).json().get("status")
-                if st in ("in_review", "failed", "completed"):
+                if partner_wait_over(st):
                     break
                 time.sleep(5)
             time.sleep(3)
