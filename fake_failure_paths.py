@@ -1,11 +1,12 @@
 """fake_failure_paths.py - partner failure paths on the FAKE instance (port 8001, zero cost, nothing leaves the machine). 2026-11-20.
 
 Start the fake instance first with the production switches and PVS_MIN_ENVIRONMENT_TYPES=1 (the fake vision calls every photo "living"),
-then:   python3 fake_failure_paths.py [T1|T2|T3 ...]     (no argument = T3, T1, T2)
+then:   python3 fake_failure_paths.py [T1|T2|T3|T4 ...]     (no argument = T3, T1, T2)
 
   T3 input_not_suitable   one photo only                                  -> failed at intake, code input_not_suitable
   T1 generation_failed    every Luma call fails (direct 400 + fal fails)  -> failed, code generation_failed, no technical text to the partner
   T2 rejected_by_operator a normal job reaches "done", is held, then POST /jobs/{id}/reject -> failed, code rejected_by_operator
+  T4 stopped partner job   stop, then resume, stop again, resume      -> one operator mail per stop, no webhook, nothing new for the partner (2026-12-01)
 Checks follow the four invariants: job not lost, no double cost, final state correct and visible (API + exactly one webhook), operator told once.
 Safety: refuses to run unless /health says fake_providers true; own partner and agency; callback only on 127.0.0.1; deletes nothing.
 """
@@ -228,6 +229,43 @@ def main(argv):
                 check("T2g second reject refused (400) and no second webhook", r2.status_code == 400 and len([x for x in hooks if x.get("id") == jid]) == 1, (r2.status_code, len(hooks)))
             else:
                 check("T2 job reached done (needed to test Rifiuta)", False, m.get("status") + " | " + str(m.get("message"))[:120])
+
+    if "T4" in todo:
+        print("\n== T4 a partner job is stopped and resumed, twice", flush=True)
+        set_faults({})
+        jid, name, _ = post_job("T4", 8)
+        if jid:
+            start_when_draft(jid)
+
+            def stop_at(clip):
+                """Stops the job when the pipeline reports this clip; returns the saved job."""
+                t0 = time.time()
+                while time.time() - t0 < 900:
+                    live = requests.get(BASE + "/jobs/" + jid, headers=OPH, timeout=10).json()
+                    if "video clip %d of" % clip in str(live.get("message")) or live.get("status") in ("done", "failed", "awaiting_approval"):
+                        break
+                    time.sleep(0.2)
+                requests.post(BASE + "/jobs/%s/stop" % jid, headers=OPH, timeout=10)
+                return wait_final(jid, stop=("stopped", "done", "failed", "awaiting_approval"), timeout=600)
+
+            def told():
+                return len(mails(name, "Job partner fermato"))
+
+            def resume():
+                return requests.post(BASE + "/jobs/%s/resume-interrupted" % jid, headers=OPH, timeout=30).status_code
+
+            m = stop_at(1)
+            check("T4a the partner job is stopped on disk", m.get("status") == "stopped", m.get("status"))
+            check("T4b one operator mail for the stop", told() == 1, told())
+            check("T4c the partner sees processing, no webhook, no failure fields", partner_view(jid).get("status") == "processing"
+                  and "failure_code" not in partner_view(jid) and not [x for x in hooks if x.get("id") == jid], partner_view(jid))
+            sc = resume()
+            m = stop_at(3)
+            check("T4d resumed and stopped again: one more mail, not more", sc == 200 and m.get("status") == "stopped" and told() == 2, (sc, m.get("status"), told()))
+            sc = resume()
+            m = wait_final(jid)
+            check("T4e resumed to the end: no other stop mail, still no webhook", sc == 200 and m.get("status") == "done" and told() == 2
+                  and not [x for x in hooks if x.get("id") == jid], (sc, m.get("status"), told()))
 
     bad = [n for n, ok in RES if not ok]
     print("\nRESULT: %d PASS / %d FAIL%s" % (len(RES) - len(bad), len(bad), (" -> " + ", ".join(bad)) if bad else ""), flush=True)

@@ -1611,3 +1611,8 @@ Decisions and open items:
 - APPROVED by Michele, WAITING for Relinx: a job stopped for 7 days becomes `failed`, and Relinx can request the same listing again. The LETTURA must define the failure code, the webhook, the start of the 7 days and what happens to the clips (nothing is deleted).
 - DECIDED: the Phase B rule counts as success only `completed` within the agreed time; failed, expired or stuck in review count against. OPEN: the time. Until it is set, the rule cannot be applied. SUPERSEDES "completed/in_review" in the Phase B exit rule.
 - Judge: read the single answers (block 7) to see the direction of the 14 verdict changes, then propose what to do with `plan_check`. The labels still cannot decide anything.
+
+## 2026-12-01 (DOC-2026-12-01h) - stop alert
+- BUILT, waiting for the merge: the stop alert for partner jobs. Opus's review is not needed.
+- OPEN, small, existed before: the property name is not escaped in the operator mails; the alert mail has no explicit time limit; `/stop` accepts any status, and a draft stopped earlier stops again before its first clip; the inbox entry for a stopped job stays open after a resume.
+- OPEN, delivery control defect: the private reading for the operator side is ready (LETTURA K). Michele chooses the duration and whether clips and photos are included; then Opus reviews it. No code.

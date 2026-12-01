@@ -1843,3 +1843,6 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Judge test COMPLETE: 154/154 answers, 1.956 EUR counted. On 38 production clips the verdict changes on 14 without the plan, against 4 with the same prompt twice (one run). The direction and the correct answer are NOT known; `plan_check` stays. The labels (origin not confirmed) decide nothing. Table in register block 106.
 - Pull request 3 was approved by Opus (reported by Michele); not merged at the last check.
 - CORRECTION: da983c2e is our own test (partner "TEST prod-dryrun"), not a Relinx job. Its preview was opened from the operator page, after requests accepted with the key. No sign of outside access to this job.
+
+## 2026-12-01 (DOC-2026-12-01h) - alert for stopped partner jobs (NOT merged, NOT deployed)
+- BUILT: one alert per stop, only for partner jobs, through the existing alert path. Nothing changes for the partner. Fake instance: T4 5/0, S1-S6 17/0, T3+T2 15/0. Independent review: APPROVE WITH NOTES, no defect found in the app change; the tests were made stronger afterwards and not reviewed again. NOT proven: production, real mail or push.
