@@ -2,7 +2,7 @@
 
 Start the fake instance first, then (same environment):   python3 -u fake_stop_resume.py        (several minutes; restarts the instance three times)
 
-  S1  stop before the first clip               -> status "stopped" in job_meta.json, no clip paid
+  S1  stop before the first clip               -> status "stopped" in job_meta.json, no clip paid, no stop alert (manual job)
   S2  restart of the instance                  -> still "stopped" (not "interrupted"), no recovery mail (no other job may be running)
   S3  POST resume-interrupted                  -> done with a final video, cancel_requested gone, as many clip calls as scenes
   S4  stop while a clip is being generated     -> "stopped" on disk, finished clips kept (also after a restart); resume pays ONLY the missing clips
@@ -124,6 +124,9 @@ def main():
     check("S1a stop accepted and the job stops (memory)", sc == 200 and m.get("status") == "stopped", (sc, m.get("status")))
     check("S1b job_meta.json says stopped", meta(a).get("status") == "stopped", meta(a).get("status"))
     check("S1c no clip was paid", clip_calls(o) == 0, clip_calls(o))
+    time.sleep(5)
+    told = [e for e in outbox()[o:] if e.get("kind") == "email" and "Job partner fermato" in str(e.get("subject"))]
+    check("S1d no stop alert for a manual job (2026-12-01; T4 of fake_failure_paths.py is the positive control)", not told, told)
 
     # S2
     o = len(outbox())

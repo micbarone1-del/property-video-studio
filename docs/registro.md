@@ -267,3 +267,37 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Un secondo indirizzo ha usato la chiave in due brevi sessioni (42 richieste, uso normale dell'app). Potrebbe essere un'altra rete dell'operatore: da confermare.
 - Opus ha APPROVATO la pull request 3 (riferito da Michele). La pull request 5 e' gia' basata sul suo codice e ha gia' gli stati del 30/09.
 - Decisioni di Michele: (1) link temporanei per download e anteprima dell'operatore: prima la LETTURA; (2) v1/v2 con `completed` durante il rework, e il download solo dopo il rilascio; (3) un avviso solo quando si ferma un job di un partner; (4) 7 giorni fermo, poi `failed`; (5) Fase B: conta solo `completed` in tempo. Il tempo per (5) NON e' stato indicato. Le parti di (2) e (4) che Relinx vede, e il download, aspettano il suo accordo: nessun codice.
+
+## Blocco 107 - 2026-12-01 - LETTURA J: un avviso quando si ferma un job di un partner (PRIMA del codice)
+- Requisito di Michele (decisione 3 del blocco 106): un avviso quando un job di un partner viene fermato; nessuno per gli altri job. Relinx non vede nessun cambio: stato, campi, webhook e tempi restano uguali.
+- Ricerca di `stopped` (con i due tipi di virgolette) e di `cancel_requested` (file di test e `fake_*` esclusi). `stopped` viene scritto SOLO nel ramo di stop di `run_pipeline` (circa 4806-4813). Il flag viene scritto da `/stop` (2840), letto in quel ramo (4807) e tolto da `resume-interrupted` (704). Rework e riassemblaggio non leggono il flag. Uno stop che il ramo non legge (per esempio durante l'ultima clip) non ferma il job, quindi non manda avvisi.
+- Esiste gia': `_notify_operator` (4016) -> `maintenance_scheduler.send_notification` (mail ai destinatari di `load_alert_emails`, push, casella "Da fare"). `source == "relinx"` e' gia' usato in `release_job` e `reject_job` per riconoscere un job partner.
+- Estensione: nel ramo di stop, DOPO il salvataggio, una chiamata a `_notify_operator` solo se `source == "relinx"`. Nessuna funzione, modulo, costante o interruttore nuovi. `_notify_operator` non solleva errori: se l'avviso fallisce, il job resta fermato e salvato.
+- "Un avviso" = uno per ogni fermata. Un job ripreso e poi fermato di nuovo ne manda un altro. Nessun ripetitore.
+- Limiti: la voce nella casella "Da fare" si chiude da sola con il rilascio, il rifiuto o la cancellazione del job, non con la ripresa (`operator_inbox.is_resolved`, non cambiato). I vecchi duplicati (`relinx_duplicate_retry...`) non mandano avvisi.
+- Revisione: un sotto-agente nuovo. Non serve Opus: cambia solo un avviso interno, non lo stato, la consegna, i costi o cio' che Relinx vede. Punto di ritorno: la pull request 5 (ca6bd93); produzione 3503b7c.
+- Test: prima del codice il test deve fallire. Poi istanza finta: job partner fermato = una mail, job manuale fermato = nessuna, ripresa fino a `done` senza altri avvisi di fermata. AUTOMATION_TEST_PLAN.md nello stesso commit del codice.
+
+## Blocco 108 - 2026-12-01 - avviso per i job partner fermati: codice, test, revisione (pvsdev, istanza finta, spesa 0)
+- Test scritti prima del codice: SA1, SA2 e SA4 FAIL; T4 2 PASS / 3 FAIL. Dopo il codice: SA0-SA4 PASS e T4 5 PASS. Poi fake_stop_resume 17 PASS / 0 FAIL (con il nuovo S1d) e T3+T2 15 PASS / 0 FAIL. Nove file Python collegati: exit 0; test_pending_list.js senza errori. Istanza finta spenta; produzione HTTP 200. Output in `/home/pvsdev/pvs_fake/results_stop_alert/`.
+- Sotto-agente nuovo, sul diff non ancora salvato in un commit: APPROVE WITH NOTES, nessun difetto trovato nel codice dell'app. Ha rilanciato `test_stop_alert.py` (5 PASS) e provato 12 errori volontari: 8 fanno fallire il test, 4 no. Non ha usato l'istanza finta.
+- Accolti: il piano dei test nello stesso commit del codice; test piu' rigorosi (SA1-SA3, SA5, SA6). I 4 errori sfuggiti ora fanno fallire il test, e anche un avviso mandato per tutti i job. Il codice dell'app NON e' cambiato dopo la revisione; i test piu' rigorosi non sono stati rivisti di nuovo.
+- Non cambiati: la frase "Le clip gia' pronte restano" (vera alla fermata, ma la pulizia del disco puo' cancellare un job senza `keep` dopo 14 giorni); la voce resta nella casella dopo la ripresa; nessun nuovo tentativo se l'avviso si perde. Esistevano gia': nome della proprieta' non filtrato nella mail, nessun limite di tempo esplicito per la mail, `/stop` accettato in ogni stato.
+- Opus non serve: cambia solo un avviso interno.
+- LETTURA K (link temporanei per l'operatore) e' scritta, ma resta privata insieme ai dettagli della LETTURA H. Nessun codice.
+
+## Blocco 109 - 2026-12-01 - direzione dei cambi del giudice e risposte di Michele (sola lettura, spesa 0)
+- Blocco 7 (Michele, root): "Copia PRONTA". Le 154 risposte sono in una cartella privata di pvsdev, fuori dal repository.
+
+| 38 clip di produzione | pass | review | fail |
+|---|---|---|---|
+| con il piano, primo giro (P1) | 12 | 10 | 16 |
+| con il piano, secondo giro (P2) | 10 | 14 | 14 |
+| senza il piano (Q) | 6 | 17 | 15 |
+
+- Cambi di verdetto: P1 -> P2 2 piu' severi e 2 meno; P1 -> Q 9 piu' severi e 5 meno; P2 -> Q 8 e 4. Delle 34 clip con lo stesso verdetto nei due giri con il piano, 11 cambiano senza: 7 piu' severi e 4 meno.
+- Domande extra, clip segnalate in P1, P2 e Q: N 14, 14 e 19; X 10, 9 e 14.
+- Lettura: senza il piano il giudice e' tendenzialmente piu' severo (meno pass, piu' segnalazioni), ma i cambi vanno in entrambe le direzioni. NON si sa quale versione abbia ragione: manca il giudizio di una persona. Un solo giro senza piano, quindi il suo rumore non e' misurato.
+- Effetto sul prodotto, letto nel codice: lo standard lavora in modalita' di osservazione. Il verdetto del giudice viene solo registrato e non decide quali clip passano; la parte che puo' cambiare un verdetto usa solo la misura geometrica (spenta se non attivata). Le sue registrazioni sono lette anche dal ciclo di apprendimento, quindi cambiare la domanda renderebbe i dati vecchi e nuovi non confrontabili.
+- Proposta: `plan_check` resta e non si cambia niente. Per decidere serve che una persona guardi le 11 clip, senza vedere le risposte. Dice quale versione ha ragione su quelle clip, non la precisione generale. Non urgente, nessuna spesa.
+- Risposte di Michele: il messaggio per Relinx e' messo da parte e NON inviato (testo fuori dal repository); Fase B: 1 giorno se il flusso e' automatico e Michele non interviene, altrimenti 2-3 giorni; Michele ha usato l'app dal telefono alcune volte, e probabilmente lo fara' anche il futuro operatore. Per il secondo indirizzo e' la spiegazione probabile, non provata. Link temporanei: Michele ha chiesto una spiegazione, quindi durata e ambito non sono confermati.

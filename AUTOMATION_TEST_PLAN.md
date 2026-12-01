@@ -973,3 +973,24 @@ PS1-PS12, the new P7/P8 and V1 expectations, and the LV1/LV2 states of DOC-2026-
 
 ## 2026-12-01 (DOC-2026-12-01g) - Phase B exit rule (decision by Michele)
 Success = a video `completed` within the agreed time. Failed, expired or stuck in review count against. This replaces "completed/in_review" in the Phase B exit rule and in DOC-2026-12-01f; its other conditions stay. **The time is not set yet, so the rule cannot be applied.** No test or FMEA row changes.
+
+## 2026-12-01 (DOC-2026-12-01h) - one alert when a partner job is stopped (NOT merged, NOT deployed)
+Change: in the stop branch of `run_pipeline` (api_server.py), after the save, `_notify_operator` is called only when `source == "relinx"`. Nothing changes for the partner. LETTURA J, register block 107.
+| Test | What | Before | After |
+|---|---|---|---|
+| test_stop_alert SA0-SA4 | the real branch: stopped, saved, then one alert; only partner jobs; text | 3 FAIL (SA1, SA2, SA4) | PASS |
+| test_stop_alert: SA1-SA3 stronger, SA5, SA6 | added after the independent review: the branch returns, wrong argument names, scene number, the real `_notify_operator` with a failing sender, one place in the app | not run before | PASS |
+| fake_failure_paths T4 | partner job stopped and resumed twice, then finished: one mail per stop, no webhook; after the first stop the partner sees `processing` without failure fields | 2 PASS / 3 FAIL | 5 PASS / 0 FAIL |
+| fake_stop_resume S1-S6, with the new S1d | a manual job sends no stop alert; stop and resume as before | not run before with S1d | 17 PASS / 0 FAIL |
+| fake_failure_paths T3, T2 | other partner paths | not run before on this change | 15 PASS / 0 FAIL |
+| test_partner_states, _failure, _payload, _messages, _webhook, test_release_rule, test_rework_safety, test_narration_log, test_operator_inbox, test_pending_list.js | regression | not run before on this change | exit 0 |
+- Deliberate defects: the reviewer tried 12 in a copy, and 4 survived the first tests. Each of those 4 now stops the test (SA1/SA3/SA5 for no `return`, a crash for the wrong argument name, SA2, SA6 for an alert with the same text in `/stop`). A fifth defect, an alert for every job, fails SA3.
+- T4 is not in the default run of `fake_failure_paths.py`: run it explicitly, also as the positive control for S1d. It counts mails, not pushes.
+- PARTLY SUPERSEDED: DOC-2026-12-01c lists "stop on a partner job" as NOT RUN. T4 now covers it on the fake instance, without a restart between stop and resume. Of its proposed FMEA row (1), "nobody is told" no longer applies; the partner still sees `processing` with no time limit. No FMEA row added or re-scored.
+- Control plan: SA0-SA6 and T4 before any merge that touches the stop branch or `_notify_operator`.
+- LIMITS: delivery is best-effort (a restart during sending can lose the alert, with no retry). The inbox entry stays open after a resume. A draft stopped earlier stops again before its first clip (existed before), and a partner job then sends an alert. "Le clip gia' pronte restano" is true at the stop, but the disk clean-up can still delete a job without `keep` after 14 idle days.
+- NOT RUN: production, real mail or push, browser, overlapping saves, the full first-generation path with a failing alert (SA5 covers the branch only). The stronger tests were not reviewed again.
+
+## 2026-12-01 (DOC-2026-12-01i) - Phase B exit rule: the time (answer by Michele)
+The time, from the request to `completed`: **1 working day** when the flow is fully automatic and Michele is not in the loop, otherwise **2-3 days**. Claude's reading, to be corrected by Michele if wrong: the limit that counts is 3 working days, with 2 as the target. SUPERSEDES "the time is not set yet" in DOC-2026-12-01g. Relinx must agree to the time before it is promised to them. The pass threshold and the other conditions do not change.
+- Operator pages, players, downloads and any future operator access must also be tested on a phone. NOT RUN.

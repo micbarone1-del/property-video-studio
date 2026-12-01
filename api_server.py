@@ -4810,6 +4810,13 @@ async def run_pipeline(
                        f"Fermato dall'utente — {i} di {n} scene completate. "
                        f"Puoi riassemblare con le scene già pronte, o riavviare la generazione.")
                 _save_job(job_id)   # 2026-12-01: update() here only changes memory; without this a restart turned a stopped job into "interrupted"
+                if JOBS[job_id].get("source") == "relinx":   # 2026-12-01 (Michele): one alert per stop, partner jobs only; nothing changes for the partner
+                    _name = JOBS[job_id].get("property_name") or job_id
+                    await _notify_operator(
+                        job_id, "Partner job stopped", subject=f"Job partner fermato: {_name}",
+                        body_html=f"<p>Il job di <b>{_name}</b> e' stato fermato prima della scena {i + 1} di {n}. Le clip gia' pronte restano.</p>"
+                                  f"<p>Il partner lo vede ancora in lavorazione. Puoi riprenderlo dalla libreria.</p><p>Job ID: {job_id}</p>",
+                        push_message=f"{_name} - job partner fermato", tags=["warning"])
                 return
 
 
