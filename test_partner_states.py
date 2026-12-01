@@ -39,9 +39,21 @@ if over:
     check("PS7 ends at once for completed and failed, even without a folder", over("completed", None, "x") and over("failed", None, "x"))
     (t / "j2").mkdir(); (t / "j2" / "job_meta.json").write_text("{half")
     check("PS8 no folder, missing job, half-written file: keeps waiting, never raises", not over("processing", None, "x") and not over("processing", t, "nope") and not over("processing", t, "j2"))
+def wait_calls(code):   # an `if` (or an assignment later used by an `if`) that really CALLS the shared wait; its definition does not count
+    return sum(isinstance(n, ast.Call) and (getattr(n.func, "id", None) == "partner_wait_over" or getattr(n.func, "attr", None) == "partner_wait_over") for n in ast.walk(ast.parse(code)))
+def own_waits(code):    # `x in ("failed", "completed", ...)` written anywhere except inside the shared wait
+    tree = ast.parse(code)
+    skip = {id(n) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "partner_wait_over" for n in ast.walk(f)}
+    return sum(isinstance(n, ast.Compare) and id(n) not in skip and any(isinstance(c, (ast.Tuple, ast.List, ast.Set)) and {"failed", "completed"} <= {getattr(e, "value", None) for e in c.elts} for c in n.comparators) for n in ast.walk(tree))
 for f in ("relinx_pilot_check.py", "prod_post_payload.py", "prod_dryrun.py"):
     s = Path(f).read_text()
-    check(f"PS9 {f} uses the shared wait and no longer waits for in_review", "partner_wait_over(" in s and not uses_in_review(s))
+    check(f"PS9 {f} calls the shared wait, has no wait of its own and no in_review", wait_calls(s) == 1 and own_waits(s) == 0 and not uses_in_review(s), (wait_calls(s), own_waits(s)))
 check("PS10 prod_post_payload reads the production folder only for the local production server",
       'PROD_JOBS if BASE == "http://127.0.0.1:8000" else None' in Path("prod_post_payload.py").read_text())
+calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_map_internal_status_to_partner_status"]
+one_arg = [n for n in calls if len(n.args) + len(n.keywords) < 2]
+check("PS11 the three answers use the one mapping, and only the creation answer ('queued') leaves out released",
+      len(calls) == 3 and len(one_arg) == 1 and getattr(one_arg[0].args[0], "value", None) == "queued", (len(calls), len(one_arg)))
+if over:
+    check("PS12 the wait uses the internal status already read by the caller", over("processing", None, "x", "draft") and not over("processing", None, "x", "queued"))
 print("\nFAILS", len(fails)); sys.exit(1 if fails else 0)

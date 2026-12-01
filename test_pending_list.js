@@ -9,4 +9,7 @@ chk('PL2 awaiting_approval, interrupted and needs_operator still do',f({status:'
 chk('PL3 the other states do not',['queued','preparing','draft','running','done','failed'].every(s=>f({status:s})===false));
 chk('PL4 one definition only',h.split('function isPendingApproval').length===2);
 chk('PL5 the library still shows Riprendi and Fermato for a stopped job',/j\.status === 'interrupted' \|\| j\.status === 'stopped'\) \? `<button[^`]*resumeInterruptedJob/.test(h)&&/stopped:\s+\{[^}]*label: 'Fermato'/.test(h));
+chk('PL6 counter, groups and banner all use the one rule (4 uses besides the definition)',
+  /const pending = jobs\.filter\(isPendingApproval\)\.length/.test(h)&&/const pendingN = jobs\.filter\(j => isPendingApproval\(j\)\)\.length/.test(h)
+  &&(h.match(/\.some\(j => isPendingApproval\(j\)\)/g)||[]).length===2&&(h.match(/isPendingApproval\b/g)||[]).length===5);
 console.log('FAILURES:',F); process.exit(F?1:0);

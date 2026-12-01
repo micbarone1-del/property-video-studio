@@ -20,7 +20,7 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__); return 2
     import requests
-    from relinx_pilot_check import partner_wait_over
+    from relinx_pilot_check import internal_status, partner_wait_over
     jobs = PROD_JOBS if BASE == "http://127.0.0.1:8000" else None
     key = os.environ.get("PVS_POST_KEY", "").strip()
     if not key:
@@ -64,7 +64,7 @@ def main(argv):
         return 1
     jid = r.json()["id"]
     print("job id:", jid, "| external_ref:", p["external_ref"], flush=True)
-    last, t0 = None, time.time()
+    last, t0, inner, over = None, time.time(), None, False
     while time.time() - t0 < 3000:
         try:
             g = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
@@ -73,11 +73,14 @@ def main(argv):
         cur = (g.get("status"), str(g.get("message") or g.get("progress") or "")[:80])
         if cur != last:
             print("[%s] %s" % (now(), cur), flush=True); last = cur
-        if partner_wait_over(g.get("status"), jobs, jid):
+        inner = internal_status(jobs, jid)
+        over = partner_wait_over(g.get("status"), jobs, jid, inner)
+        if over:
             break
         time.sleep(15)
     time.sleep(3)
-    print("FINAL status=%s | webhooks received: %d | job %s" % (last and last[0], len(hooks), jid), flush=True)
+    print("FINAL status=%s internal=%s%s | webhooks received: %d | job %s" % (
+        last and last[0], inner or "not readable", "" if over else " (TIME OUT: not ready)", len(hooks), jid), flush=True)
     return 0
 
 

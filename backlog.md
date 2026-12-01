@@ -1585,3 +1585,13 @@ Decisions and open items:
 - REQUIREMENT (Michele 2026-12-01), test files: the automatic clean-up stays, with few alerts. Proposal in LETTURA F, block 94: move to a recovery folder outside `jobs/`, then delete there after an expiry (proposed 14 + 30 days, to be confirmed). Copying the old files from the backups: plan ready, not run.
 - APPROVED by Michele, NOT RUN: judge test, cap 3 EUR (`exp_rejudge_prod.py`, block 92). Michele starts it as root. OPEN: who made the 20 labels. `plan_check` stays until the results are read.
 - 748be538: no partner request in the app log, but the log starts after the job. Its data points to the real Relinx channel and shows no sign of a simulation (block 91). Only Relinx can confirm whether it was their test. Not touched.
+
+## 2026-12-01 (DOC-2026-12-01e) - delivery control, retention, judge
+- HIGHEST PRIORITY, OPEN: fix the delivery control defect (LETTURA H, point 1, block 100; details out of the public repo until the fix). Needs Michele's confirmation, a new sub-agent and Opus. Proposed before the next release that touches Relinx.
+- HIGH PRIORITY, OPEN, decision: rework after the release (LETTURA H, point 2): what the partner sees and whether the new video needs a new release. Includes 748be538.
+- OPEN: one rule to choose the right job for GET by external_ref, duplicates and repeated requests (LETTURA H, point 3).
+- WAITING, partner states: Opus's review, then Michele's merge. Relinx must be told before the release. Opus and Michele: does the Phase B exit rule count only `completed`?
+- OPEN, decision: one table of retention times (photos, videos, links, test data, backups, test instances), agreed with Relinx where it concerns their data, then the code (LETTURA G, block 97). Includes the early deletion of jobs when the disk is full and the manual tar file of 2026-11-23, which has no expiry. The DPA draft needs a legal review.
+- ON HOLD: the test-file clean-up of LETTURA F (14 + 30 days) and the copy from the backups, which needs its own expiry. Until then the 3-day deletion stays active. The first daily copy that holds these files expires around 2026-12-23.
+- OPEN, small: the operator dashboard counts waiting jobs with its own rule (no `stopped`, no `interrupted`); the help text of the library banner does not mention stopped jobs; "Rifiuta" does not accept `stopped`.
+- Judge: results to be read when the test ends. The 20 labels cannot decide anything until Michele confirms them or watches the clips again.

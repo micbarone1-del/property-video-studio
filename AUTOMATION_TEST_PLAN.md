@@ -939,7 +939,9 @@ Change: `_map_internal_status_to_partner_status` (api_server.py) and `isPendingA
 Partner states: `completed` = done and released; `failed` = failed; `processing` = everything else. `in_review` is no longer sent.
 | Test | What | Before | After |
 |---|---|---|---|
-| test_partner_states PS1-PS10 | every internal state, video link, waiting rule of the tools | 8 FAIL (PS6-PS8 could not run) | PASS |
+| test_partner_states PS1-PS10 | every internal state, video link, waiting rule of the tools (first version) | 8 FAIL (PS6-PS8 could not run) | PASS |
+| test_partner_states PS9 (stronger), PS11, PS12; test_pending_list.js PL6 | added after the independent review: the tools really call the shared wait; the three answers use the one mapping with `released`; counter, groups and banner use the one list rule | not run before | PASS |
+| Deliberate defects (scratch copy, one at a time) | the pilot tool with its own wait; a repeated request without `released`; the library counter without the rule | undetected by the first tests (reviewer) | each one FAILS a check (PS9, PS11, PL6) |
 | test_pending_list.js PL0-PL5 | stopped is in the library's waiting list, the other states are unchanged | PL1 FAIL | PASS |
 | test_partner_failure (P7, P8: new expectation), test_exp_volume (V1: both log formats) | | old expectations: PASS | PASS |
 | test_partner_payload, _rate_limit, _messages, _webhook, test_narration_log, test_release_rule, test_rework_safety | regression | not run before | exit 0 |
@@ -947,7 +949,10 @@ Partner states: `completed` = done and released; `failed` = failed; `processing`
 | LV1 | 23 partner jobs on the fake instance asked through GET /v1/videos/{id}: 8 draft, 3 done not released and 1 awaiting_approval = processing; 11 failed = failed | not run before | PASS |
 | LV2 | a finished video: processing; after the release (with `force`) completed with a link, and the download works | not run before | PASS |
 - PS9 first failed after the change because the test also read comments. It now checks only the code.
+- KNOWN DEFECT in the delivery control, existed before, NOT fixed (reproduced on the fake instance). Details stay out of the public repo until the fix. Register block 100, point 1.
+- SUPERSEDED by this section: in T-E1 step 4, `awaiting_approval -> in_review` is now `processing`; in the Phase B exit rule `in_review` no longer exists. Open: Michele decides whether that rule counts only `completed` or also internal states ready for review.
+- After the review only the test tools, the tests and the documents changed; api_server.py and ui.html are as reviewed. LV1, LV2, T2 and T3 ran on that same app code, before the review. The later changes were not reviewed again.
 - NOT RUN: production, a real Relinx request, how Relinx's system reacts without `in_review`, `stopped`, `interrupted`, `queued`, `preparing` and `running` through the live API (covered by PS1 only), GET by external_ref and a repeated request with the new states, the list in a browser, the three test tools against a real server.
 - OPEN: a released job that goes back to review becomes `processing` again (as before, not `completed`, but `in_review` then). Relinx must be told BEFORE the release. Time limits for a long `processing` are in the backlog.
 - The operator dashboard counts waiting jobs with its own rule (scenes to decide or `needs_operator`): it shows neither `interrupted` nor `stopped` as waiting. Not changed.
-- FMEA: F34 (partner status) gets PS1-PS4, LV1 and LV2 as tests. S/O/D NOT re-scored (Michele reviews).
+- FMEA: PS1-PS4, PS11, LV1 and LV2 are PROPOSED as tests for F34 (its row above is unchanged). PROPOSED new rows, without scores: (1) the delivery control defect above; (2) a released job that is reworked becomes `completed` again without a new release; (3) GET by external_ref can answer with the old failed job. Michele and Opus review them.
