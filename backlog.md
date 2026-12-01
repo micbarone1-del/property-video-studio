@@ -1595,3 +1595,11 @@ Decisions and open items:
 - ON HOLD: the test-file clean-up of LETTURA F (14 + 30 days) and the copy from the backups, which needs its own expiry. Until then the 3-day deletion stays active. The first daily copy that holds these files expires around 2026-12-23.
 - OPEN, small: the operator dashboard counts waiting jobs with its own rule (no `stopped`, no `interrupted`); the help text of the library banner does not mention stopped jobs; "Rifiuta" does not accept `stopped`.
 - Judge: results to be read when the test ends. The 20 labels cannot decide anything until Michele confirms them or watches the clips again.
+
+## 2026-12-01 (DOC-2026-12-01f) - decisions for Michele, and changes Relinx would see
+- SUPERSEDED: the partner-state change of DOC-2026-12-01d/e (no `in_review`) is removed. It can only come back as a proposal to Michele, then to Relinx. Pull request 5 no longer waits for Opus.
+- HIGHEST PRIORITY, OPEN: delivery control defect. Michele confirmed the requirement. The full solution (block 105) still needs Michele's decision, and Relinx's agreement where Relinx sees a change. No code yet.
+- OPEN, rework after the release (LETTURA I, block 104): Michele agrees that a new release is needed. Proposed: same id and link, internal versions, v1 available until v2 is released, then a new `completed` webhook. Michele chooses what Relinx sees during the rework, then Relinx must agree.
+- OPEN, "expired job" rule (Opus's opinion, not decided): after a time limit, a job that is still stopped becomes final and Relinx can request the same listing again. Michele decides the limit and the state, then Relinx must agree.
+- OPEN, decision for Michele: one alert when a partner job is stopped (Opus's opinion) or no new alert (Michele's earlier answer). Today: no alert.
+- OPEN, decision for Michele: in the Phase B rule, count as success only a video delivered (`completed`) within the agreed time; failed, expired or stuck in review count against (Opus's opinion). The written rule is unchanged.

@@ -223,3 +223,31 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 
 ## Blocco 101 - 2026-12-01 - documenti e pull request
 - Aggiornati status.md, backlog.md (DOC-2026-12-01e) e AUTOMATION_TEST_PLAN.md. Pull request in bozza, perche' il branch contiene le precedenti. Nessun rilascio. Push e numero riportati in chat.
+
+## Blocco 102 - 2026-12-01 - risposte di Michele e parere di Opus (sola lettura, spesa 0)
+- Michele ha unito la pull request 2 (main: ffa9e71).
+- Risposte: (1) si' alla correzione della LETTURA H, punto 1; (2) ok a un nuovo rilascio dopo un rework, con una domanda: se il partner ha gia' ricevuto un video, il nuovo va gestito con un altro nome? (LETTURA I, blocco 104); (3) Opus solo nei casi della regola; (4) il terminale si e' chiuso durante la prova del giudice.
+- Parere di Opus, riportato da Michele (parere, non decisione): un job fermato resta nella lista, con UN avviso se e' di un partner; oltre una scadenza passa a uno stato finale e il partner puo' richiedere lo stesso annuncio; per la Fase B conta come successo solo un video `completed` entro il tempo concordato, mentre fallito, scaduto e fermo in revisione contano contro. Il messaggio NON contiene un ok alla pull request 3. L'avviso e' diverso da "nessun nuovo avviso" confermato prima da Michele: decide Michele. Niente di questo e' nel codice.
+- Nuove regole: la mappa degli stati torna com'era; ogni cambio che Relinx vede (stati, campi, webhook, tempi) va proposto a Michele spiegando l'effetto e si fa solo dopo l'accordo di Relinx; le decisioni si chiedono a Michele; per la revisione di Opus tutto sta nella pull request. CLAUDE.md e' aggiornato in una pull request separata.
+- Prova del giudice: pvsdev non vede nessun processo della prova, ma non puo' leggere i risultati. Non si sa ancora se sia finita o si sia interrotta. Preparato il blocco 6 per Michele (sola lettura, nessuna spesa).
+
+## Blocco 103 - 2026-12-01 - mappa degli stati riportata al contratto (SOSTITUISCE la parte E dei blocchi 93, 98 e 99)
+- `api_server.py` ripreso dal branch della pull request 4: la mappa e' identica a quella di produzione, e l'unica differenza da main e' la riga dello stop (pull request 3). L'errore di metodo: il codice era stato scritto prima dell'accordo di Relinx.
+- Resta `isPendingApproval` con `stopped` (ui.html), non cambiata dopo la revisione del sotto-agente.
+- Strumenti: una sola attesa, `relinx_pilot_check.partner_wait_over(stato)`, che termina con in_review, completed o failed. La usano anche `prod_post_payload.py` (che segnala ancora il tempo scaduto) e `prod_dryrun.py`. Tolta la lettura dello stato interno, che non serve piu'. `exp_volume.py`, `test_exp_volume.py` e `test_partner_failure.py` sono tornati come prima.
+- Test: `test_partner_states.py` riscritto (PS1-PS6, 8 controlli): ora blocca la mappa del contratto. 8 PASS. test_partner_failure 21 PASS, test_pending_list PL0-PL6 PASS; payload, rate_limit, messages, webhook, narration_log, release_rule, rework_safety, relinx_loader ed exp_volume: exit 0. Il primo giro di tre test e' fallito solo perche' mancavano le librerie nel Python usato; ripetuti con il venv di pvsdev.
+- Quattro errori volontari, uno alla volta in una copia: tutti trovati (PS1, PS1+PS2, PS4, PS5).
+- Nessuna nuova revisione: l'unica modifica all'app in questa pull request, rispetto alla 4, e' quella di ui.html, gia' rivista. Strumenti e test riscritti NON sono stati rivisti. NON ESEGUITI: istanza finta dopo il ripristino, produzione, browser, strumenti su un server vero.
+- Questa pull request non cambia piu' niente per Relinx e non rientra nella regola 3: non serve Opus. Resta in bozza dopo la 3 e la 4, perche' il branch contiene anche quelle modifiche.
+
+## Blocco 104 - 2026-12-01 - LETTURA I: nuovo rilascio dopo un rework (NESSUN codice; da approvare da Michele, poi Relinx)
+- Letto: il riassemblaggio riscrive il video con lo STESSO nome di file (`output_path` in `run_reassemble_only`), quindi la versione consegnata viene sostituita. Il link (`_partner_status_payload`, `_partner_webhook_payload`) dipende dall'id del job: e' lo stesso per la prima e la seconda versione. `released` si scrive solo in `release_job` e non viene mai tolto, e un secondo rilascio viene rifiutato. Dopo il rework il partner vede `completed` senza un nuovo webhook.
+- Un nuovo id o un nuovo external_ref romperebbe il collegamento con l'annuncio nel CRM e potrebbe creare un doppione. Proposta: STESSO id, external_ref e link, con una versione interna (v1, v2). La v1 rilasciata resta salvata e disponibile finche' Michele rilascia la v2. Poi lo stesso link da' la v2 e parte un nuovo webhook `completed`.
+- Durante il rework Relinx continuerebbe a vedere `completed` con la v1. Questo cambia la proposta precedente ("in lavorazione" durante il rework): Michele deve scegliere.
+- Effetto per Relinx: oggi durante il rework vede processing o in_review e non ha il link. Con la proposta terrebbe `completed` e la v1, poi riceverebbe un secondo `completed` per lo stesso id. Da chiedere a Relinx: copiano il video o usano il link? Gestiscono un secondo `completed`? Vogliono vedere la versione nel nome del file scaricato? Un campo nuovo non e' proposto.
+- Da leggere prima del codice: tutti i percorsi che riassemblano, la conservazione della v1, spazio e tempi di conservazione, duplicati, webhook in attesa. Poi serve la regola 3.
+
+## Blocco 105 - 2026-12-01 - LETTURA H, punto 1: lettura completata (NESSUN codice)
+- La lettura del percorso dell'operatore ha mostrato che la correzione prevista, da sola, non soddisfa del tutto il requisito confermato. Dettagli nel file privato e in chat, fuori dal repository pubblico.
+- Il log disponibile (circa dal 20/11) non contiene richieste di download del partner. Non copre il periodo precedente e nginx non e' stato letto.
+- La correzione cambia una risposta che Relinx puo' ricevere: per la nuova regola serve prima il suo accordo. Il codice non e' stato scritto.

@@ -93,7 +93,7 @@ def main(argv):
             jid = r.json()["id"]
             for _ in range(60):
                 g = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
-                if rp.partner_wait_over(g.get("status"), JOBS, jid):
+                if rp.partner_wait_over(g.get("status")):
                     break
                 time.sleep(3)
             time.sleep(3)

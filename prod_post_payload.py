@@ -9,7 +9,6 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get("PVS_POST_BASE", "http://127.0.0.1:8000")
 KEYFILE = Path("/root/pvs_prod_dryrun_key.txt")
-PROD_JOBS = Path("/var/www/property-video-studio/jobs")   # only read, and only when BASE is the local production server
 
 
 def now():
@@ -20,8 +19,7 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__); return 2
     import requests
-    from relinx_pilot_check import internal_status, partner_wait_over
-    jobs = PROD_JOBS if BASE == "http://127.0.0.1:8000" else None
+    from relinx_pilot_check import partner_wait_over
     key = os.environ.get("PVS_POST_KEY", "").strip()
     if not key:
         import partner_api
@@ -64,7 +62,7 @@ def main(argv):
         return 1
     jid = r.json()["id"]
     print("job id:", jid, "| external_ref:", p["external_ref"], flush=True)
-    last, t0, inner, over = None, time.time(), None, False
+    last, t0, over = None, time.time(), False
     while time.time() - t0 < 3000:
         try:
             g = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
@@ -73,14 +71,12 @@ def main(argv):
         cur = (g.get("status"), str(g.get("message") or g.get("progress") or "")[:80])
         if cur != last:
             print("[%s] %s" % (now(), cur), flush=True); last = cur
-        inner = internal_status(jobs, jid)
-        over = partner_wait_over(g.get("status"), jobs, jid, inner)
+        over = partner_wait_over(g.get("status"))
         if over:
             break
         time.sleep(15)
     time.sleep(3)
-    print("FINAL status=%s internal=%s%s | webhooks received: %d | job %s" % (
-        last and last[0], inner or "not readable", "" if over else " (TIME OUT: not ready)", len(hooks), jid), flush=True)
+    print("FINAL status=%s%s | webhooks received: %d | job %s" % (last and last[0], "" if over else " (TIME OUT: not ready)", len(hooks), jid), flush=True)
     return 0
 
 

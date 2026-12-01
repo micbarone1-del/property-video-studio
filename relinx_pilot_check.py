@@ -14,22 +14,11 @@ from pathlib import Path
 
 UA = {"User-Agent": "Mozilla/5.0"}
 WHITE = 245          # a channel value above this counts as white padding
-REVIEW_STATES = ("draft", "awaiting_approval", "done")   # our internal states that were "in_review" for the partner until 2026-12-01
 
 
-def internal_status(jobs, jid):
-    """The job's status in its job_meta.json, or None (no jobs folder, no job, file being written)."""
-    try:
-        return json.loads((Path(jobs) / jid / "job_meta.json").read_text()).get("status") if jobs else None
-    except Exception:
-        return None
-
-
-def partner_wait_over(partner_status, jobs, jid, inner=None) -> bool:
-    """Shared by the test tools. The partner answer is "processing" until release or failure (2026-12-01), so a job that is ready for
-    review is recognised from its internal status. jobs=None (another server): only the partner's final states end the wait.
-    inner = the internal status when the caller has just read it."""
-    return partner_status in ("completed", "failed") or (inner or internal_status(jobs, jid)) in REVIEW_STATES
+def partner_wait_over(partner_status) -> bool:
+    """Shared by the test tools: True when there is nothing more to wait for (partner states agreed with Relinx on 2026-09-30)."""
+    return partner_status in ("in_review", "completed", "failed")
 
 
 def _full_visible_text(page: str, desc: str) -> str:
@@ -225,15 +214,14 @@ def main(argv):
                 checks.append({"job": "-", "name": label, "mode": None, "results": [("FAIL", "P1", "POST %s: %s" % (r.status_code, r.text[:120]))], "claude_eur": None})
                 continue
             jid = r.json()["id"]
-            t0, st, inner = time.time(), None, None
+            t0, st = time.time(), None
             while time.time() - t0 < 900:
                 st = requests.get(base + "/v1/videos/" + jid, headers=auth, timeout=30).json().get("status")
-                inner = internal_status(jobs, jid)   # kept from this moment: auto-start may change it before the line below is printed
-                if partner_wait_over(st, jobs, jid, inner):
+                if partner_wait_over(st):
                     break
                 time.sleep(5)
             time.sleep(3)
-            print("  job %s partner status %s (internal %s) after %ds, webhooks for it: %d" % (jid, st, inner, time.time() - t0, len([h for h in hooks if h.get("id") == jid])), flush=True)
+            print("  job %s partner status %s after %ds, webhooks for it: %d" % (jid, st, time.time() - t0, len([h for h in hooks if h.get("id") == jid])), flush=True)
             try:
                 meta = json.loads((jobs / jid / "job_meta.json").read_text())
             except Exception:

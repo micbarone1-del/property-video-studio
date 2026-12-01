@@ -956,3 +956,17 @@ Partner states: `completed` = done and released; `failed` = failed; `processing`
 - OPEN: a released job that goes back to review becomes `processing` again (as before, not `completed`, but `in_review` then). Relinx must be told BEFORE the release. Time limits for a long `processing` are in the backlog.
 - The operator dashboard counts waiting jobs with its own rule (scenes to decide or `needs_operator`): it shows neither `interrupted` nor `stopped` as waiting. Not changed.
 - FMEA: PS1-PS4, PS11, LV1 and LV2 are PROPOSED as tests for F34 (its row above is unchanged). PROPOSED new rows, without scores: (1) the delivery control defect above; (2) a released job that is reworked becomes `completed` again without a new release; (3) GET by external_ref can answer with the old failed job. Michele and Opus review them.
+
+## 2026-12-01 (DOC-2026-12-01f) - the agreed partner states are back (SUPERSEDES the partner-state part of DOC-2026-12-01e)
+The mapping is again the one agreed with Relinx on 2026-09-30, with `in_review`, identical to production. T-E1 step 4 and the Phase B exit rule above are valid again as written. The waiting-list part (PL0-PL6) stays.
+PS1-PS12, the new P7/P8 and V1 expectations, and the LV1/LV2 states of DOC-2026-12-01e belong to the removed change. They are not evidence for the current code.
+| Test | What | Result |
+|---|---|---|
+| test_partner_states PS1-PS3 (rewritten) | all internal states give the agreed partner state; the link appears only with `completed` | PASS |
+| test_partner_states PS4-PS6 (rewritten) | the tools share one wait that ends with in_review, completed or failed; the three answers use the one mapping | PASS |
+| test_partner_failure (original P7, P8), test_exp_volume (original V1), test_pending_list.js PL0-PL6 | | PASS |
+| test_partner_payload, _rate_limit, _messages, _webhook, test_narration_log, test_release_rule, test_rework_safety, test_relinx_loader | regression | exit 0 |
+| Four deliberate defects (scratch copy, one at a time) | `in_review` removed for drafts; unreleased `done` = completed; wait without in_review; a tool with its own wait | each one FAILS a check |
+- Control plan: PS1 must pass before any merge that touches `api_server.py`. A change to what Relinx sees needs Michele's decision and Relinx's agreement BEFORE the code.
+- NOT RUN after the change: fake instance, production, browser, the tools on a real server. The rewritten tools and tests were not independently reviewed.
+- FMEA: no row changed. PS1-PS3 replace the PS/LV tests proposed for F34 in DOC-2026-12-01e. Its other proposals stay open. Opus's opinion on the Phase B rule is in the backlog: the rule is unchanged until Michele decides.
