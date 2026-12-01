@@ -2,8 +2,9 @@
 
 Read first, in this order: `ARCHITECTURE.md` (map), then the LAST sections of `status.md` and `backlog.md` (current state, open items).
 These files are the source of truth, not older chats. If something they say is not verified, it is marked UNVERIFIED: verify before relying on it.
-The Claude project "AI proerty video" (claude.ai) also holds `claude/controlli-opus.md` (reviewer's checks, plan, standing requests) and `claude/registro-operativo.md`
-(register of every command block run, with the output and the evidence). If you cannot read them from here, ask Michele to paste the section you need.
+The register (every command block run, with output and evidence, and every LETTURA in full) is `docs/registro.md` in this repo, from block 70: no IPs, keys, emails or access details (public repo).
+The Claude project "AI proerty video" (claude.ai) holds `claude/controlli-opus.md` (reviewer's checks, plan, standing requests) and the older register, blocks up to 69
+(`claude/registro-operativo.md`). If you cannot read them from here, ask Michele to paste the section you need.
 
 ## Who and where
 - Michele works from an iPad, writes in Italian: answer him in Italian, short, plain language; group questions in one paragraph; one task at a time.
