@@ -1818,3 +1818,10 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Corridors: the 2026-11-16 and 2026-11-17 protections are in production. The original photo of 748be538 was not re-tested.
 - FOUND: the maintenance code deletes items older than 3 days from `jobs/_test_scratch`, against the rule of never deleting under `jobs/`. The folder is empty; daily copies still hold some of its files. Nothing restored or changed (LETTURA D, block 90).
 - Judge: 38 reusable production clips, and 20 of the 40 test clips have labels (origin to confirm). A test of about 1.6 EUR (cap 3 EUR) is proposed, not started (LETTURA C).
+
+## 2026-12-01 (DOC-2026-12-01d) - notifications moved, judge test ready, readings (no app code, no release)
+- Push notifications: production now has only the new channel (Michele's output, HTTP 200). A real production alert on it has not been seen yet.
+- Judge test: `exp_rejudge_prod.py` ready. RJ1-RJ15 PASS; 154 of 154 calls with real clips and a FAKE Claude client (the answers were made up, so this is not a result). Estimated 1.59 EUR, cap 3 EUR approved by Michele. NOT RUN with the real model.
+- LETTURE E (partner states) and F (clean-up of the test files): written, no code. Michele's three agents are in backlog.md.
+- 748be538: no partner request in the available log, but the data does not show a simulation.
+- Pull requests 2 and 3 were still open at the last check.

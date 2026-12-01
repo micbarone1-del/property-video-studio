@@ -1569,3 +1569,19 @@ Regole di Michele: (1) NESSUNO step manuale nel flusso: escalation = notifica/au
 - OPEN, judge: confirm who made the 20 labels, approve or refuse the test (LETTURA C, about 1.6 EUR, cap 3 EUR) and decide how it runs. Until then `plan_check` stays: Michele asked for data first, so the 7/12 date is on hold.
 - OPEN, small: overlapping saves between `/stop` and the pipeline; jobs without `cost_actual` count as zero in the 24-hour cap; a first generation can stay `queued` on disk, where the stuck-job check does not look.
 - 748be538: Michele is fairly sure it was a test, but its data shows the Relinx partner and an external callback. Leave it as it is.
+
+## 2026-12-01 (DOC-2026-12-01d) - automated agents (Michele), partner states, test files, judge
+Agents requested by Michele, NOT designed, no code, priority and cost to be decided:
+- AGENT 1, customer service: automated support in the customer's local language for levels L1-L2, with escalation to an operator at L2-L3. To define: the boundary inside L2, channels, languages, what it may read or promise, personal data and privacy, how the escalation reaches the operator.
+- AGENT 2, bug log and minor bugs: records bugs and handles the minor ones, with escalation to the operator or the CTO. To define: what "minor" means and who may approve. The review rule, branches, pull requests and "no release without Michele's ok" in CLAUDE.md stay valid.
+- AGENT 3, full maintenance: connected to the dashboard data. It also runs a regular assessment to reduce the complexity of the architecture and simplify the workflows, duplications included. Simplicity is already a working principle, but a regular simplification and clean-up check is wanted. Any correction goes through the EXISTING lists and action plans (backlog, bug fixes): no parallel list and no direct change by the assessment.
+  - Existing pieces to extend, not copy: `maintenance_scheduler`, `health_kpi`, `kpi_stats`, `operator_inbox` and the single notification path. Related: DOC-2026-11-25l (module complexity and parallel workflows), repo cleanup (DOC-2026-11-30b), contractor access (DOC-2026-11-25i).
+- Common to all three: few alerts, as stable and autonomous as possible (Michele 2026-12-01). The absolute rules on `jobs/`, spending and releases apply to agents too.
+
+Decisions and open items:
+- DECISION (Michele 2026-12-01), partner states: the partner sees `processing` until the video is released or the job fails; a stopped job is `processing` too. LETTURA E, block 93, no code. Before the code: Michele confirms the details. Before the release: Relinx is told that `in_review` is no longer sent. OPEN: a released job that goes back to review.
+- BACKLOG: time limits for jobs that stay in `processing` too long (Michele: to be decided later). Same topic as the "expired job" requirement of DOC-2026-11-30d.
+- OPEN: should a job stopped by the operator stay in the pending list, with an alert for partner jobs? Proposed, no explicit answer yet; Opus is asked in pull request 3.
+- REQUIREMENT (Michele 2026-12-01), test files: the automatic clean-up stays, with few alerts. Proposal in LETTURA F, block 94: move to a recovery folder outside `jobs/`, then delete there after an expiry (proposed 14 + 30 days, to be confirmed). Copying the old files from the backups: plan ready, not run.
+- APPROVED by Michele, NOT RUN: judge test, cap 3 EUR (`exp_rejudge_prod.py`, block 92). Michele starts it as root. OPEN: who made the 20 labels. `plan_check` stays until the results are read.
+- 748be538: no partner request in the app log, but the log starts after the job. Its data points to the real Relinx channel and shows no sign of a simulation (block 91). Only Relinx can confirm whether it was their test. Not touched.
