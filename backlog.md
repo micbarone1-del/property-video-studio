@@ -1630,3 +1630,7 @@ Decisions and open items:
 - DECIDED by Michele: the partner download works only after the release, without waiting for Relinx (SUPERSEDES the wait in DOC-2026-12-01g and DOC-2026-12-01i for this point only). Separate pull request, with a new sub-agent and Opus. Relinx will be informed.
 - OPEN, small, existed before: `get_current_partner` uses `request.url.path` for logs and alerts, so an invalid Host may give an error instead of a 401, and the path is not escaped in the mail.
 - OPEN, existed before: test_preview_proxy M5 and test_editjob_race fail on main.
+
+## 2026-12-01 (DOC-2026-12-01k) - after the release
+- CLOSED in code and deployed: the operator key check of register block 110 (SUPERSEDES "waiting for the merge and the release" in DOC-2026-12-01j). The remaining access cases and the temporary links stay HIGH PRIORITY, next.
+- OPEN: Michele checks on iPad and phone that the job list opens. The first real stop must be checked: the saved state, the waiting list and, for a partner job, one alert.
