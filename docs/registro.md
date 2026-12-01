@@ -1,6 +1,7 @@
 # Registro operativo (dal blocco 70)
 
 I blocchi precedenti sono nel progetto claude.ai (`claude/registro-operativo.md`). Append-only.
+Dal 2026-12-01 questo file e' `docs/registro.md` (prima `registro-operativo.md`). Ogni LETTURA va scritta qui, completa, e pubblicata sul branch PRIMA del codice, cosi' Opus puo' rivederla.
 Il repository e' pubblico: qui non vanno IP, chiavi, indirizzi email, dati dei clienti o dettagli sulla sicurezza degli accessi.
 I blocchi sono riassunti: i comandi e gli output completi sono nella chat di Claude Code del 2026-11-30 e, per i test, in `/home/pvsdev/pvs_fake/`.
 
@@ -54,3 +55,10 @@ I blocchi sono riassunti: i comandi e gli output completi sono nella chat di Cla
 
 ## Blocco 80 - 2026-11-30 - documenti, commit e pull request
 - Aggiornati AUTOMATION_TEST_PLAN.md, status.md e backlog.md (DOC-2026-11-30f) e creato questo registro, nello stesso commit del codice. La pull request verso main la unisce Michele. L'esito di push e apertura e' riportato in chat.
+
+## Blocco 81 - 2026-12-01 - registro in docs/, backlog, regola degli avvisi (pvsdev, solo documenti, spesa 0)
+- Richieste di Michele: registro e ogni LETTURA in `docs/registro.md`; tre voci di backlog a bassa priorita', senza codice; destinatario degli avvisi confermato; leggere con attenzione i documenti principali prima di ogni altro passo.
+- Letti: CLAUDE.md e ARCHITECTURE.md interi; di status.md le regole di lavoro all'inizio, le protezioni fisse, la parte sulle notifiche del 2026-10-06 e le sezioni dal 2026-11-16 in poi (quella del 2026-11-20/23 solo in parte); di backlog.md le parti su notifiche, 3D e scelta delle foto e le voci dal 2026-11-17 in poi (una parte, fra il 2026-11-24 e il 2026-11-25, solo a tratti); di AUTOMATION_TEST_PLAN.md mappa, requisiti, parte del piano di controllo e ultime sezioni; QUALITY_CRITERIA.md e LEARNING_LOOP.md. Le sezioni piu' vecchie di status.md e backlog.md NON sono state rilette per intero: solo ricerca per parole.
+- Trovato: gli avvisi passano gia' da un punto solo (`maintenance_scheduler.send_notification`: cruscotto, mail, push) e i destinatari sono letti da `load_alert_emails`. La lista in produzione e quella del repository coincidono (confronto senza mostrarla). Non avevo usato questa informazione: errore mio.
+- Fatto: `git mv registro-operativo.md docs/registro.md`; riferimento corretto in CLAUDE.md; DOC-2026-12-01a aggiunto a status.md e backlog.md. Le citazioni nelle sezioni vecchie restano (append-only) e sono corrette dalla sezione nuova.
+- Nessun codice modificato, nessun avviso inviato, `pvs-deploy` non lanciato. Commit nello stesso branch della pull request n. 1, ancora aperta: la unisce Michele.

@@ -1796,3 +1796,8 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - RESULTS (table in AUTOMATION_TEST_PLAN.md, same DOC id): T1-T5, T7 and T10 PASS (T5 on its second run), T8 defaults only. Scenarios: failure paths 17/4 (T1, risk accepted 2026-11-20), partial clips 11/1 (P1e, known test defect), idempotency 10/10, webhook 10/10. test_data_dir 4/5, same before the change. The first scenario run is invalid (settings missing). Zero cost, no release; production process unchanged; instance stopped at the end.
 - NOT PROVEN: word-timing checks (no Whisper model); logos; start as root; access from the iPad (127.0.0.1 only); the complete absence of outbound connections. The current production value of LUMA_DIRECT was not read (Luma direct is documented for the test instance).
 - The register continues in the repo, `registro-operativo.md`, from block 70.
+
+## 2026-12-01 (DOC-2026-12-01a) - register moved to docs/, documents only
+- The register and every LETTURA are now in `docs/registro.md` (moved with git from `registro-operativo.md`; older mentions of that name in this file mean the new path). CLAUDE.md updated. Same branch as P11 (pull request 1), NOT merged yet. No code change, no release, zero spend.
+- Confirmed by Michele: the recipient in `maintenance_alert_emails.json` is the one for any alert. Checked: the production list and the repo list are the same. No alert was sent.
+- Three low-priority entries added to backlog.md (reference photos closed; Atlas and the Relinx tour after the stable base service; room recognition as their common prerequisite).
