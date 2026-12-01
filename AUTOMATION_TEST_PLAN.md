@@ -913,19 +913,23 @@ Changed: `start_fake.sh`, `fake_failure_paths.py` (the other three fake scripts 
 - FMEA: F46 (test traffic pollutes production) has one more control, a separate user that cannot write to production. Open gap: agency_logo via urllib. S/O/D NOT re-scored (Michele reviews).
 
 ## 2026-12-01 (DOC-2026-12-01c) - stop during the first generation is saved (job state; NOT deployed)
-Change: one line in `run_pipeline` (`_save_job` in the stop branch). New scenario: `fake_stop_resume.py` (fake instance, zero cost). Same script, same settings, before and after the line.
+Change: one line in `run_pipeline` (`_save_job` in the stop branch). New scenario: `fake_stop_resume.py` (fake instance, zero cost). Same final script and settings for both columns; "Before" = the same code without that line.
 | Test | What | Before | After |
 |---|---|---|---|
-| S1a, S1c | stop before the first clip stops the job; no clip paid | PASS | PASS |
+| S1a, S1c | stop before the first clip stops the job; no clip call | PASS | PASS |
 | S1b | job_meta.json says `stopped` | FAIL (`running`) | PASS |
 | S2a | still `stopped` after a restart | FAIL (`interrupted`) | PASS |
 | S2b | no recovery mail after the restart | FAIL (1 mail) | PASS |
-| S3a-S3c | resume: done with a video, `cancel_requested` gone, one clip call per scene | PASS | PASS |
-| S4a, S4c | stop while a clip is generated: `stopped` on disk, same clips after a restart | FAIL | PASS |
-| S4b, S4d-S4f | one call per clip kept; resume reaches done, pays only the missing clips, leaves the ready ones unchanged | PASS | PASS |
+| S3a-S3c | resume: done with a video, `cancel_requested` gone, as many clip calls as scenes | PASS | PASS |
+| S4a, S4c | stop while a clip is generated: `stopped` on disk; same state and clips after a restart | FAIL | PASS |
+| S4b, S4d-S4f | one call per clip kept; resume reaches done, pays only the missing clips, does not rewrite the ready ones (same bytes and file time) | PASS | PASS |
 | S5 | a job never stopped | PASS | PASS |
-- Totals: 10 PASS / 5 FAIL before, 15 PASS / 0 FAIL after, no Traceback. An earlier run had a weak S2b (PASS with the defect: it checked too soon and searched for the job id); the check was corrected and the run before the fix repeated.
-- Regression: test_rework_safety, test_clip_id_binding, test_clip_provenance, test_auto_start, test_release_rule, test_stuck_jobs, test_retention_policy: exit 0. test_data_dir 4/5 (D3, known before).
-- Invariants: no job lost, no clip paid twice, final state visible after a restart. A stop made by the user no longer sends the "job interrotti" mail at restart.
-- NOT RUN: production, real providers, the "Riprendi" button in a browser, stop on a partner job, stop during photo or voice work with a restart before that step ends (the job becomes `interrupted`, as before), stop during the last clip (not read by the loop, as before).
-- FMEA: the rows on restarts and lost jobs get this control. S/O/D NOT re-scored (Michele reviews).
+| S6 | restart while a job is running: `interrupted` and one recovery mail (positive control for S2b) | PASS | PASS |
+- Totals: 11 PASS / 5 FAIL before, 16 PASS / 0 FAIL after, no Traceback in the log after the last restart. The first versions of the script (15 checks: 11/4 with a weak S2b, then 10/5 before and 15/0 after) were replaced after the independent review. Clip calls now include the fal image-to-video fallbacks; each restart must change the process on port 8001.
+- Regression, run on the same app code: test_rework_safety, test_clip_id_binding, test_clip_provenance, test_auto_start, test_release_rule, test_stuck_jobs, test_retention_policy: exit 0. test_data_dir 4/5 (D3, known before).
+- Shown only for these manual jobs with fake providers: no job lost, no extra clip call on resume, `stopped` still there after a restart.
+- Behaviour that changes ONCE `stopped` HAS BEEN SAVED: no recovery mail or inbox entry at restart; the stuck-job check (45 minutes) no longer sees the job; it is not in the pending list. The library still shows "Riprendi".
+- Retention: `interrupted` and `stopped` are both unprotected, but the restart recovery also saves the job, which restarts its 14-day idle clock. A saved `stopped` skips that, so it can become deletable EARLIER, only if the disk is above the threshold and the job has no "keep". Not changed here.
+- KNOWN, not solved: a save by `/stop` (second click, or a slow first one) that overlaps the pipeline's save can leave `running` on disk; a restart then gives `interrupted`, as today. S1-S6 do not force this.
+- NOT RUN: production, real providers, the "Riprendi" button in a browser, stop on a partner job, a restart during photo or voice work after a stop (the job becomes `interrupted`, as before), stop during the last clip (not read by the loop, as before).
+- FMEA: F12 and F42 were not changed and no row was added or re-scored. PROPOSED rows for Michele and Opus, without scores: (1) a partner job is stopped, the partner keeps seeing `processing` and nobody is told; (2) overlapping saves restore an old state; (3) a stopped job becomes deletable earlier when the disk is full.
