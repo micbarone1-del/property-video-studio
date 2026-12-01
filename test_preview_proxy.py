@@ -68,9 +68,9 @@ check("W1 preview endpoints exist", '"/jobs/{job_id}/preview"' in api and '"/job
 dl = api[api.index('@app.get("/jobs/{job_id}/download")'):]
 dl = dl[:dl.index("# ── QC approval gate")]
 check("W2 the download endpoint never touches the preview", "preview" not in dl and "FileResponse" in dl)
-check("W3 /preview exempt from the header like /download (a <video> tag cannot send it); video-info is NOT exempt", 'path.endswith("/preview")' in api and "video-info" not in api[api.index("async def"):api.index("path.endswith(\"/preview\")")] )
-check("W4 UI players use previews", ui.count("/preview") >= 4 and '/jobs/${jobId}/download" download' in ui)
-check("W5 UI download links still point at /download", 'href="/jobs/${jobId}/download" download' in ui and "document.getElementById('download-link').href   = dlUrl" in ui)
+check("W3 (2026-12-01) /preview and /download are no longer exempt from the key: temporary links (test_media_links.py); video-info has none", 'path.endswith("/preview")' not in api and "_media_link_ok(request)" in api and "video-info" not in api[api.index("_MEDIA_PATH = "):api.index("def _media_signature")])
+check("W4 UI players use previews", ui.count("/preview") >= 4 and 'data-media="/jobs/${jobId}/download" download' in ui)
+check("W5 UI download links still point at /download", 'data-media="/jobs/${jobId}/download" download' in ui and "dl.dataset.media = `/jobs/${jobId}/download`" in ui)
 check("W6 no video tag plays /download any more", 'src="/jobs/${jobId}/download"' not in ui and "video-preview').src    = dlUrl" not in ui)
 check("W7 one resolver for the clip file", api.count("def _resolve_clip_path") == 1 and api.count("_resolve_clip_path(job_id, scene_index)") == 2)
 

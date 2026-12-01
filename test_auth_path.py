@@ -1,6 +1,6 @@
 """test_auth_path.py - 2026-12-01: the operator key check looks at the same path the router uses, whatever the Host header says (docs/registro.md, block 110).
 No server: the real auth_middleware and _check_access run on a small app with a dummy answer for EVERY route declared in api_server.py."""
-import ast, re, sys
+import ast, hashlib, hmac, re, secrets, sys, time
 from pathlib import Path
 
 fails = []
@@ -14,10 +14,11 @@ src = Path("api_server.py").read_text()
 lines = src.splitlines()
 KEY = "chiave-di-prova"
 app = FastAPI()
-ns = {"app": app, "UI_ACCESS_KEY": KEY, "Request": Request, "Response": Response}
+ns = {"app": app, "UI_ACCESS_KEY": KEY, "Request": Request, "Response": Response, "re": re, "hmac": hmac, "hashlib": hashlib, "secrets": secrets, "time": time}
 for n in ast.parse(src).body:
-    if getattr(n, "name", "") in ("_check_access", "auth_middleware"):
-        exec("\n".join(lines[min([n.lineno] + [d.lineno for d in n.decorator_list]) - 1:n.end_lineno]), ns)
+    name = getattr(n, "name", "") or (n.targets[0].id if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) else "")
+    if name in ("_check_access", "auth_middleware", "MEDIA_LINK_SECS", "_MEDIA_LINK_SECRET", "_MEDIA_PATH", "_media_signature", "_media_link_ok"):
+        exec("\n".join(lines[min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])]) - 1:n.end_lineno]), ns)
 routes = sorted({(m, p) for m, p in re.findall(r'@app\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)', src)})
 for method, path in routes:
     app.add_api_route(path, lambda: {"reached": True}, methods=[method.upper()])
@@ -27,8 +28,8 @@ def code(method, path, host=None, key=None):
     return c.request(method.upper(), path, headers=h).status_code
 
 real = [(m, re.sub(r"\{[^}]+\}", "1", p)) for m, p in routes]
-def is_open(p):   # the list of open paths, as it is today (videos, clips and photos: LETTURA K, separate)
-    return p in ("/", "/health", "/operator-page", "/clip-review") or p.startswith(("/static", "/test-scratch/", "/v1/")) or "/clip/" in p or "/image/" in p or p.endswith(("/download", "/preview"))
+def is_open(p):   # the list of open paths; videos, clips and photos need the key or a temporary link (test_media_links.py)
+    return p in ("/", "/health", "/operator-page", "/clip-review") or p.startswith(("/static", "/test-scratch/", "/v1/"))
 closed, opened = [r for r in real if not is_open(r[1])], [r for r in real if is_open(r[1])]
 HOSTS = ["x/health?", "x/health#", "x/v1/", "x/static", "x/test-scratch/", "x/a/clip/", "x/image/", "x/?", "x/operator-page?", "x/a/download?", "x/a/preview#", "x:80/health?", "/health?", "[", "[::1", "", "x@y/health?", "x\\health?"]
 

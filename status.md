@@ -1859,3 +1859,8 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 ## 2026-12-01 (DOC-2026-12-01k) - release 3503b7c -> 8e5c29b
 - DEPLOYED with Michele's ok: pull requests 1-8 (SUPERSEDES "NOT merged, NOT deployed" in DOC-2026-12-01h and DOC-2026-12-01j, and in the earlier entries for PRs 3 and 5). New process, health ok, no new errors in the log up to the check, job states unchanged, release mode still manual. Register block 112. Return point 3503b7c, but going back reopens the key problem.
 - NOT proven in production: altered Host requests (not sent), a real stop, a real alert, a full job. Proven only by the tests, the fake instance and the identical code. NOT run: iPad and phone check by Michele. Other, smaller access cases remain open.
+
+## 2026-12-01 (DOC-2026-12-01l) - temporary links for the operator's videos, clips and photos (NOT merged, NOT deployed)
+- BUILT: videos, clips and photos open only with the operator key or a one-hour link made by the page. The password is not asked for each action, and access does not depend on the IP. It also closes the remaining keyless access cases of DOC-2026-12-01j in the code. Nothing changes for `/v1/`.
+- TESTED by scripts and on the fake instance; reviewed three times by new sub-agents. The findings meant to block the release were fixed; the others are in the backlog. NOT proven: real browsers, iPad, phone, production. Details: register blocks 113-114.
+- Operator page after the release 8e5c29b: the job list opens on the iPad (screenshot by Michele). Phone: reported as done by Michele, no screenshot.

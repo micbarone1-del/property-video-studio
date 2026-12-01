@@ -18,6 +18,10 @@ New in v3:
 
 
 import os
+import re
+import hmac
+import hashlib
+import secrets
 import uuid
 import json
 import shutil
@@ -58,6 +62,30 @@ def _check_access(request: Request) -> bool:
         return True  # no key set — open access (backward compat)
     key = request.headers.get("X-Access-Key", "").strip()
     return key == UI_ACCESS_KEY
+
+
+# ── Temporary links for videos, clips and photos (2026-12-01, Michele) ────────
+# <video>, <img> and <a> cannot send the access key, so these five files used to open without it. Now they need the key or a link made by
+# POST /media-links (key needed), which opens ONE file for one hour. The secret is random at each start and only in memory: after a restart
+# the pages ask for new links (media_links.js), nothing is stored and no setting is needed.
+MEDIA_LINK_SECS = 3600
+_MEDIA_LINK_SECRET = secrets.token_bytes(32)
+_MEDIA_PATH = re.compile(r"/jobs/[A-Za-z0-9_-]{1,64}/(?:download|preview|image/[0-9]{1,4}|clip/[0-9]{1,4}(?:/preview)?)")
+
+
+def _media_signature(path: str, exp: str) -> str:
+    return hmac.new(_MEDIA_LINK_SECRET, f"{exp}:{path}".encode(), hashlib.sha256).hexdigest()
+
+
+def _media_link_ok(request: Request) -> bool:
+    """True when the request only reads one of the five media files and carries a valid, unexpired link for exactly that file."""
+    path = request.scope["path"]   # the path the router uses (see auth_middleware)
+    if request.method not in ("GET", "HEAD") or not _MEDIA_PATH.fullmatch(path):
+        return False
+    exp, sig = request.query_params.get("exp", ""), request.query_params.get("sig", "")
+    if not hmac.compare_digest(_media_signature(path, exp).encode(), sig.encode("utf-8", "replace")):
+        return False
+    return time.time() < int(exp)   # signed by us, so it is a number
 
 
 # ── Partner API auth (backlog item 48, 2026-09-29) ──────────────────────────
@@ -718,8 +746,8 @@ async def resume_interrupted_job(job_id: str, background_tasks: BackgroundTasks)
 async def auth_middleware(request: Request, call_next):
     """Protect all non-static endpoints with access key when UI_ACCESS_KEY is set."""
     path = request.scope["path"]   # 2026-12-01: the path the router uses; request.url is rebuilt with the Host header, which the caller chooses
-    # Always allow: root UI, health check, static assets, clip previews
-    # Clip previews need to be exempt because browsers can't send headers for <video src>
+    # Always allow: pages, health check, static assets, test files
+    # 2026-12-01: videos, clips and photos are no longer exempt: key or temporary link (_media_link_ok), because <video>/<img>/<a> can't send headers
     # 2026-09-30 (backlog item 48/Relinx): /v1/* has its own separate
     # authentication (Bearer partner API key, see get_current_partner) --
     # bypassing UI_ACCESS_KEY here does not disable auth for these routes,
@@ -728,13 +756,9 @@ async def auth_middleware(request: Request, call_next):
     if (path in ("/", "", "/health", "/operator-page", "/clip-review")
             or path.startswith("/static")
             or path.startswith("/test-scratch/")
-            or path.startswith("/v1/")
-            or "/clip/" in path
-            or path.endswith("/download")
-            or path.endswith("/preview")
-            or "/image/" in path):
+            or path.startswith("/v1/")):
         return await call_next(request)
-    if not _check_access(request):
+    if not _check_access(request) and not _media_link_ok(request):
         return Response(
             content='{"detail":"Unauthorized — invalid access key"}',
             status_code=403,
@@ -749,6 +773,26 @@ if (BASE_DIR / "ui.html").exists():
         return FileResponse(BASE_DIR / "ui.html", headers={"Cache-Control": "no-cache"})
 
 
+
+
+@app.get("/static/media_links.js", response_class=FileResponse)
+def media_links_js():
+    """The shared page script that asks for the temporary links (no secrets in it)."""
+    return FileResponse(BASE_DIR / "media_links.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+class MediaLinksRequest(BaseModel):
+    paths: list[str]
+
+
+@app.post("/media-links")
+def create_media_links(body: MediaLinksRequest):
+    """Temporary links for videos, clips and photos (key needed, see auth_middleware). One link = one file, for MEDIA_LINK_SECS.
+    Any other path gets no link, without blocking the rest of the page."""
+    if not 1 <= len(body.paths) <= 200:
+        raise HTTPException(status_code=400, detail="From 1 to 200 paths")
+    exp = str(int(time.time()) + MEDIA_LINK_SECS)
+    return {"expires_in": MEDIA_LINK_SECS, "links": {p: f"{p}?exp={exp}&sig={_media_signature(p, exp)}" for p in body.paths if _MEDIA_PATH.fullmatch(p)}}
 
 
 # ── Utility endpoints ──────────────────────────────────────────────────────────
@@ -2747,7 +2791,7 @@ def _warm_previews(job_id: str, include_final: bool = False) -> None:
         log.warning(f"[Job {job_id}] preview warm-up not started: {e}")
 
 
-def _serve_mp4_file(file_path, request: Request, cache_control: str = "public, max-age=3600"):
+def _serve_mp4_file(file_path, request: Request, cache_control: str = "private, max-age=3600"):
     """Serves an mp4 with HTTP Range support (browser can start playing at once). Used by the clip and the preview endpoints."""
     import re
     from fastapi.responses import StreamingResponse

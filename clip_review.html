@@ -8,7 +8,8 @@ label{margin-right:14px;display:inline-block;padding:6px 0}textarea{width:100%;h
 </style></head><body><main>
 <h1>Giudizio velocita clip</h1><p>Guarda ogni clip e scegli. Alla fine copia il riepilogo e incollalo in chat.</p>
 <div id="list"></div><h2>Riepilogo da copiare</h2><textarea id="out" readonly></textarea>
-</main><script>
+</main><script src="/static/media_links.js"></script>
+<script>
 const Q=new URLSearchParams(location.search);
 const items=(Q.get('items')||'').split(',').filter(Boolean);
 if(Q.get('pace')){ paceMode(); }
@@ -32,12 +33,32 @@ upd();
     const v=document.getElementById('v-'+it), m=document.getElementById('m-'+it);
     if(!v) continue;
     m.textContent='caricamento...';
+    // the link first, so the queue waits for the server or for the key and the clips never load all together
+    let ok=false;
+    while(!ok){
+      try{ await mediaLink(v.dataset.src); ok=true; }
+      catch(e){
+        if(e.message==='no link') break;
+        m.textContent=/403/.test(e.message)?'apri la pagina operatore e inserisci la chiave: qui riparte da solo':'server non raggiungibile, riprovo...';
+        await new Promise(r=>setTimeout(r,10000));
+      }
+    }
+    if(!ok){ m.textContent='clip non disponibile'; continue; }
+    m.textContent='caricamento...';
     await new Promise(res=>{
-      let done=false; const fin=(txt)=>{ if(done) return; done=true; m.textContent=txt; res(); };
-      v.addEventListener('loadeddata',()=>fin(''),{once:true});
-      v.addEventListener('error',()=>{ if(!v.dataset.tried){ v.dataset.tried='1'; v.src=v.dataset.orig; v.load(); } else { fin('clip non disponibile'); } });
-      setTimeout(()=>fin('lento: premi play per riprovare'),90000);
-      v.src=v.dataset.src; v.load();
+      let done=false; const fin=(txt)=>{ m.textContent=txt; if(done) return; done=true; res(); };
+      // media_links.js gives and renews the links; the page only changes file: the light copy, then (if it fails again with a new link) the original.
+      // Loading is not enough to forget an error (a file can break after its first frame): it must have worked for a minute.
+      let errors=0, okAt=0;
+      v.addEventListener('loadeddata',()=>{ okAt=Date.now(); fin(''); });
+      v.addEventListener('error',()=>{
+        if(okAt && Date.now()-okAt>=60000) errors=0;
+        okAt=0; errors++;
+        if(errors<2) return;
+        if(v.dataset.media!==v.dataset.orig){ errors=0; v.dataset.media=v.dataset.orig; } else fin('clip non disponibile');
+      });
+      setTimeout(()=>{ if(!done) fin('lento: premi play per riprovare'); },90000);
+      v.preload='auto'; v.dataset.media=v.dataset.src;
     });
   }
 })();

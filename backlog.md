@@ -1634,3 +1634,13 @@ Decisions and open items:
 ## 2026-12-01 (DOC-2026-12-01k) - after the release
 - CLOSED in code and deployed: the operator key check of register block 110 (SUPERSEDES "waiting for the merge and the release" in DOC-2026-12-01j). The remaining access cases and the temporary links stay HIGH PRIORITY, next.
 - OPEN: Michele checks on iPad and phone that the job list opens. The first real stop must be checked: the saved state, the waiting list and, for a partner job, one alert.
+
+## 2026-12-01 (DOC-2026-12-01l) - temporary links
+- Waiting for Opus, the merge and the release: LETTURA K (SUPERSEDES "the first version exists only locally" in DOC-2026-12-01j). After the release: Michele reloads every open page and runs the 4 checks on iPad and phone (AUTOMATION_TEST_PLAN.md, DOC-2026-12-01l).
+- NEXT: the partner download only after the release (separate pull request, new sub-agent and Opus).
+- OPEN, low priority, from the reviews:
+  - a good link answer is dropped if a newer request for the same element fails (fixed by the next check);
+  - a video that was playing when its link expired can start again much later, when the page is shown; a tap on Play during an outage is forgotten;
+  - a file that keeps failing waits up to about 10 minutes, also when the page is shown again;
+  - clip_review: two link failures close together switch to the heavier original; if the shared script does not load, the message is misleading;
+  - a "Guarda" tab shows raw error text after one hour or a restart; a new element for the same clip after a rework can show the old browser copy (existed before); HEAD passes the link check, but the routes answer 405.
