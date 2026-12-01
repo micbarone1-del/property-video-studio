@@ -29,6 +29,9 @@ The Claude project "AI proerty video" (claude.ai) holds `claude/controlli-opus.m
    (for a spend without a pull request, Opus reviews the request before the spend).
 This rule decides who reviews. It does not replace the absolute rules above: any spend, even under 5 EUR, and every `pvs-deploy` still need Michele's explicit ok. LETTURA before code and the requirement confirmation (point 4 of "How to change code") also stay.
 
+4. Anything Relinx sees (states, fields, webhooks, timing): propose it to Michele FIRST, explaining the effect for Relinx. It is made only after Relinx agrees. The partner states are the ones agreed on 2026-09-30, with `in_review`.
+5. Decisions are asked to Michele, not to Opus. An opinion from Opus is not a decision. For an Opus review (only the cases in point 3), write everything needed in the pull request: Michele sends Opus only its number.
+
 ## How to change code
 1. Before any code: a "LETTURA" entry in the register: functions/lines already doing this or something close (search the BARE function name, frontend AND backend, manual AND URL/partner flows, old AND new), which existing function you extend and why no new one is needed, and the concrete reason for any new file/module/switch/constant. No new module, switch or constant without Michele's ok after review.
 2. One shared implementation, never two parallel ones. Verify the actual mechanism, not only the values.
