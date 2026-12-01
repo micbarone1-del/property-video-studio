@@ -2646,8 +2646,9 @@ async def download_video_for_partner(job_id: str, partner: dict = Depends(get_cu
     if job.get("partner_id") != partner["partner_id"]:
         raise HTTPException(status_code=403, detail="This job does not belong to your account")
     _, job = _resolve_real_relinx_job(job_id, job)
-    if job.get("status") != "done":
-        raise HTTPException(status_code=400, detail=f"Video not ready (status: {job.get('status')})")
+    # 2026-12-01 (Michele): only after the release, with the same rule that gives the link (done AND released); no internal state in the answer
+    if "video_url" not in _partner_status_payload(job_id, job, job_id):
+        raise HTTPException(status_code=400, detail="Video not ready")
     output_path = job.get("output_path")
     if not output_path or not Path(output_path).exists():
         raise HTTPException(status_code=500, detail="Output file missing")
