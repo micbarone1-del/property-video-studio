@@ -1644,3 +1644,12 @@ Decisions and open items:
   - a file that keeps failing waits up to about 10 minutes, also when the page is shown again;
   - clip_review: two link failures close together switch to the heavier original; if the shared script does not load, the message is misleading;
   - a "Guarda" tab shows raw error text after one hour or a restart; a new element for the same clip after a rework can show the old browser copy (existed before); HEAD passes the link check, but the routes answer 405.
+
+## 2026-12-01 (DOC-2026-12-01m) - after the release 152dbe1
+- CLOSED in code and deployed: the temporary links (LETTURA K) and the remaining keyless access cases (SUPERSEDES "waiting for Opus, the merge and the release" in DOC-2026-12-01l). OPEN: the 4 checks on iPad and phone.
+- Waiting for Opus, the merge and a release ok: the partner download only after the release (register block 116; SUPERSEDES "NEXT" in DOC-2026-12-01l). Relinx must be told; the message is not sent. Rework after the release and the choice by external_ref stay open.
+- HIGH PRIORITY, OPEN: the stop has no effect on a rework, which goes on and costs money (seen on 748be538). Also, `cancel_requested` stays saved after it. LETTURA first, with a proposal to Michele before any code (job state and cost).
+- OPEN, decision for Michele, 748be538: scene 4 has a new clip rejected by the QC, which replaced the old one. A file with the same date and size as the old clip is in `video_before_trim_20261117_1819` (content not compared). Do not approve, rework or reassemble until it is decided.
+- OPEN: in "Dettagli" the listing photos are empty. They come from external addresses (not changed by pull request 10). Cause not known.
+- OPEN, low priority, read and not reproduced: `_save_job` logs a failed write but does not report it, so a release can be lost after a restart. Also, malformed job data can give 500 instead of 400 on the partner download (seen in the review).
+- NEXT after the partner download: uploads over HTTPS (nginx limit, root block for Michele), then protection of `main`.

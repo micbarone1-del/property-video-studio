@@ -1034,3 +1034,19 @@ Change: `auth_middleware` accepts the key or a valid link (`_media_link_ok`) for
   3. `/clip-review` with at least 3 clips: the next one loads without a tap.
   4. After more than one hour on an open page: "Scarica" and a video still work, without the password.
 - LIMITS: the fake page has no real preload, cache, autoplay or bfcache rules. After a restart "Scarica" can fail for up to about a minute with the page open; a "Guarda" tab does not renew itself. Working links appear in the access log for up to one hour, and anyone with a link can use it until it expires. A new element for the same clip after a rework can still show the old browser copy (existed before).
+
+## 2026-12-01 (DOC-2026-12-01m) - release 152dbe1, and the partner download only after the release (second part NOT merged, NOT deployed)
+- Release 152dbe1 (temporary links): DEPLOYED (SUPERSEDES "NOT merged, NOT deployed" in DOC-2026-12-01l). Production, normal requests without the key, direct and over HTTPS: the five media routes answer 403. The 4 checks on iPad AND phone are NOT RUN on this version; the one-hour check starts after the release.
+
+Partner download: `download_video_for_partner` uses the rule that gives the link (`_partner_status_payload`: done AND released), otherwise 400 "Video not ready". Register block 116.
+| Test | What | Before | After |
+|---|---|---|---|
+| test_partner_download.py PD1-PD13 | the real routes on made-up jobs: release, all states, same rule as the link, duplicates, other partner, missing file, source and query, list of /v1 routes, who sends `completed`; the real `release_job` calls the save before it tells the partner | first version: PD2 (twice), PD3, PD4, PD5 and PD7 FAIL | 15 PASS |
+| Fake instance, fake partner key | finished and not released; then release and download | 2 of 2 downloaded (earlier run) | 4 of 4 refused; released: 200, same file as the operator's |
+| 14 related Python tests | regression, on the same app code | not run before on this change | exit 0 |
+| Deliberate defects | reviewer's 29, author's 13 | 19 of 29, 13 of 13 | 29 of 29, 13 of 13 (the added checks know these defects; not reviewed) |
+- P11 and F35: the download now also needs the release. The F35 score does not change: Relinx's real player and the link lifetime are still untested. PROPOSED row, no score: a partner gets a video before the release (detection: PD2-PD5, PD9-PD12).
+- Control plan: test_partner_download.py before any merge that touches `/v1/`, `release_job` or the partner webhook. Any new `/v1/` route must be checked against this rule (PD11).
+- LIMITS: the key check is a stand-in in this test. PD8 checks the call order, not a failed write to disk. Not solved: rework after the release, and the choice of the job by external_ref.
+- PROPOSED row, no score: the operator presses stop during a rework, which goes on (seen in production on 2026-12-01, 1.113 EUR recorded). No test yet.
+- NOT RUN: production and Relinx.
