@@ -1616,3 +1616,10 @@ Decisions and open items:
 - BUILT, waiting for the merge: the stop alert for partner jobs. Opus's review is not needed.
 - OPEN, small, existed before: the property name is not escaped in the operator mails; the alert mail has no explicit time limit; `/stop` accepts any status, and a draft stopped earlier stops again before its first clip; the inbox entry for a stopped job stays open after a resume.
 - OPEN, delivery control defect: the private reading for the operator side is ready (LETTURA K). Michele chooses the duration and whether clips and photos are included; then Opus reviews it. No code.
+
+## 2026-12-01 (DOC-2026-12-01i) - on hold and open
+- ON HOLD by Michele, NOT sent: the message for Relinx, which also covers retention. The partner-side delivery fix, v1/v2, the 7-day expiry and the retention times wait for it. Bring it up again when the Relinx work restarts.
+- OPEN, low priority, no spend: Michele watches the 11 clips whose verdict was the same in both runs with the plan and changes without it, without seeing the answers. Then decide what to do with `plan_check`, which stays until then. The learning loop also reads these records, so changing the question would make old and new data not comparable.
+- REQUIREMENT (Michele): the future operator will probably use a phone. Operator pages, players and downloads must work on a phone, and access must not depend on the IP address.
+- DECIDED: the Phase B time (AUTOMATION_TEST_PLAN.md, DOC-2026-12-01i). SUPERSEDES "OPEN: the time" in DOC-2026-12-01g.
+- OPEN: duration and scope of the temporary operator links (LETTURA K, private). Michele asked for an explanation; not confirmed, no code.

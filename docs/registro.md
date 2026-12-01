@@ -285,3 +285,19 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Non cambiati: la frase "Le clip gia' pronte restano" (vera alla fermata, ma la pulizia del disco puo' cancellare un job senza `keep` dopo 14 giorni); la voce resta nella casella dopo la ripresa; nessun nuovo tentativo se l'avviso si perde. Esistevano gia': nome della proprieta' non filtrato nella mail, nessun limite di tempo esplicito per la mail, `/stop` accettato in ogni stato.
 - Opus non serve: cambia solo un avviso interno.
 - LETTURA K (link temporanei per l'operatore) e' scritta, ma resta privata insieme ai dettagli della LETTURA H. Nessun codice.
+
+## Blocco 109 - 2026-12-01 - direzione dei cambi del giudice e risposte di Michele (sola lettura, spesa 0)
+- Blocco 7 (Michele, root): "Copia PRONTA". Le 154 risposte sono in una cartella privata di pvsdev, fuori dal repository.
+
+| 38 clip di produzione | pass | review | fail |
+|---|---|---|---|
+| con il piano, primo giro (P1) | 12 | 10 | 16 |
+| con il piano, secondo giro (P2) | 10 | 14 | 14 |
+| senza il piano (Q) | 6 | 17 | 15 |
+
+- Cambi di verdetto: P1 -> P2 2 piu' severi e 2 meno; P1 -> Q 9 piu' severi e 5 meno; P2 -> Q 8 e 4. Delle 34 clip con lo stesso verdetto nei due giri con il piano, 11 cambiano senza: 7 piu' severi e 4 meno.
+- Domande extra, clip segnalate in P1, P2 e Q: N 14, 14 e 19; X 10, 9 e 14.
+- Lettura: senza il piano il giudice e' tendenzialmente piu' severo (meno pass, piu' segnalazioni), ma i cambi vanno in entrambe le direzioni. NON si sa quale versione abbia ragione: manca il giudizio di una persona. Un solo giro senza piano, quindi il suo rumore non e' misurato.
+- Effetto sul prodotto, letto nel codice: lo standard lavora in modalita' di osservazione. Il verdetto del giudice viene solo registrato e non decide quali clip passano; la parte che puo' cambiare un verdetto usa solo la misura geometrica (spenta se non attivata). Le sue registrazioni sono lette anche dal ciclo di apprendimento, quindi cambiare la domanda renderebbe i dati vecchi e nuovi non confrontabili.
+- Proposta: `plan_check` resta e non si cambia niente. Per decidere serve che una persona guardi le 11 clip, senza vedere le risposte. Dice quale versione ha ragione su quelle clip, non la precisione generale. Non urgente, nessuna spesa.
+- Risposte di Michele: il messaggio per Relinx e' messo da parte e NON inviato (testo fuori dal repository); Fase B: 1 giorno se il flusso e' automatico e Michele non interviene, altrimenti 2-3 giorni; Michele ha usato l'app dal telefono alcune volte, e probabilmente lo fara' anche il futuro operatore. Per il secondo indirizzo e' la spiegazione probabile, non provata. Link temporanei: Michele ha chiesto una spiegazione, quindi durata e ambito non sono confermati.

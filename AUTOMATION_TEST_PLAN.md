@@ -990,3 +990,7 @@ Change: in the stop branch of `run_pipeline` (api_server.py), after the save, `_
 - Control plan: SA0-SA6 and T4 before any merge that touches the stop branch or `_notify_operator`.
 - LIMITS: delivery is best-effort (a restart during sending can lose the alert, with no retry). The inbox entry stays open after a resume. A draft stopped earlier stops again before its first clip (existed before), and a partner job then sends an alert. "Le clip gia' pronte restano" is true at the stop, but the disk clean-up can still delete a job without `keep` after 14 idle days.
 - NOT RUN: production, real mail or push, browser, overlapping saves, the full first-generation path with a failing alert (SA5 covers the branch only). The stronger tests were not reviewed again.
+
+## 2026-12-01 (DOC-2026-12-01i) - Phase B exit rule: the time (answer by Michele)
+The time, from the request to `completed`: **1 working day** when the flow is fully automatic and Michele is not in the loop, otherwise **2-3 days**. Claude's reading, to be corrected by Michele if wrong: the limit that counts is 3 working days, with 2 as the target. SUPERSEDES "the time is not set yet" in DOC-2026-12-01g. Relinx must agree to the time before it is promised to them. The pass threshold and the other conditions do not change.
+- Operator pages, players, downloads and any future operator access must also be tested on a phone. NOT RUN.
