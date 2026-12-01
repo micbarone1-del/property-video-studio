@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get("PVS_POST_BASE", "http://127.0.0.1:8000")
 KEYFILE = Path("/root/pvs_prod_dryrun_key.txt")
+PROD_JOBS = Path("/var/www/property-video-studio/jobs")   # only read, and only when BASE is the local production server
 
 
 def now():
@@ -19,6 +20,8 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__); return 2
     import requests
+    from relinx_pilot_check import partner_wait_over
+    jobs = PROD_JOBS if BASE == "http://127.0.0.1:8000" else None
     key = os.environ.get("PVS_POST_KEY", "").strip()
     if not key:
         import partner_api
@@ -70,7 +73,7 @@ def main(argv):
         cur = (g.get("status"), str(g.get("message") or g.get("progress") or "")[:80])
         if cur != last:
             print("[%s] %s" % (now(), cur), flush=True); last = cur
-        if g.get("status") in ("completed", "failed", "in_review"):
+        if partner_wait_over(g.get("status"), jobs, jid):
             break
         time.sleep(15)
     time.sleep(3)

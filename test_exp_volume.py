@@ -14,8 +14,11 @@ log = """=== a  https://x
 === b
   job deadbeef partner status failed after 12s, webhooks for it: 0
   job 0f0f0f0f partner status in_review after 99s, webhooks for it: 2
+=== c (log format since 2026-12-01)
+  job 22222222 partner status processing (internal draft) after 50s, webhooks for it: 0
+  job 33333333 partner status processing (internal running) after 900s, webhooks for it: 0
 """
-check("V1 only drafts that reached in_review are taken from the pilot log", ev.parse_job_ids(log) == ["1a2b3c4d", "0f0f0f0f"])
+check("V1 only drafts ready for review are taken from the pilot log (old and new format)", ev.parse_job_ids(log) == ["1a2b3c4d", "0f0f0f0f", "22222222"])
 check("V2 spend counts every started clip and starts at 0", ev.spent() == 0.0)
 ev.add_spend(0.06, "t"); ev.add_spend(0.06, "t")
 check("V3 spend adds up", abs(ev.spent() - 0.12) < 1e-9)

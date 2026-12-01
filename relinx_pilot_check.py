@@ -14,6 +14,21 @@ from pathlib import Path
 
 UA = {"User-Agent": "Mozilla/5.0"}
 WHITE = 245          # a channel value above this counts as white padding
+REVIEW_STATES = ("draft", "awaiting_approval", "done")   # our internal states that were "in_review" for the partner until 2026-12-01
+
+
+def internal_status(jobs, jid):
+    """The job's status in its job_meta.json, or None (no jobs folder, no job, file being written)."""
+    try:
+        return json.loads((Path(jobs) / jid / "job_meta.json").read_text()).get("status") if jobs else None
+    except Exception:
+        return None
+
+
+def partner_wait_over(partner_status, jobs, jid) -> bool:
+    """Shared by the test tools. The partner answer is "processing" until release or failure (2026-12-01), so a job that is ready for
+    review is recognised from its internal status. jobs=None (another server): only the partner's final states end the wait."""
+    return partner_status in ("completed", "failed") or internal_status(jobs, jid) in REVIEW_STATES
 
 
 def _full_visible_text(page: str, desc: str) -> str:
@@ -212,11 +227,11 @@ def main(argv):
             t0, st = time.time(), None
             while time.time() - t0 < 900:
                 st = requests.get(base + "/v1/videos/" + jid, headers=auth, timeout=30).json().get("status")
-                if st in ("in_review", "failed", "completed"):
+                if partner_wait_over(st, jobs, jid):
                     break
                 time.sleep(5)
             time.sleep(3)
-            print("  job %s partner status %s after %ds, webhooks for it: %d" % (jid, st, time.time() - t0, len([h for h in hooks if h.get("id") == jid])), flush=True)
+            print("  job %s partner status %s (internal %s) after %ds, webhooks for it: %d" % (jid, st, internal_status(jobs, jid), time.time() - t0, len([h for h in hooks if h.get("id") == jid])), flush=True)
             try:
                 meta = json.loads((jobs / jid / "job_meta.json").read_text())
             except Exception:

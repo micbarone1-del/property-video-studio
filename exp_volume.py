@@ -10,7 +10,7 @@ Then it measures the camera speed of each clip (clip_speed_probe), flags the one
 calibrated at 360p only) and writes one video per listing (clips in scene order, label with listing/scene/plan) into the scratch folder served at
 http://<server>:8000/test-scratch/<file>. Own spend cap (every STARTED clip counts, failed ones too). Nothing is deleted; nothing is written into a job.
 
-  python3 exp_volume.py ids LOG_FILE            prints the ids of the drafts that reached 'in_review' in a relinx_pilot_check.py log
+  python3 exp_volume.py ids LOG_FILE            prints the ids of the drafts ready for review in a relinx_pilot_check.py log
   python3 exp_volume.py plan JOB1,JOB2,...      free: shows what would happen
   python3 exp_volume.py run  JOB1,JOB2,... [--cap 6] [--workers 3]
   PVS_JOBS_DIR = where the drafts are (test instance: /var/www/pvs_test_jobs); PVS_VOLUME_SCRATCH = where videos go (production scratch, so port 8000 serves them)
@@ -62,9 +62,10 @@ def add_spend(usd: float, note: str):
 
 
 def parse_job_ids(log_text: str) -> list:
-    """Ids of the drafts that reached partner status in_review in a relinx_pilot_check.py log ('  job 1a2b3c4d partner status in_review after 40s ...')."""
+    """Ids of the drafts ready for review in a relinx_pilot_check.py log: "partner status in_review" (until 2026-12-01) or
+    "partner status processing (internal draft)" (also awaiting_approval or done)."""
     import re
-    return re.findall(r"\bjob ([0-9a-f]{8}) partner status in_review", log_text)
+    return re.findall(r"\bjob ([0-9a-f]{8}) partner status (?:in_review|processing \(internal (?:draft|awaiting_approval|done)\))", log_text)
 
 
 def listing_label(job: str) -> str:

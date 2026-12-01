@@ -933,3 +933,21 @@ Change: one line in `run_pipeline` (`_save_job` in the stop branch). New scenari
 - KNOWN, not solved: a save by `/stop` (second click, or a slow first one) that overlaps the pipeline's save can leave `running` on disk; a restart then gives `interrupted`, as today. S1-S6 do not force this.
 - NOT RUN: production, real providers, the "Riprendi" button in a browser, stop on a partner job, a restart during photo or voice work after a stop (the job becomes `interrupted`, as before), stop during the last clip (not read by the loop, as before).
 - FMEA: F12 and F42 were not changed and no row was added or re-scored. PROPOSED rows for Michele and Opus, without scores: (1) a partner job is stopped, the partner keeps seeing `processing` and nobody is told; (2) overlapping saves restore an old state; (3) a stopped job becomes deletable earlier when the disk is full.
+
+## 2026-12-01 (DOC-2026-12-01e) - what the partner sees, and stopped jobs in the waiting list (NOT deployed)
+Change: `_map_internal_status_to_partner_status` (api_server.py) and `isPendingApproval` (ui.html). Test tools: one shared wait, `relinx_pilot_check.partner_wait_over`, also used by `prod_post_payload.py` and `prod_dryrun.py`; `exp_volume.py` reads the old and the new log text. No webhook change.
+Partner states: `completed` = done and released; `failed` = failed; `processing` = everything else. `in_review` is no longer sent.
+| Test | What | Before | After |
+|---|---|---|---|
+| test_partner_states PS1-PS10 | every internal state, video link, waiting rule of the tools | 8 FAIL (PS6-PS8 could not run) | PASS |
+| test_pending_list.js PL0-PL5 | stopped is in the library's waiting list, the other states are unchanged | PL1 FAIL | PASS |
+| test_partner_failure (P7, P8: new expectation), test_exp_volume (V1: both log formats) | | old expectations: PASS | PASS |
+| test_partner_payload, _rate_limit, _messages, _webhook, test_narration_log, test_release_rule, test_rework_safety | regression | not run before | exit 0 |
+| fake_failure_paths T3, T2 | fake instance | not run before | 15 PASS / 0 FAIL |
+| LV1 | 23 partner jobs on the fake instance asked through GET /v1/videos/{id}: 8 draft, 3 done not released and 1 awaiting_approval = processing; 11 failed = failed | not run before | PASS |
+| LV2 | a finished video: processing; after the release (with `force`) completed with a link, and the download works | not run before | PASS |
+- PS9 first failed after the change because the test also read comments. It now checks only the code.
+- NOT RUN: production, a real Relinx request, how Relinx's system reacts without `in_review`, `stopped`, `interrupted`, `queued`, `preparing` and `running` through the live API (covered by PS1 only), GET by external_ref and a repeated request with the new states, the list in a browser, the three test tools against a real server.
+- OPEN: a released job that goes back to review becomes `processing` again (as before, not `completed`, but `in_review` then). Relinx must be told BEFORE the release. Time limits for a long `processing` are in the backlog.
+- The operator dashboard counts waiting jobs with its own rule (scenes to decide or `needs_operator`): it shows neither `interrupted` nor `stopped` as waiting. Not changed.
+- FMEA: F34 (partner status) gets PS1-PS4, LV1 and LV2 as tests. S/O/D NOT re-scored (Michele reviews).

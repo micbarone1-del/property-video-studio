@@ -46,8 +46,8 @@ check("P5 payload failed: status failed + both fields (unfurnished is an input p
 d = payload("abc", {"status": "done", "released": True, "external_ref": "R"}, "real9")
 check("P6 payload completed released: video_url uses the download id, no failure fields", d["video_url"].endswith("/real9/download") and "failure_code" not in d and d["id"] == "abc", d)
 d2 = payload("abc", {"status": "done", "released": False}, "abc")
-check("P7 done but not released: in_review, no url", d2["status"] == "in_review" and "video_url" not in d2, d2)
-check("P8 draft: in_review without failure", payload("a", {"status": "draft"}, "a")["status"] == "in_review")
+check("P7 (2026-12-01) done but not released: processing, no url", d2["status"] == "processing" and "video_url" not in d2, d2)
+check("P8 (2026-12-01) draft: processing without failure", payload("a", {"status": "draft"}, "a")["status"] == "processing")
 
 # P9-P14 wiring (source level: one builder, used everywhere)
 check("P9 GET by id uses the shared builder", "return _partner_status_payload(job_id, job, real_id)" in src)

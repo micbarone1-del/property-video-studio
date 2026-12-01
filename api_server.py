@@ -2072,11 +2072,8 @@ async def _prepare_url_draft(job_id, url, property_name, agency_id, voice_id, mo
 #
 # External status vocabulary agreed with Relinx (2026-09-30): queued,
 # processing, in_review, completed, failed -- distinct from our internal
-# job statuses. Mapping used here and to be reused by the future
-# GET /v1/videos/{id} and webhook: internal "draft" and "awaiting_approval"
-# both map to external "in_review" (human review is happening either way,
-# Relinx doesn't need to know which phase); "queued"/"running" -> "processing";
-# "done" -> "completed"; "failed" -> "failed".
+# job statuses. Since 2026-12-01 only processing, completed and failed are
+# sent: see _map_internal_status_to_partner_status, the only mapping.
 
 class RelinxPhoto(BaseModel):
     url: str
@@ -2104,24 +2101,14 @@ class RelinxVideoRequest(BaseModel):
 
 
 def _map_internal_status_to_partner_status(internal_status: str, released: bool = False) -> str:
-    """
-    Backlog item 48: maps our internal job status vocabulary onto the
-    5-state external vocabulary agreed with Relinx (queued/processing/
-    in_review/completed/failed). Both "draft" (pre-generation human
-    review) and "awaiting_approval" (post-generation QC review) surface
-    as "in_review" -- the partner doesn't need to know which phase.
-    """
-    mapping = {
-        "draft": "in_review",
-        "awaiting_approval": "in_review",
-        "queued": "processing",
-        "running": "processing",
-        "done": "completed",
-        "failed": "failed",
-    }
-    if internal_status == "done":
-        return "completed" if released else "in_review"
-    return mapping.get(internal_status, "processing")
+    """What the partner sees (decision of Michele, 2026-12-01): "processing" until the video is released ("completed") or the job
+    fails ("failed"). Drafts, jobs waiting for review, stopped or interrupted jobs and finished videos not yet released are all
+    "processing": the partner does not need our internal steps. "in_review" (agreed 2026-09-30) is no longer sent."""
+    if internal_status == "failed":
+        return "failed"
+    if internal_status == "done" and released:
+        return "completed"
+    return "processing"
 
 
 # 2026-10-29: the partner used to get only "failed". failure_code is machine-readable, failure_message is a sentence safe to show
