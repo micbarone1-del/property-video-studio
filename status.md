@@ -1810,3 +1810,11 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Log: one RGBA traceback followed by 5 server starts with no new traceback. Very probably the case fixed on 2026-11-27; the lines have no date.
 - R2 done. R3: a first table (246 pass, 63 flag, 14 reject over 58 jobs), not a precision measure; Opus to say if it is enough. Details and limits in block 83.
 - Extra judge questions: 18 clips of 40 (3 jobs). All 18 share their prompt with `plan_check`.
+
+## 2026-12-01 (DOC-2026-12-01c) - saved stop: built and tested on the fake instance (NOT merged, NOT deployed)
+- BUILT: one line in `run_pipeline`, so a stop during the first generation is saved. `fake_stop_resume.py`: 11 PASS / 5 FAIL without the line, 16 / 0 with it. Not proven in production, with real providers, in a browser or on a partner job.
+- Independent review (new sub-agent): APPROVE WITH NOTES, no blocking issue. The app line did not change afterwards; the stronger tests and corrected documents were not reviewed again. Opus's review is required (job state).
+- Side effects once `stopped` is saved: no restart alert, not in the pending list, not seen by the stuck-job check; with a full disk and no "keep" the job can become deletable earlier (correction in register block 89).
+- Corridors: the 2026-11-16 and 2026-11-17 protections are in production. The original photo of 748be538 was not re-tested.
+- FOUND: the maintenance code deletes items older than 3 days from `jobs/_test_scratch`, against the rule of never deleting under `jobs/`. The folder is empty; daily copies still hold some of its files. Nothing restored or changed (LETTURA D, block 90).
+- Judge: 38 reusable production clips, and 20 of the 40 test clips have labels (origin to confirm). A test of about 1.6 EUR (cap 3 EUR) is proposed, not started (LETTURA C).

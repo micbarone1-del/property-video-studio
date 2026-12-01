@@ -1560,3 +1560,12 @@ Regole di Michele: (1) NESSUNO step manuale nel flusso: escalation = notifica/au
 - OPEN, decision: `plan_check` is due for removal by 7/12, but it is in the same prompt as the extra questions measured until 40 clips or 14/12. Proposal: remove it after that measure is read (LETTURA B, block 85).
 - R2 of DOC-2026-11-30d is CLOSED. R3: a first table is in block 83, waiting for Opus.
 - STILL OPEN: protection of `main` (DOC-2026-11-30e). A rule that requires a pull request does not by itself prove that only Michele can merge: check the token's limits too.
+
+## 2026-12-01 (DOC-2026-12-01c) - after the saved-stop review
+- WAITING: Opus's review, then Michele's merge, of the saved stop. Before any release decide the two points below. No release without Michele's explicit ok.
+- OPEN, decision: should a stopped job count as waiting for the operator, at least a partner job, and what does the partner get (status, webhook, new request with the same external_ref, "Rifiuta")? The "possible duplicate" alert tells the operator to stop the job, so this can really happen.
+- OPEN, decision: a saved `stopped` job can become deletable earlier (disk above the threshold, no "keep"). More generally, both automatic deletions, old jobs (decision of 2026-11-02) and `_test_scratch`, conflict with the rule of never deleting under `jobs/`.
+- HIGH PRIORITY, OPEN: stop the automatic deletion in `jobs/_test_scratch` (LETTURA D, block 90); Michele to confirm the behaviour, Opus too if it touches job data. Until then put nothing there that must be kept. Restoring from the daily copies is a separate decision; those copies are kept for 30 days.
+- OPEN, judge: confirm who made the 20 labels, approve or refuse the test (LETTURA C, about 1.6 EUR, cap 3 EUR) and decide how it runs. Until then `plan_check` stays: Michele asked for data first, so the 7/12 date is on hold.
+- OPEN, small: overlapping saves between `/stop` and the pipeline; jobs without `cost_actual` count as zero in the 24-hour cap; a first generation can stay `queued` on disk, where the stuck-job check does not look.
+- 748be538: Michele is fairly sure it was a test, but its data shows the Relinx partner and an external callback. Leave it as it is.
