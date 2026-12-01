@@ -1623,3 +1623,10 @@ Decisions and open items:
 - REQUIREMENT (Michele): the future operator will probably use a phone. Operator pages, players and downloads must work on a phone, and access must not depend on the IP address.
 - DECIDED: the Phase B time (AUTOMATION_TEST_PLAN.md, DOC-2026-12-01i). SUPERSEDES "OPEN: the time" in DOC-2026-12-01g.
 - OPEN: duration and scope of the temporary operator links (LETTURA K, private). Michele asked for an explanation; not confirmed, no code.
+
+## 2026-12-01 (DOC-2026-12-01j) - access and delivery
+- URGENT, waiting for the merge and the release: the operator key check (register blocks 110-111).
+- HIGH PRIORITY, next: the remaining access cases and the temporary links for videos, clips and photos (LETTURA K, approved by Michele: 1 hour; the pages must not ask for the password at each action). The first version exists only locally; its review asks for changes. Needs a new sub-agent and Opus.
+- DECIDED by Michele: the partner download works only after the release, without waiting for Relinx (SUPERSEDES the wait in DOC-2026-12-01g and DOC-2026-12-01i for this point only). Separate pull request, with a new sub-agent and Opus. Relinx will be informed.
+- OPEN, small, existed before: `get_current_partner` uses `request.url.path` for logs and alerts, so an invalid Host may give an error instead of a 401, and the path is not escaped in the mail.
+- OPEN, existed before: test_preview_proxy M5 and test_editjob_race fail on main.

@@ -994,3 +994,18 @@ Change: in the stop branch of `run_pipeline` (api_server.py), after the save, `_
 ## 2026-12-01 (DOC-2026-12-01i) - Phase B exit rule: the time (answer by Michele)
 The time, from the request to `completed`: **1 working day** when the flow is fully automatic and Michele is not in the loop, otherwise **2-3 days**. Claude's reading, to be corrected by Michele if wrong: the limit that counts is 3 working days, with 2 as the target. SUPERSEDES "the time is not set yet" in DOC-2026-12-01g. Relinx must agree to the time before it is promised to them. The pass threshold and the other conditions do not change.
 - Operator pages, players, downloads and any future operator access must also be tested on a phone. NOT RUN.
+
+## 2026-12-01 (DOC-2026-12-01j) - the operator key check uses the router's path (NOT merged, NOT deployed)
+Change: one line in `auth_middleware` (api_server.py): `request.scope["path"]` instead of `request.url.path`, which is rebuilt with the Host header. Register blocks 110-111.
+| Test | What | Before | After |
+|---|---|---|---|
+| test_auth_path AP0-AP6 | the real middleware on the 80 routes declared in the app (dummy answers): 66 closed, 14 open, 18 Host values, right and wrong key, strange paths | AP2 (1122 cases), AP4, AP5 FAIL | PASS |
+| Fake instance, raw requests | altered Host, no key: 12 reads, and 4 commands on a missing job | 12 x 200, 4 x 404 (function reached) | all 403 |
+| Fake instance, controls | with the key; pages; /v1 without a partner key | 200 and 404; 200; 401 | the same |
+| fake_failure_paths T3, T2 | partner paths | not run before on this change | 15 PASS / 0 FAIL |
+| 13 related Python tests; test_pending_list.js | regression | not run before on this change | exit 0; 0 failures |
+- test_preview_proxy is 24/25: M5 also fails on main.
+- Control plan: test_auth_path before any merge that touches the middleware, adds a route, or updates FastAPI, Starlette or uvicorn.
+- LIMITS: the open-path list is unchanged. The requirement "every operator function needs the key, however the request is written" is NOT complete: the remaining cases are in separate work (LETTURA K). The test replaces every route parameter with `1`, and does not test the built-in docs pages or CORS preflight; the reviewer probed those two.
+- FMEA: PROPOSED row without a score: an operator function is reached without the key. No row changed.
+- NOT RUN: production, real browsers, iPad and phone.

@@ -310,3 +310,13 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Estensione: una sola riga, `request.scope["path"]`. Nessuna funzione, costante, modulo o interruttore nuovi. L'elenco dei percorsi liberi non cambia (video, clip e foto restano come oggi: LETTURA K, a parte). Nessun effetto per Relinx.
 - Regola 3: non riguarda Relinx, consegna, costi o stato dei job, quindi basta il sotto-agente nuovo. Punto di ritorno: main 2b297c9; produzione 3503b7c.
 - Test: `test_auth_path.py` (il middleware vero su tutte le rotte dichiarate in api_server.py, prima del codice), poi istanza finta con richieste che non cambiano nulla.
+
+## Blocco 111 - 2026-12-01 - controllo della chiave operatore: codice, test, revisione (pvsdev, istanza finta, spesa 0)
+- Una riga in `auth_middleware`: `request.url.path` -> `request.scope["path"]`. LETTURA L (blocco 110) scritta prima del codice in un commit locale e pubblicata solo ora insieme alla correzione, per non mostrare il problema prima.
+- `test_auth_path.py`, scritto prima del codice: 66 percorsi protetti e 14 liberi, 18 valori di Host. Prima: AP2 (1122 casi), AP4 e AP5 FAIL. Dopo: AP0-AP6 PASS.
+- Istanza finta, stesso script usa e getta prima (copia di main) e dopo. Con Host alterato e senza chiave: 12 letture da 200 a 403; 4 comandi su un job inesistente da 404 (funzione raggiunta) a 403. Con la chiave: 200 e 404, come prima. Pagine 200; /v1/ senza chiave partner 401. T3 e T2: 15 PASS / 0 FAIL. Nessun Traceback nel log dopo la correzione; istanza spenta. Output in `/home/pvsdev/pvs_fake/results_auth_path/`.
+- 13 file di test Python collegati: exit 0; test_pending_list.js senza errori. test_preview_proxy 24/25: M5 fallisce anche su main.
+- Sotto-agente nuovo: APPROVE WITH NOTES, nessuna regressione trovata. Il codice dell'app non e' cambiato dopo. Con la vecchia riga il test fallisce. Un errore volontario non e' stato trovato (`raw_path` al posto di `path`; il sotto-agente non ha trovato un modo per sfruttarlo). Non ha provato le funzioni vere, l'istanza finta o la produzione.
+- Il requisito del blocco 110 NON e' ancora completo: restano casi gia' presenti, con i dettagli fuori dal repository finche' non sono corretti (LETTURA K).
+- Non eseguito: produzione, browser veri, iPad e telefono.
+- Decisione di Michele: il download del partner funziona solo dopo il rilascio, senza aspettare Relinx. Sara' una PR separata, con sotto-agente e Opus. Le altre parti che Relinx vede aspettano il suo accordo.

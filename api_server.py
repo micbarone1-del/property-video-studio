@@ -717,7 +717,7 @@ async def resume_interrupted_job(job_id: str, background_tasks: BackgroundTasks)
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
     """Protect all non-static endpoints with access key when UI_ACCESS_KEY is set."""
-    path = request.url.path
+    path = request.scope["path"]   # 2026-12-01: the path the router uses; request.url is rebuilt with the Host header, which the caller chooses
     # Always allow: root UI, health check, static assets, clip previews
     # Clip previews need to be exempt because browsers can't send headers for <video src>
     # 2026-09-30 (backlog item 48/Relinx): /v1/* has its own separate
