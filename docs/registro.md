@@ -320,3 +320,12 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Il requisito del blocco 110 NON e' ancora completo: restano casi gia' presenti, con i dettagli fuori dal repository finche' non sono corretti (LETTURA K).
 - Non eseguito: produzione, browser veri, iPad e telefono.
 - Decisione di Michele: il download del partner funziona solo dopo il rilascio, senza aspettare Relinx. Sara' una PR separata, con sotto-agente e Opus. Le altre parti che Relinx vede aspettano il suo accordo.
+
+## Blocco 112 - 2026-12-01 - rilascio 3503b7c -> 8e5c29b in produzione (ok di Michele: "Unita, ok al rilascio"; spesa 0)
+- Prima: main 8e5c29b contiene le PR 1-8, e il codice unito e' uguale al ramo della PR 8. `test_auth_path.py` su quel codice: AP0-AP6 PASS. pvs-status: nessun job in corso o in coda.
+- `pvs-deploy` (18:29:51 UTC), una volta sola: py_compile e node --check PASS, processo nuovo 738595, health ok, 0 Traceback nuovi, "OK: deployed 3503b7c -> 8e5c29b". Punto di ritorno: 3503b7c, ma tornare indietro riaprirebbe il problema del blocco 110.
+- Dopo: commit 8e5c29b; `api_server.py` e `ui.html` uguali a main, e il processo e' partito dopo che i file erano stati aggiornati. Stati dei job uguali a prima. Nessun errore nel log dopo il riavvio, fino al controllo. Modalita' di rilascio ancora `manual`.
+- Richieste normali dal server: `/health` e `/` 200; `/jobs` e `/diagnostics` senza chiave 403. Questi 403 c'erano anche prima: NON provano la correzione. La provano i test e l'istanza finta (blocco 111), insieme al codice identico in produzione.
+- Rilasciati anche: salvataggio dello stato alla fermata (PR 3), lista dei job fermati (PR 5), avviso per i job partner fermati (PR 7). Gli stati per Relinx restano quelli del 30/09.
+- Non eseguito in produzione: richieste con Host alterato, una fermata vera, un avviso vero, un job dall'inizio alla fine. Non eseguito: controllo da iPad e telefono (Michele).
+- Restano aperti i casi citati nel blocco 111.

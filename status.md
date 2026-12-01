@@ -1855,3 +1855,7 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - FOUND (existed before) and confirmed on the fake instance: an altered Host header skipped the operator key check. Production has the same line and the same Starlette version; it was not attacked, and its exposure was not checked. No sign of misuse in the available log (from about 20/11), but the log does not record Host and cannot rule it out.
 - FIXED on the branch with one line. Tests PASS and the independent review is APPROVE WITH NOTES. No new password prompts are expected, and /v1 does not change. NOT proven: production, real browsers. Other, smaller cases remain and are in separate work.
 - Pull requests 3-7 were merged by Michele, but are not deployed: the next release includes them.
+
+## 2026-12-01 (DOC-2026-12-01k) - release 3503b7c -> 8e5c29b
+- DEPLOYED with Michele's ok: pull requests 1-8 (SUPERSEDES "NOT merged, NOT deployed" in DOC-2026-12-01h and DOC-2026-12-01j, and in the earlier entries for PRs 3 and 5). New process, health ok, no new errors in the log up to the check, job states unchanged, release mode still manual. Register block 112. Return point 3503b7c, but going back reopens the key problem.
+- NOT proven in production: altered Host requests (not sent), a real stop, a real alert, a full job. Proven only by the tests, the fake instance and the identical code. NOT run: iPad and phone check by Michele. Other, smaller access cases remain open.

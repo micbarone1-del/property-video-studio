@@ -1009,3 +1009,7 @@ Change: one line in `auth_middleware` (api_server.py): `request.scope["path"]` i
 - LIMITS: the open-path list is unchanged. The requirement "every operator function needs the key, however the request is written" is NOT complete: the remaining cases are in separate work (LETTURA K). The test replaces every route parameter with `1`, and does not test the built-in docs pages or CORS preflight; the reviewer probed those two.
 - FMEA: PROPOSED row without a score: an operator function is reached without the key. No row changed.
 - NOT RUN: production, real browsers, iPad and phone.
+
+## 2026-12-01 (DOC-2026-12-01k) - release 8e5c29b
+- `test_auth_path.py` AP0-AP6 PASS on main 8e5c29b before the release. DEPLOYED (SUPERSEDES "NOT merged, NOT deployed" in DOC-2026-12-01j and in the entries for PRs 3, 5 and 7).
+- NOT run in production: altered Host requests, a real stop with its resume, a real partner alert. NOT run: real browsers, iPad and phone.
