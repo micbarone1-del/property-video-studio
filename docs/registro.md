@@ -171,3 +171,38 @@ I blocchi sono riassunti: i comandi e gli output completi sono nella chat di Cla
 
 ## Blocco 95 - 2026-12-01 - documenti e pull request
 - Aggiunte al backlog le tre voci sugli agenti chieste da Michele (DOC-2026-12-01d). Aggiornato status.md. Nessuna modifica al codice dell'app (punto 1 della regola), nessun rilascio. Push e pull request riportati in chat.
+
+## Blocco 96 - 2026-12-01 - risposte di Michele, prova del giudice avviata, origine delle etichette
+- Risposte: (1) ok agli stati per il partner (LETTURA E); (2) si' alla pulizia 14 + 30 giorni, ma solo dopo aver controllato la coerenza con tutte le routine e i tempi di conservazione, da confermare anche con Relinx; (3) Michele non ricorda chi ha dato le etichette; (4) ok a tenere i job fermati nella lista di quelli in attesa, senza nuovi avvisi.
+- Prova del giudice avviata da Michele (blocco 4; lo script parte solo se la sua impronta e' quella provata). Lettura intermedia: 9 risposte, 0,170 EUR contati, compresi 0,05 riservati alla chiamata in corso. Media circa 0,013 EUR per chiamata, quindi circa 2 EUR in tutto se resta uguale (la stima era 1,59; tetto 3). Nessun risultato ancora.
+- Etichette del secondo giro (`labels_1123_181131.json`, scritto da root il 2026-11-23 alle 19:35 UTC): ORIGINE NON PROVATA. Il documento della sera del 23/11 dice "etichettate da Michele". Il documento principale dello stesso giorno riporta che Michele aveva chiesto di farlo senza la sua revisione e status.md del 24/11 dice "nessuna etichetta umana". Confronto con la lettura automatica (`rotq`): "leggera" compare sia tra le difettose (4 su 5) sia tra le buone (12 su 15) e `extended_scene` e' vero in 3 difettose su 5, quindi le etichette non coincidono con nessuno dei due campi. Questo non prova che siano di Michele. Le clip HYF e SDL, riviste da Michele, sono del PRIMO giro. Finche' non c'e' conferma, questi risultati non bastano per una decisione.
+
+## Blocco 97 - 2026-12-01 - LETTURA G: tempi di conservazione (sola lettura, NESSUN codice scritto)
+| Cosa | Durata attuale | Dove |
+|---|---|---|
+| File di prova in `jobs/_test_scratch` | 3 giorni, poi cancellati | `clean_test_scratch`, controllo ogni 360 minuti |
+| Job (foto, clip, video) | nessuna scadenza; con disco >= 80%, fino al 65%, i job fermi da almeno 14 giorni senza keep e non running/queued | `retention_policy`, `/diagnostics` |
+| Backup giornalieri di jobs/ (con `_test_scratch`) | 30 giorni | backup_v2 |
+| Backup settimanale completo | 28 giorni | backup_v2 |
+| Configurazione nei backup | 30 giorni | backup_v2 |
+| `jobs_2026-11-23_0300.tar.gz` | nessuna: il nome non rientra tra quelli cancellati da backup_v2 | scelta manuale di Michele |
+| Campioni di salute; finestra dei doppioni; media per i costi fissi | 31 giorni; 30 giorni; 30 giorni | `health_kpi`, `partner_duplicates`, `api_server` |
+| Istanza di test (3,5 GB), istanza finta (396 MB), libreria (137 MB), pvs_ab, pvs_eval | nessuna pulizia trovata nel codice letto | cartelle fuori da jobs/ di produzione |
+| Copie cifrate inviate per posta | non gestita dall'app | casella di posta |
+Valori letti nel codice e nello script di backup. Le variabili PVS_RETENTION_* e PVS_BK_* possono cambiarli: i valori attivi non sono stati letti. I crontab di root non sono leggibili, quindi l'elenco puo' essere incompleto.
+- Testi per il partner, NON applicati dal codice: backlog voce 48 (foto 30 giorni dopo la fine, video 90 giorni, link con scadenza 7 giorni rinnovabili); DPA_DRAFT.md (bozza: foto e video dei test entro [30] giorni dalla FINE della fase di test, backup inclusi); R05 (video disponibile per almeno 30 giorni, proposta). RELINX_QUESTIONS Q2 chiede la durata del link: risposta non trovata.
+- INCOERENZE:
+  1. Con il disco pieno un job puo' essere cancellato dopo 14 giorni, prima dei 30 (foto) e 90 (video). Senza pressione sul disco resta senza scadenza.
+  2. I backup possono conservare i dati per altri 28-30 giorni dopo la cancellazione dalla cartella di produzione. Il tar del 23/11 non ha scadenza. La bozza del DPA dice che i backup seguono la stessa scadenza.
+  3. Il link di download attuale non mostra una scadenza nel codice letto (la voce 48 ne prevede 7). I video cancellati rendono inutilizzabile il link.
+  4. File di prova con 14 + 30 giorni: circa 44 in tutto (14 in jobs/ + 30 nel recupero). I backup giornalieri arrivano circa alla stessa data, perche' l'ultima copia che li contiene dura 30 giorni. E' coerente con i backup, ma supera 30 giorni dalla creazione; la bozza del DPA pero' parte dalla fine dei test. Se contengono foto o video di agenzie, la durata va confermata con Relinx. Una copia recuperata dai backup in una cartella separata allungherebbe i tempi: deve avere una scadenza.
+  5. I job cancellati escono dai calcoli a 30 giorni (costi, doppioni, KPI): se un job viene cancellato prima, i dati sono incompleti.
+- CONCLUSIONE: la condizione di Michele (coerenza) NON e' soddisfatta. Il codice della LETTURA F resta fermo: prima una tabella unica dei tempi, decisa da Michele e confermata da Relinx dove riguarda i loro dati. Niente e' stato cambiato, cancellato o ripristinato.
+
+## Blocco 98 - 2026-12-01 - LETTURA E aggiornata e lista dei job fermati, PRIMA del codice
+- Requisiti confermati da Michele il 2026-12-01: (E) il partner vede `completed` solo con il video finito e rilasciato, `failed` se il job fallisce, `processing` in ogni altro caso; (lista) i job fermati restano tra quelli in attesa, senza nuovi avvisi. Le scadenze restano nel backlog.
+- E, ricerca completa: la mappa e' una sola (LETTURA E, blocco 93). I webhook inviano solo `completed` o `failed`: nessuna modifica. Un job partner nasce `queued` e diventa `draft` quando la bozza e' pronta. Le tre attese di `in_review` sono in `relinx_pilot_check.py`, `prod_post_payload.py` e `prod_dryrun.py`; il testo del log letto da `exp_volume.py` (e dal suo test) cambia.
+- Una sola funzione nuova negli STRUMENTI di prova, non nell'app: `partner_wait_over(stato, cartella, id)` in `relinx_pilot_check.py`, usata anche dagli altri due. L'attesa termina con completed o failed, oppure quando lo stato interno e' draft, awaiting_approval o done (gli stessi casi di `in_review` di oggi). Serve perche' `processing` non distingue piu' una bozza pronta. Per `prod_post_payload.py` legge la cartella di produzione solo se il server e' quello locale di produzione (127.0.0.1:8000); con un altro server conta solo la risposta del partner.
+- Lista: `isPendingApproval` in ui.html (904) e' l'unica definizione per contatore, riga in evidenza e apertura automatica dei gruppi della libreria; si aggiunge `stopped`. Il cruscotto operatore usa una regola diversa (`j.stops || j.needs_operator`) e non conta nemmeno `interrupted`: NON viene cambiato. Nessun avviso nuovo.
+- Nell'app nessuna funzione, modulo, interruttore o costante nuovi. Punto di ritorno: il branch della pull request 3 (f648e7a); produzione 3503b7c.
+- Test: mappa con tutti gli stati, anche sconosciuti e con rilascio; attesa degli script; testo del log; lista. Aggiornare le aspettative P7/P8 e AUTOMATION_TEST_PLAN.md nello stesso commit. Regola 3 (Relinx): sotto-agente nuovo e revisione di Opus; Relinx va avvisato prima del rilascio. Un job gia' rilasciato che torna in revisione (748be538) diventa `processing`: caso ancora aperto.
