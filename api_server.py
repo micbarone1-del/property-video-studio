@@ -4809,6 +4809,7 @@ async def run_pipeline(
                 update("stopped", int(35 + (i/n)*40),
                        f"Fermato dall'utente — {i} di {n} scene completate. "
                        f"Puoi riassemblare con le scene già pronte, o riavviare la generazione.")
+                _save_job(job_id)   # 2026-12-01: update() here only changes memory; without this a restart turned a stopped job into "interrupted"
                 return
 
 

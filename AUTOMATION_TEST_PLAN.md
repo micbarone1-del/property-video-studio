@@ -911,3 +911,21 @@ Changed: `start_fake.sh`, `fake_failure_paths.py` (the other three fake scripts 
 - First T6 run: 17/4, 8/4, 8/2 with LUMA_DIRECT, FAL_FALLBACK_ENABLED and mail login missing. INVALID as evidence (no direct Luma call, no mail; some PASS were empty). Settings added outside the repo, code unchanged, all rerun.
 - Outbound connections: sampled every 0.5 s during T6 and the first T5 (0.2 s on the T5 rerun): none seen. Short connections can be missed, so this is not a proof of none.
 - FMEA: F46 (test traffic pollutes production) has one more control, a separate user that cannot write to production. Open gap: agency_logo via urllib. S/O/D NOT re-scored (Michele reviews).
+
+## 2026-12-01 (DOC-2026-12-01c) - stop during the first generation is saved (job state; NOT deployed)
+Change: one line in `run_pipeline` (`_save_job` in the stop branch). New scenario: `fake_stop_resume.py` (fake instance, zero cost). Same script, same settings, before and after the line.
+| Test | What | Before | After |
+|---|---|---|---|
+| S1a, S1c | stop before the first clip stops the job; no clip paid | PASS | PASS |
+| S1b | job_meta.json says `stopped` | FAIL (`running`) | PASS |
+| S2a | still `stopped` after a restart | FAIL (`interrupted`) | PASS |
+| S2b | no recovery mail after the restart | FAIL (1 mail) | PASS |
+| S3a-S3c | resume: done with a video, `cancel_requested` gone, one clip call per scene | PASS | PASS |
+| S4a, S4c | stop while a clip is generated: `stopped` on disk, same clips after a restart | FAIL | PASS |
+| S4b, S4d-S4f | one call per clip kept; resume reaches done, pays only the missing clips, leaves the ready ones unchanged | PASS | PASS |
+| S5 | a job never stopped | PASS | PASS |
+- Totals: 10 PASS / 5 FAIL before, 15 PASS / 0 FAIL after, no Traceback. An earlier run had a weak S2b (PASS with the defect: it checked too soon and searched for the job id); the check was corrected and the run before the fix repeated.
+- Regression: test_rework_safety, test_clip_id_binding, test_clip_provenance, test_auto_start, test_release_rule, test_stuck_jobs, test_retention_policy: exit 0. test_data_dir 4/5 (D3, known before).
+- Invariants: no job lost, no clip paid twice, final state visible after a restart. A stop made by the user no longer sends the "job interrotti" mail at restart.
+- NOT RUN: production, real providers, the "Riprendi" button in a browser, stop on a partner job, stop during photo or voice work with a restart before that step ends (the job becomes `interrupted`, as before), stop during the last clip (not read by the loop, as before).
+- FMEA: the rows on restarts and lost jobs get this control. S/O/D NOT re-scored (Michele reviews).
