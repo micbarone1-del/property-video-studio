@@ -1850,3 +1850,8 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 ## 2026-12-01 (DOC-2026-12-01i) - judge answers read, answers by Michele
 - Judge: without the plan it tends to be stricter (pass 12 and 10 with the plan, 6 without), but the changes go both ways. Which version is right is NOT known. Its verdict is only recorded and does not decide which clips pass. `plan_check` stays. Register block 109.
 - The message for Relinx is on hold, NOT sent: no code for what depends on it. Phase B time: 1 working day if fully automatic, otherwise 2-3 days.
+
+## 2026-12-01 (DOC-2026-12-01j) - urgent: operator key check (NOT merged, NOT deployed)
+- FOUND (existed before) and confirmed on the fake instance: an altered Host header skipped the operator key check. Production has the same line and the same Starlette version; it was not attacked, and its exposure was not checked. No sign of misuse in the available log (from about 20/11), but the log does not record Host and cannot rule it out.
+- FIXED on the branch with one line. Tests PASS and the independent review is APPROVE WITH NOTES. No new password prompts are expected, and /v1 does not change. NOT proven: production, real browsers. Other, smaller cases remain and are in separate work.
+- Pull requests 3-7 were merged by Michele, but are not deployed: the next release includes them.
