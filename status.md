@@ -1838,3 +1838,8 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Pull request 5 no longer needs Opus. Pull request 3 still does: the message Michele passed on has no approval of it.
 - Delivery control defect (block 100, point 1): NOT fixed. The reading is complete (block 105), and the planned fix alone is not enough. No partner download requests in the available log (from about 20/11; earlier days are not covered).
 - Judge test: no test process is visible to pvsdev, and the results are not readable. Finished or interrupted is NOT known.
+
+## 2026-12-01 (DOC-2026-12-01g) - judge results and decisions
+- Judge test COMPLETE: 154/154 answers, 1.956 EUR counted. On 38 production clips the verdict changes on 14 without the plan, against 4 with the same prompt twice (one run). The direction and the correct answer are NOT known; `plan_check` stays. The labels (origin not confirmed) decide nothing. Table in register block 106.
+- Pull request 3 was approved by Opus (reported by Michele); not merged at the last check.
+- CORRECTION: da983c2e is our own test (partner "TEST prod-dryrun"), not a Relinx job. Its preview was opened from the operator page, after requests accepted with the key. No sign of outside access to this job.

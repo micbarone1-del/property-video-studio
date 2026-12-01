@@ -251,3 +251,19 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - La lettura del percorso dell'operatore ha mostrato che la correzione prevista, da sola, non soddisfa del tutto il requisito confermato. Dettagli nel file privato e in chat, fuori dal repository pubblico.
 - Il log disponibile (circa dal 20/11) non contiene richieste di download del partner. Non copre il periodo precedente e nginx non e' stato letto.
 - La correzione cambia una risposta che Relinx puo' ricevere: per la nuova regola serve prima il suo accordo. Il codice non e' stato scritto.
+
+## Blocco 106 - 2026-12-01 - risultati del giudice, accessi a da983c2e, decisioni (sola lettura; spesa gia' approvata)
+- Blocco 6 (Michele, root): "Prova terminata". 154 risposte su 154, nessun errore, 1,956 EUR contati (tetto 3). Fine alle 10:15. Chiudere il terminale non l'ha fermata.
+
+| Confronto (38 clip di produzione) | verdetto | N | X | regola combinata |
+|---|---|---|---|---|
+| stesso prompt due volte (rumore) | 4/38 | 4/38 | 1/38 | 2/32 |
+| con il piano -> senza | 14/38 | 7/38 | 6/38 | 1/32 |
+
+- Lettura: senza il piano il verdetto cambia in 14 clip su 38, contro 4 con lo stesso prompt. Il piano sembra influenzarlo oltre il rumore misurato (un solo giro). NON si sa ancora in quale direzione (piu' severo o piu' permissivo), ne' quale risposta sia giusta. La regola combinata cambia 1 volta su 32, entro il rumore (2 su 32).
+- Etichette (20, origine NON confermata: non usate per decidere): N 3/5 difetti in entrambi i giri, X 3/5 e 2/5, regola combinata 2/5 e 2/5; falsi allarmi 1/15, 1/15 e 0/15.
+- `plan_check` resta. Per conoscere la direzione servono le singole risposte in `out.json`, leggibile solo da root: blocco 7, copia in una cartella privata di pvsdev, senza spesa.
+- da983c2e, CORREZIONE: non e' un job di Relinx. Passa dal percorso partner (`source` relinx), ma appartiene al partner "TEST prod-dryrun", diverso da quello di 748be538, e ha un callback locale. Le aperture dell'anteprima arrivano dalla pagina operatore, subito dopo richieste riuscite che chiedono la chiave, dallo stesso indirizzo (quello con piu' richieste riuscite con la chiave). Nel log sono tra la creazione del job (25/11) e quella di 575efc11 (26/11). Nessun segno di accesso esterno per questo job. Il log non dice chi usava la chiave.
+- Un secondo indirizzo ha usato la chiave in due brevi sessioni (42 richieste, uso normale dell'app). Potrebbe essere un'altra rete dell'operatore: da confermare.
+- Opus ha APPROVATO la pull request 3 (riferito da Michele). La pull request 5 e' gia' basata sul suo codice e ha gia' gli stati del 30/09.
+- Decisioni di Michele: (1) link temporanei per download e anteprima dell'operatore: prima la LETTURA; (2) v1/v2 con `completed` durante il rework, e il download solo dopo il rilascio; (3) un avviso solo quando si ferma un job di un partner; (4) 7 giorni fermo, poi `failed`; (5) Fase B: conta solo `completed` in tempo. Il tempo per (5) NON e' stato indicato. Le parti di (2) e (4) che Relinx vede, e il download, aspettano il suo accordo: nessun codice.

@@ -970,3 +970,6 @@ PS1-PS12, the new P7/P8 and V1 expectations, and the LV1/LV2 states of DOC-2026-
 - Control plan: PS1 must pass before any merge that touches `api_server.py`. A change to what Relinx sees needs Michele's decision and Relinx's agreement BEFORE the code.
 - NOT RUN after the change: fake instance, production, browser, the tools on a real server. The rewritten tools and tests were not independently reviewed.
 - FMEA: no row changed. PS1-PS3 replace the PS/LV tests proposed for F34 in DOC-2026-12-01e. Its other proposals stay open. Opus's opinion on the Phase B rule is in the backlog: the rule is unchanged until Michele decides.
+
+## 2026-12-01 (DOC-2026-12-01g) - Phase B exit rule (decision by Michele)
+Success = a video `completed` within the agreed time. Failed, expired or stuck in review count against. This replaces "completed/in_review" in the Phase B exit rule and in DOC-2026-12-01f; its other conditions stay. **The time is not set yet, so the rule cannot be applied.** No test or FMEA row changes.

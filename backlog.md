@@ -1603,3 +1603,11 @@ Decisions and open items:
 - OPEN, "expired job" rule (Opus's opinion, not decided): after a time limit, a job that is still stopped becomes final and Relinx can request the same listing again. Michele decides the limit and the state, then Relinx must agree.
 - OPEN, decision for Michele: one alert when a partner job is stopped (Opus's opinion) or no new alert (Michele's earlier answer). Today: no alert.
 - OPEN, decision for Michele: in the Phase B rule, count as success only a video delivered (`completed`) within the agreed time; failed, expired or stuck in review count against (Opus's opinion). The written rule is unchanged.
+
+## 2026-12-01 (DOC-2026-12-01g) - decisions by Michele
+- APPROVED, TO DO: one alert when a partner job is stopped, none for the other jobs (not visible to Relinx). LETTURA before the code.
+- APPROVED, LETTURA first: delivery control defect, operator side (block 105). The partner side waits for Relinx's agreement.
+- APPROVED by Michele, WAITING for Relinx: a new release after a rework, with v1/v2 and `completed` during the rework (LETTURA I, block 104).
+- APPROVED by Michele, WAITING for Relinx: a job stopped for 7 days becomes `failed`, and Relinx can request the same listing again. The LETTURA must define the failure code, the webhook, the start of the 7 days and what happens to the clips (nothing is deleted).
+- DECIDED: the Phase B rule counts as success only `completed` within the agreed time; failed, expired or stuck in review count against. OPEN: the time. Until it is set, the rule cannot be applied. SUPERSEDES "completed/in_review" in the Phase B exit rule.
+- Judge: read the single answers (block 7) to see the direction of the 14 verdict changes, then propose what to do with `plan_check`. The labels still cannot decide anything.
