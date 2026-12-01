@@ -104,3 +104,12 @@ I blocchi sono riassunti: i comandi e gli output completi sono nella chat di Cla
 
 ## Blocco 86 - 2026-12-01 - documenti (pvsdev, spesa 0)
 - Aggiornati CLAUDE.md, status.md, backlog.md (DOC-2026-12-01b) e questo registro sul branch `docs-review-rule-and-readings`. Nessun codice dell'app modificato, quindi vale il punto 1 della regola: nessun sotto-agente. Nessun file di produzione modificato, nessun avviso inviato, `pvs-deploy` non lanciato. Push e pull request riportati in chat.
+
+## Blocco 87 - 2026-12-01 - LETTURA A completata PRIMA del codice, requisito confermato
+- Requisito confermato da Michele il 2026-12-01: se si preme stop durante la prima generazione, il job resta "fermato" anche dopo un riavvio, conserva le clip gia' pronte e puo' riprendere.
+- CORREZIONE al blocco 84: "stopped" NON compare solo in api_server.py. La ricerca usava solo le virgolette doppie. `ui.html` (riga 1004) mostra gia' il pulsante "Riprendi" per `interrupted` e `stopped`. `gial_start.py` ferma la serie per qualunque stato imprevisto. Nessuna modifica serve in questi due punti.
+- Chiamanti verificati: `create_job` (riga 1237), `start_generation_for_draft` (1294; bozze manuali, URL e partner, e anche l'avvio automatico, riga 3283), `resume_interrupted_job` (711). Usano tutti `run_pipeline`, quindi basta il suo unico ramo di stop.
+- Differenza visibile: dopo un riavvio il job fermato resta `stopped`. Non diventa `interrupted`, non parte l'avviso di recupero e il job non compare tra quelli in attesa (`isPendingApproval`, ui.html riga 904, comprende solo `interrupted`). Il pulsante "Riprendi" resta.
+- Conservazione: `retention_policy.is_protected` protegge running e queued. `stopped` e `interrupted` hanno la stessa protezione (provato con la funzione pura su una cartella temporanea: entrambi non protetti se fermi da oltre 14 giorni e senza keep). `/diagnostics`, che cancella, passa gli stati in memoria: li' il job e' gia' `stopped`. `maintenance_scheduler` legge dal disco, ma in quel punto controlla soltanto. Quindi nessun caso nuovo di cancellazione da `/diagnostics`.
+- Nota separata: la cancellazione automatica dei job oltre la soglia del disco esiste gia' (decisione del 2026-11-02) e non viene toccata.
+- Unica modifica all'app: `_save_job(job_id)` nel ramo di stop di `run_pipeline`. Serve anche un test che esegua il ramo vero, piu' S1-S5 sull'istanza finta. Regola 3: sotto-agente nuovo sul diff e revisione di Opus.
