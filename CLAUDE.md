@@ -22,6 +22,13 @@ The Claude project "AI proerty video" (claude.ai) holds `claude/controlli-opus.m
 4. Never touch the original newsletter codebase elsewhere on the server.
 5. Narration rules and the text sent to Luma are NOT changed without evidence and Michele's explicit ok. The narration sync machinery (narration.py / scene_timing.py / listing_scraper.py) is the only place for narration timing logic.
 
+## Review rule (Michele + Opus, 2026-12-01)
+1. Documents, tests, fake instance, read-only work: go ahead without asking, record everything in the register, then open a pull request. Michele merges it.
+2. Changes to the app's code: BEFORE the pull request, have the diff reviewed by a NEW sub-agent without the context of the work, and report the outcome in the pull request. Michele merges it.
+3. ONLY for releases touching Relinx, delivery, costs or job state, for narration and the text sent to Luma, for the QC threshold, and for spending above 5 EUR: ALSO ask for Opus's review, giving the pull request number
+   (for a spend without a pull request, Opus reviews the request before the spend).
+This rule decides who reviews. It does not replace the absolute rules above: any spend, even under 5 EUR, and every `pvs-deploy` still need Michele's explicit ok. LETTURA before code and the requirement confirmation (point 4 of "How to change code") also stay.
+
 ## How to change code
 1. Before any code: a "LETTURA" entry in the register: functions/lines already doing this or something close (search the BARE function name, frontend AND backend, manual AND URL/partner flows, old AND new), which existing function you extend and why no new one is needed, and the concrete reason for any new file/module/switch/constant. No new module, switch or constant without Michele's ok after review.
 2. One shared implementation, never two parallel ones. Verify the actual mechanism, not only the values.

@@ -1801,3 +1801,12 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - The register and every LETTURA are now in `docs/registro.md` (moved with git from `registro-operativo.md`; older mentions of that name in this file mean the new path). CLAUDE.md updated. Same branch as P11 (pull request 1), NOT merged yet. No code change, no release, zero spend.
 - Confirmed by Michele: the recipient in `maintenance_alert_emails.json` is the one for any alert. Checked: the production list and the repo list are the same. No alert was sent.
 - Three low-priority entries added to backlog.md (reference photos closed; Atlas and the Relinx tour after the stable base service; room recognition as their common prerequisite).
+
+## 2026-12-01 (DOC-2026-12-01b) - P11 merged, review rule, read-only checks (no code, no release)
+- Pull request 1 MERGED by Michele (080b471): P11 and the register move are in main, NOT deployed (documents and two fake-instance scripts). Production stays at 3503b7c.
+- New review rule (Michele + Opus) in CLAUDE.md, section "Review rule".
+- FOUND, not fixed: pressing stop during the first generation sets `stopped` only in memory (`run_pipeline` returns without `_save_job`), so job_meta keeps the old state until a restart turns it into `interrupted`. This explains 4724f243 (log lines and code). LETTURA A, register block 84.
+- FOUND, not fixed: 748be538 (a real Relinx job) is `released=True` but `awaiting_approval`. By the code the partner sees `in_review` and the download answers 400; not checked with a real request. Of the other five waiting jobs, three have no partner and two look like tests (local callback, T- reference).
+- Log: one RGBA traceback followed by 5 server starts with no new traceback. Very probably the case fixed on 2026-11-27; the lines have no date.
+- R2 done. R3: a first table (246 pass, 63 flag, 14 reject over 58 jobs), not a precision measure; Opus to say if it is enough. Details and limits in block 83.
+- Extra judge questions: 18 clips of 40 (3 jobs). All 18 share their prompt with `plan_check`.
