@@ -1013,3 +1013,24 @@ Change: one line in `auth_middleware` (api_server.py): `request.scope["path"]` i
 ## 2026-12-01 (DOC-2026-12-01k) - release 8e5c29b
 - `test_auth_path.py` AP0-AP6 PASS on main 8e5c29b before the release. DEPLOYED (SUPERSEDES "NOT merged, NOT deployed" in DOC-2026-12-01j and in the entries for PRs 3, 5 and 7).
 - NOT run in production: altered Host requests, a real stop with its resume, a real partner alert. NOT run: real browsers, iPad and phone.
+
+## 2026-12-01 (DOC-2026-12-01l) - videos, clips and photos need the key or a one-hour link (NOT merged, NOT deployed)
+Change: `auth_middleware` accepts the key or a valid link (`_media_link_ok`) for exactly five GET/HEAD paths; the broad exemptions are gone. New: `POST /media-links`, `media_links.js` (shared by the three pages). `/v1/` does not change. Register blocks 113-114.
+| Test | What | Result |
+|---|---|---|
+| test_media_links.py ML0-ML27 | link rules (real expiry, one file, GET/HEAD, changed values, restart), exact list of open paths, altered Host also with another file's link, encoded line ends, commands without the key (dummy handlers), page wiring | 37 PASS |
+| test_auth_path.py AP0-AP6 | the real middleware on all declared routes, now 72 closed | 7 PASS |
+| test_media_links.js MJ, CR, PG | shared script on a fake page; the real clip_review loop; the scripts of the three pages | 94 PASS |
+| Deliberate defects by the author | server, script and pages | 118 tried, 118 caught (chosen with knowledge of the tests) |
+| fake_media_links FM1-FM12 | fake instance, real files, Range, restart | 12 PASS / 0 FAIL |
+| Altered Host on the fake instance | reads, and commands on a missing job | all 403 |
+| fake_failure_paths | regression, same server code | 17 PASS / 4 FAIL (T1, risk accepted 2026-11-20) |
+- test_preview_proxy W3-W5 updated to the new rule; M5 also fails on main, as do test_data_dir D3 and test_batch_redo (no `.env` for pvsdev).
+- Control plan: test_media_links.py, test_auth_path.py and test_media_links.js before any merge that touches the middleware, a media route or one of the three pages. SUPERSEDES "previews, downloads exempt by design" for the operator routes; `/v1/` keeps its partner key.
+- FMEA: the PROPOSED row of DOC-2026-12-01j (an operator function reached without the key) now also covers these paths; no score, no other row changed. PROPOSED row, no score: after a rework the operator sees the old version and approves it (detection: MJ36, MJ47-MJ49, MJ67; not proven with a real browser cache).
+- NOT RUN, to do on iPad AND phone after the release (Michele; reload every open page first):
+  1. Job list: "Guarda" plays and "Scarica" downloads.
+  2. "Dettagli": photos and clips open, and a clip can be moved forward.
+  3. `/clip-review` with at least 3 clips: the next one loads without a tap.
+  4. After more than one hour on an open page: "Scarica" and a video still work, without the password.
+- LIMITS: the fake page has no real preload, cache, autoplay or bfcache rules. After a restart "Scarica" can fail for up to about a minute with the page open; a "Guarda" tab does not renew itself. Working links appear in the access log for up to one hour, and anyone with a link can use it until it expires. A new element for the same clip after a rework can still show the old browser copy (existed before).

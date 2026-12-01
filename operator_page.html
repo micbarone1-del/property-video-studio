@@ -84,6 +84,7 @@
     <tbody id="rows"></tbody>
   </table></div>
 </main>
+<script src="/static/media_links.js"></script>
 <script>
 const KEY_NAME = 'pvs_access';
 function getKey() { try { return localStorage.getItem(KEY_NAME) || ''; } catch (e) { return ''; } }
@@ -120,7 +121,7 @@ async function releaseJob(id) {
 async function reviewDone(id) { try { await api('/jobs/' + id + '/review-done', { method: 'POST', headers: { 'X-Access-Key': getKey() } }); load(); } catch (e) { document.getElementById('err').textContent = e.message; } }
 function nameCell(j) {
   const links = [];
-  if (j.status === 'done') links.push('<a href="/jobs/' + j.job_id + '/preview" target="_blank">Guarda</a>', '<a href="/jobs/' + j.job_id + '/download" target="_blank">Scarica</a>');
+  if (j.status === 'done') links.push('<a data-media="/jobs/' + j.job_id + '/preview" target="_blank">Guarda</a>', '<a data-media="/jobs/' + j.job_id + '/download" target="_blank">Scarica</a>');
   const open = ((j.stops_detail && j.stops_detail.length) || j.rework_failed || (j.review_pending && j.auto_approved_scenes && j.auto_approved_scenes.length));
   links.push('<a href="#" onclick="toggle(\'' + j.job_id + '\');return false;">' + (open ? 'Rivedi scene' : 'Dettagli') + '</a>');
   links.push('<a href="/?job=' + encodeURIComponent(j.job_id) + '" target="_blank" rel="noopener">Apri nell\'app</a>');
@@ -132,7 +133,7 @@ function rwBlock(j) {
 }
 const KIND = { rejected: 'rifiutata', flagged: 'segnalata', failed: 'clip non generato' };
 function sceneBlock(id, s, withChoice) {
-  const vid = '<video controls preload="none" src="/jobs/' + id + '/clip/' + s.scene + '/preview"></video>';
+  const vid = '<video controls preload="none" data-media="/jobs/' + id + '/clip/' + s.scene + '/preview"></video>';
   const sug = s.kind === 'flagged' ? 'approve' : 'redo';
   const choice = withChoice ? '<div class="choice"><label><input type="radio" name="c-' + id + '-' + s.scene + '" value="approve"' + (sug === 'approve' ? ' checked' : '') + '> Approva</label><label><input type="radio" name="c-' + id + '-' + s.scene + '" value="redo"' + (sug === 'redo' ? ' checked' : '') + '> Rifai (circa 1,1 EUR)</label></div>' : '';
   return '<div class="scene">' + (s.kind === 'failed' ? '' : vid) + '<div class="txt"><b>Scena ' + (s.scene + 1) + '</b> - ' + esc(KIND[s.kind] || 'approvata dal sistema') + (s.severity && s.severity !== 'none' ? ' (' + esc(s.severity) + ')' : '') + '<div class="mute">' + esc((s.issues || []).join(' | ') || (s.kind ? 'nessun motivo registrato per questo verdetto' : '')) + '</div>' + choice + '</div></div>';
@@ -154,7 +155,7 @@ function inputBlock(id) {
   h += '<details><summary>Testo dell\'annuncio</summary><div class="desc">' + esc(d.description || '') + '</div></details></details>';
   const nsc = (d.scenes || []).length;
   h += '<details open><summary>Output: voce e scene</summary><div class="desc">' + esc(d.narration_text || '(nessuna voce)') + '</div>';
-  if (nsc) h += (d.scenes || []).map(sc => '<div class="ph"><img loading="lazy" src="/jobs/' + id + '/image/' + sc.i + '" onerror="this.style.visibility=\'hidden\'"><div>scena ' + (sc.i + 1) + ': ' + esc(sc.category || '') + '</div>' + (d.scene_facts && d.scene_facts[sc.i] ? '<div class="mute">' + esc(d.scene_facts[sc.i]) + '</div>' : '') + '</div>').join('');
+  if (nsc) h += (d.scenes || []).map(sc => '<div class="ph"><img loading="lazy" data-media="/jobs/' + id + '/image/' + sc.i + '" onerror="this.style.visibility=\'hidden\'"><div>scena ' + (sc.i + 1) + ': ' + esc(sc.category || '') + '</div>' + (d.scene_facts && d.scene_facts[sc.i] ? '<div class="mute">' + esc(d.scene_facts[sc.i]) + '</div>' : '') + '</div>').join('');
   return h + '</details>';
 }
 function toggle(id) { OPEN[id] = !OPEN[id]; if (OPEN[id]) loadInput(id); else paintRev(id); }
