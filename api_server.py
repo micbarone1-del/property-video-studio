@@ -3288,6 +3288,8 @@ async def _auto_release_tick():
                 continue
             try:
                 await release_job(jid)           # the SAME path as the operator's release button
+                j["released_by"] = "auto"        # 2026-12-02 (block 132): automatic, not operator, time in kpi_stats.step_times
+                _save_job(jid)
                 log.info(f"[Job {jid}] released automatically (release mode auto)")
             except Exception as e:
                 log.warning(f"[Job {jid}] automatic release failed (non-fatal): {e}")
@@ -4566,6 +4568,7 @@ async def release_job(job_id: str, force: bool = False):
                 log.warning(f"[Job {job_id}] delivery-block notification failed (non-fatal): {e}")
         raise HTTPException(status_code=409, detail=_why + " Per consegnarlo comunque: release?force=1.")
     job["released"] = True
+    job["released_at"] = datetime.utcnow().isoformat()   # 2026-12-02 (block 132): the release leaves no status change; kpi_stats.step_times reads it
     _save_job(job_id)
     if job.get("source") == "relinx":
         await _send_partner_webhook(job_id, "completed")

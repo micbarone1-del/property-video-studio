@@ -155,3 +155,66 @@ def list_items(jobs, kind, now, n=DEFAULT_N):
     for r in rows:
         r["t"] = r["t"].isoformat()
     return rows
+
+
+# 2026-12-02 (register block 132): time per step, to separate the automatic time from the operator's time. Reads status_log + released_at only.
+STEPS = ("preparazione", "attesa_avvio", "generazione", "revisione", "attesa_rilascio")
+_GEN = ("queued", "preparing", "running")
+_REVIEW = ("awaiting_approval", "interrupted", "stopped")
+
+
+def step_times(job):
+    """Seconds per step. preparazione: queued/preparing before the first draft (automatic). attesa_avvio: time in draft (automatic when
+    auto_start started it, otherwise the operator). generazione: queued/preparing/running after the draft, or of a job without draft (automatic).
+    revisione: awaiting_approval / interrupted / stopped, and a 'done' followed by a rework (operator). attesa_rilascio: the LAST done ->
+    released_at (automatic when released_by is 'auto'). complete: logged from the creation and ended (released or failed). Nothing is estimated."""
+    log = [(e.get("s"), _dt(e.get("t"))) for e in (job.get("status_log") or [])]
+    log = [(s, t) for s, t in log if s and t]
+    steps = dict.fromkeys(STEPS, 0)
+    avvio_auto = (job.get("auto_start") or {}).get("state") == "started"
+    rilascio_auto = job.get("released_by") == "auto"
+    seen_draft, draft_ahead = False, any(s == "draft" for s, _ in log)
+    for i, (s, t) in enumerate(log[:-1]):
+        secs = max(0, int((log[i + 1][1] - t).total_seconds()))
+        if s == "draft":
+            seen_draft = True
+            steps["attesa_avvio"] += secs
+        elif s in _GEN:
+            steps["preparazione" if draft_ahead and not seen_draft else "generazione"] += secs
+        elif s in _REVIEW or s == "done":
+            steps["revisione"] += secs
+    released = _dt(job.get("released_at"))
+    ended = False
+    if log and log[-1][0] == "done" and released and released >= log[-1][1]:
+        steps["attesa_rilascio"] = int((released - log[-1][1]).total_seconds())
+        ended = True
+    elif log and log[-1][0] == "failed":
+        ended = True
+    auto = steps["preparazione"] + steps["generazione"] + (steps["attesa_avvio"] if avvio_auto else 0) + (steps["attesa_rilascio"] if rilascio_auto else 0)
+    total = sum(steps.values())
+    return {"steps": steps, "auto_s": auto, "manual_s": total - auto, "avvio_auto": avvio_auto, "rilascio_auto": rilascio_auto,
+            "complete": bool(log) and log[0][0] in _GEN + ("draft",) and ended}
+
+
+if __name__ == "__main__":   # read only: python3 kpi_stats.py JOBS_DIR [--all]   (partner jobs only unless --all)
+    import glob, json, os, sys, statistics
+    rows = []
+    for f in sorted(glob.glob(os.path.join(sys.argv[1], "*", "job_meta.json"))):
+        try:
+            j = json.load(open(f))
+        except Exception:
+            continue
+        if j.get("source") != "relinx" and "--all" not in sys.argv:
+            continue
+        r = step_times(j)
+        if not j.get("status_log"):
+            continue
+        rows.append(r)
+        mins = " ".join(f"{k}={r['steps'][k] / 60:.0f}" for k in STEPS)
+        print(f"{os.path.basename(os.path.dirname(f))} {j.get('status'):<18} {mins}  auto={r['auto_s'] / 60:.0f} manuale={r['manual_s'] / 60:.0f} min"
+              + ("" if r["complete"] else "  (incompleto)"))
+    done = [r for r in rows if r["complete"]]
+    if done:
+        for k in ("auto_s", "manual_s"):
+            v = [r[k] / 60 for r in done]
+            print(f"{k}: {len(v)} job completi, mediana {statistics.median(v):.0f} min, massimo {max(v):.0f} min")
