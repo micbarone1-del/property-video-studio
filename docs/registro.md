@@ -467,3 +467,7 @@ Revisione: regola 3 (costi e stato dei job): sotto-agente nuovo e Opus. Punto di
 - Corretti due punti: una scena che ha gia' passato il QC nello stesso rifacimento (giro con foto alternativa, ATTIVA in produzione) non torna in lista; una vecchia lista di scene senza `scene_id` tiene le posizioni se la lunghezza non cambia. Test RW50-RW51.
 - Limiti scritti, non corretti: dopo uno spostamento di scene la pagina principale puo' mostrare didascalia o testo QC di un'altra scena (gia' cosi' prima; clip, decisione e approvazione usano la posizione giusta); l'approvazione "tutto ok" (solo montaggio, nessuna spesa) non cancella una vecchia fermata; doppia restituzione dei tentativi se il parcheggio stesso va in errore.
 - Prove: `test_rework_stop.py` 65 PASS / 0 FAIL, undici test correlati uscita 0. Istanza finta NON ripetuta dopo queste due piccole modifiche (ultima: 15 PASS / 0 FAIL, blocco 125).
+
+### Blocco 127 - 2026-12-02 - verifica di Michele dal telefono (7b1d2e0)
+- Michele, telefono Android, Chrome, indirizzo HTTPS: la pagina funziona, i video si caricano veloci; a volte la riproduzione si ferma e riparte dopo circa un secondo (probabile riempimento del buffer). Non misurato da noi; nessuna modifica. Da misurare piu' avanti: peso del video di "Guarda" e utilita' di una copia piu' leggera per il telefono.
+- PR 12 (foto non piu' disponibili) e PR 13 (fermata durante un rifacimento) aperte, nessuna rilasciata.
