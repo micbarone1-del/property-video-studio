@@ -3089,6 +3089,8 @@ def build_standard_video_scenes_config(selection: dict, captions: dict, clip_dur
             "local_image_path": photo.get("local_path"),
             "category": category,
             "remove_watermark": bool(remove_watermark),
+            # 2026-12-02 (Michele): the selection saw a watermark / logo on this photo -> the main page warns when its removal is off
+            "overlay_detected": photo.get("overlay_vision") == "marked" or photo.get("overlay") in ("portal", "agency"),
         })
     return scenes
 
@@ -3597,6 +3599,7 @@ def build_premium_video_scenes_config(selection: dict, captions: dict, clip_dura
                 "local_image_path": photo.get("local_path"),
                 "category": real_category,
                 "remove_watermark": bool(remove_watermark),
+                "overlay_detected": photo.get("overlay_vision") == "marked" or photo.get("overlay") in ("portal", "agency"),   # 2026-12-02: as the standard builder
             })
     return scenes
 
