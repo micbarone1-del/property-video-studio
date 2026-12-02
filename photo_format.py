@@ -28,12 +28,15 @@ def _edge_trim(lines, cap: int) -> int:
     return k
 
 
-def border_box(img) -> tuple:
-    """(left, top, right, bottom) of the photo without its white padding border; the whole image when there is none."""
+def border_box(img, max_frac: float = None) -> tuple:
+    """(left, top, right, bottom) of the photo without its white padding border; the whole image when there is none.
+    max_frac (2026-12-02): a larger limit for ONE caller, the orientation check (a PORTRAIT photo padded to a landscape frame has about 34 % bars per side);
+    every other caller keeps BORDER_MAX_FRAC."""
     import numpy as np
     gray = np.asarray(img.convert("L"), dtype=float)
     h, w = gray.shape
-    capv, caph = int(h * BORDER_MAX_FRAC), int(w * BORDER_MAX_FRAC)
+    frac = BORDER_MAX_FRAC if max_frac is None else max_frac
+    capv, caph = int(h * frac), int(w * frac)
     top = _edge_trim(gray, capv)
     bottom = _edge_trim(gray[::-1], capv)
     left = _edge_trim(gray.T, caph)

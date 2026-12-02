@@ -45,6 +45,7 @@ KNOWN OPEN ITEMS (not blockers, flagged for follow-up):
     against this assumption on first real use.
 """
 
+import io
 import os
 import camera_plan
 import re
@@ -209,7 +210,7 @@ def derive_available_category_order(photos: list, priority_order: list = None) -
 
 # 2026-11-03 (Michele): "teniamo i motivi delle selezioni per capire se funziona e come". For every photo: where its category came from and why it left the selection.
 EXCLUSION_REASONS = {"vision_illustration": "illustrazioni o render", "vision_aerial": "viste aeree o dall'alto", "vision_hall": "ingressi o corridoi",
-                     "vision_refine": "esterni non confermati", "vision_label_mismatch": "etichetta del partner non corrisponde alla foto", "vision_quality": "scarsa qualit\u00e0", "duplicate": "foto duplicata", "partner_floorplan": "planimetria", "vision_banner": "banner o scritta sulla foto (es. venduto)", "overlay": "watermark o logo sulla foto"}
+                     "vision_refine": "esterni non confermati", "vision_label_mismatch": "etichetta del partner non corrisponde alla foto", "vision_quality": "scarsa qualit\u00e0", "duplicate": "foto duplicata", "partner_floorplan": "planimetria", "vision_banner": "banner o scritta sulla foto (es. venduto)", "overlay": "watermark o logo sulla foto", "portrait": "foto verticale"}
 
 
 def photo_exclusion(p: dict):
@@ -217,6 +218,8 @@ def photo_exclusion(p: dict):
     category order, the selection and the dashboard audit all read it (2026-11-06: before, the acceptance counted photos the selection threw away)."""
     if p.get("duplicate_of"):
         return EXCLUSION_REASONS["duplicate"]
+    if p.get("portrait_rejected"):          # 2026-12-02 (Michele): landscape only; a portrait photo, also one saved sideways, is out (check_photo_orientation)
+        return EXCLUSION_REASONS["portrait"]
     if p.get("overlay_rejected"):
         return EXCLUSION_REASONS["overlay"]
     if p.get("quality_rejected"):
@@ -566,7 +569,8 @@ def fetch_photo_bytes(url: str, fallback_url: str = None, timeout: int = 20, att
                     last_error = f"HTTP {resp.status_code}"
                 else:
                     resp.raise_for_status()  # other 4xx -> permanent for this URL
-                    return {"ok": True, "content": _photo_as_used(resp.content) if as_used else resp.content, "url_used": u,
+                    raw = _turned(resp.content, _PHOTO_TURN.get(url))   # 2026-12-02: a photo found turned is turned back BEFORE any stage sees it
+                    return {"ok": True, "content": _photo_as_used(raw) if as_used else raw, "url_used": u,
                             "used_fallback": idx > 0, "error": None}
             except requests.HTTPError as e:
                 last_error = f"download failed: {e}"
@@ -842,6 +846,107 @@ def _parse_describe(word: str) -> tuple:
         what, source = "other", "render"
     orientation = toks[2] if len(toks) > 2 and toks[2] in ORIENTATIONS else "upright"
     return what, source, orientation
+
+
+# ── 2026-12-02 (Michele, register blocks 139-140): landscape only. A portrait photo (also one saved sideways) is discarded in the selection; a landscape
+# photo saved sideways or upside down is turned back. Method measured on 30 real photos turned 4 ways + the real sideways bathroom of job 575efc11:
+# 90/90 turned photos and 36/36 turned bathrooms found, 30/30 upright photos left alone (the third word of _VISION_DESCRIBE_PROMPT found 56/90, 17/36).
+ORIENTATION_PROMPT = (
+    "These are FOUR copies of the SAME real-estate photo. Each copy is turned by a different amount (a quarter turn apart). "
+    "They are given in order and labelled A, B, C and D.\n"
+    "Which ONE copy shows the scene the right way up? The right way up means: the floor or the ground is at the BOTTOM, the ceiling or the "
+    "sky is at the TOP, walls, door frames and windows are vertical, and fixtures that stand on the floor (toilet, bidet, bathtub, shower "
+    "tray, bed, sofa, table, kitchen units) rest on the bottom edge, not on a side or at the top. Look at gravity, not at the style."
+    "\n\nYou may write ONE short sentence of reasoning first. Then finish with ONE final line of exactly this form: ANSWER: <letter>"
+)
+ORIENTATION_BORDER_FRAC = 0.45   # a portrait photo padded to 16:9 has about 34 % white bars per side (photo_format.BORDER_MAX_FRAC, 25 %, is for the cut)
+_PHOTO_TURN = {}     # photo URL -> degrees to turn it (PIL, counter-clockwise); written ONLY by check_photo_orientation, read by fetch_photo_bytes
+
+
+def orientation_check_enabled() -> bool:
+    return os.getenv("PVS_ORIENTATION_CHECK", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _turned(content: bytes, turn) -> bytes:
+    """The photo turned by `turn` degrees (EXIF applied first). No turn: the bytes exactly as they are. Never raises: on error the original bytes."""
+    if not turn:
+        return content
+    try:
+        import photo_format
+        img, _ = photo_format.open_upright(content)
+        buf = io.BytesIO()
+        img.rotate(turn, expand=True).save(buf, "JPEG", quality=95)
+        return buf.getvalue()
+    except Exception as e:
+        log.warning(f"[Scraper] Could not turn the photo ({e}), using it as it is")
+        return content
+
+
+def photo_turn(content: bytes, label: str = "") -> tuple:
+    """(turn, ok). turn = degrees that put the photo the right way up (0, 90, 180, 270), or None when the answer is not clear; ok is False only when the call
+    itself failed. ONE call: the photo and its 3 other quarter turns, labelled A-D (copy k = the photo turned by 90*k)."""
+    import photo_format
+    try:
+        img, _ = photo_format.open_upright(content)
+        copies = []
+        for k in range(4):
+            buf = io.BytesIO()
+            img.rotate(90 * k, expand=True).save(buf, "JPEG", quality=90)
+            copies.append(_image_b64_for_vision(buf.getvalue()))
+    except Exception as e:
+        log.warning(f"[Scraper] Orientation check could not read {label}: {e}")
+        return None, False
+    word, ok = _vision_word_from_b64(copies, ORIENTATION_PROMPT, label, words=1, max_tokens=VISION_REASONING_TOKENS, marker="answer:",
+                                     model=vision_model() or MODEL)
+    if not ok:
+        return None, False
+    return (90 * "abcd".index(word), True) if len(word) == 1 and word in "abcd" else (None, True)
+
+
+def check_photo_orientation(photos: list) -> dict:
+    """The FIRST photo check of both workflows (URL and partner), on the WHOLE photo (every later stage sees the 16:9 cut). For each photo: which way is up.
+    Right way up and portrait -> p["portrait_rejected"] (photo_exclusion: "foto verticale"); landscape but turned -> the turn is registered for its URL and every
+    later download (fetch_photo_bytes) gets it the right way up. A failed call or an unclear answer changes nothing (the photo is used as today)."""
+    summary = {"checked": 0, "portrait_out": 0, "turned": 0, "not_clear": 0}
+    if not orientation_check_enabled():
+        return summary
+    import photo_format
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan"][:MAX_SOURCE_CHECK]
+
+    def one(p):
+        _PHOTO_TURN.pop(p["url"], None)              # judge the photo as received, never an earlier turn of it
+        f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False)
+        if not f["ok"]:
+            return None
+        turn, ok = photo_turn(f["content"], p["url"])
+        return (turn, ok, f["content"])
+
+    with ThreadPoolExecutor(max_workers=CLASSIFY_WORKERS) as ex:
+        results = list(ex.map(one, todo))
+    for p, r in zip(todo, results):
+        if not r or not r[1] or r[0] is None:
+            summary["not_clear"] += 1
+            continue
+        turn, _ok, content = r
+        summary["checked"] += 1
+        try:
+            img, _ = photo_format.open_upright(content)
+            up = img.rotate(turn, expand=True) if turn else img
+            l, t, rr, b = photo_format.border_box(up, max_frac=ORIENTATION_BORDER_FRAC)   # a white frame (partner padding) does not count
+            w, h = rr - l, b - t
+        except Exception as e:
+            log.warning(f"[Scraper] Orientation: could not measure {p['url']}: {e}")
+            continue
+        p["orientation_turn"] = turn
+        if h > w:
+            p["portrait_rejected"] = True
+            summary["portrait_out"] += 1
+        elif turn:
+            _PHOTO_TURN[p["url"]] = turn
+            summary["turned"] += 1
+    log.info(f"[Scraper] Orientation check: {summary}")
+    return summary
 
 
 def _describe_photo_bytes(content: bytes, label: str = "") -> tuple:

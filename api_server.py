@@ -1827,8 +1827,10 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
         raise _jr.PrepError(f"Could not read listing: {extraction['error']}")
     # 2026-10-12 (A+): interiors keep the page labels; unlabeled photos get vision; facade/balcony candidates are verified
     # by vision (same shared function as the Relinx path).
+    orientation_summary = await asyncio.to_thread(scraper.check_photo_orientation, extraction["photos"])   # 2026-12-02: portrait out, turned photos turned back, FIRST
     await asyncio.to_thread(scraper.resolve_uncategorized_photos, extraction["photos"])
     classification_summary = await asyncio.to_thread(scraper.finish_photo_classification, extraction["photos"])   # 2026-11-06: facade/balcony check + duplicate pictures, shared by both workflows
+    classification_summary["orientation"] = orientation_summary
 
     # 2026-10-12 (3B): standard-video acceptance rule BEFORE narration/TTS is paid for. Premium is unchanged.
     acceptance = None
@@ -2371,8 +2373,10 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             if cat == "floorplan":
                 item["category_source"] = "partner_floorplan"
             photos_for_selection.append(item)
+        orientation_summary = await asyncio.to_thread(scraper.check_photo_orientation, photos_for_selection)   # 2026-12-02: portrait out, turned photos turned back, FIRST
         photos_for_selection = await asyncio.to_thread(scraper.resolve_uncategorized_photos, photos_for_selection)
         classification_summary = await asyncio.to_thread(scraper.finish_photo_classification, photos_for_selection)   # 2026-11-06: shared with the URL workflow
+        classification_summary["orientation"] = orientation_summary
 
         # 2026-10-12 (3B): standard-video acceptance rule BEFORE narration/TTS is paid for.
         acceptance = scraper.check_listing_scope(photos_for_selection)
