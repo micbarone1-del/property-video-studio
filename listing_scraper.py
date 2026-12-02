@@ -918,7 +918,9 @@ def photo_turn(content: bytes, label: str = "") -> tuple:
 
 
 def check_photo_orientation(photos: list) -> dict:
-    """The FIRST photo check of both workflows (URL and partner), on the WHOLE photo (every later stage sees the 16:9 cut). For each photo: which way is up.
+    """Photo check of both workflows (URL and partner), on the WHOLE photo (every other stage sees the 16:9 cut). Since 2026-12-02 (cost) it runs AFTER the
+    other photo checks, on the photos still usable, and BEFORE the acceptance rule; known trade-off: a landscape photo saved sideways (no EXIF) was already
+    judged by those checks as a sideways band and may have been excluded instead of turned. For each photo: which way is up.
     Right way up and portrait -> p["portrait_rejected"] (photo_exclusion: "foto verticale"); landscape but turned -> the turn is registered for its URL and every
     later download (fetch_photo_bytes) gets it the right way up. A failed call or an unclear answer changes nothing (the photo is used as today)."""
     summary = {"checked": 0, "portrait_out": 0, "turned": 0, "not_clear": 0}
@@ -926,7 +928,8 @@ def check_photo_orientation(photos: list) -> dict:
         return summary
     import photo_format
     from concurrent.futures import ThreadPoolExecutor
-    todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan"][:MAX_SOURCE_CHECK]
+    # 2026-12-02 (Michele, cost): only the photos still usable after the other checks (halls, shared parts, renders, empty rooms, duplicates... are already out)
+    todo = [p for p in photos if p.get("url") and photo_exclusion(p) is None][:MAX_SOURCE_CHECK]
 
     def one(p):
         f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False, apply_turn=False)   # the photo as received

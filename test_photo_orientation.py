@@ -115,8 +115,21 @@ check("O16 the question is the measured one (method B, register block 139)", "FO
 
 api = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_server.py"), encoding="utf-8").read()
 import re
-pairs = re.findall(r"scraper\.check_photo_orientation[^\n]*\n[^\n]*scraper\.resolve_uncategorized_photos", api)
-check("O17 both workflows (URL and partner) check the orientation right BEFORE the other photo checks", len(pairs) == 2, len(pairs))
+import ast as _ast
+order_ok = []
+for fn in _ast.walk(_ast.parse(api)):
+    if isinstance(fn, (_ast.AsyncFunctionDef, _ast.FunctionDef)):
+        seg = _ast.get_source_segment(api, fn) or ""
+        if "scraper.check_photo_orientation" in seg:
+            i_fin, i_or, i_acc = seg.find("finish_photo_classification"), seg.find("scraper.check_photo_orientation"), seg.find("check_listing_scope")
+            order_ok.append(0 <= i_fin < i_or < i_acc)
+check("O17 both workflows (URL and partner) check the orientation AFTER the other photo checks and BEFORE the acceptance rule (cost: usable photos only)",
+      order_ok == [True, True], order_ok)
+CALLS.clear()
+ph = [{"url": "http://x/portrait.jpg", "category": "uncategorized", "category_source": "vision_hall"}, {"url": "http://x/inverted.jpg", "category": "living", "duplicate_of": "x"},
+      {"url": "http://x/upright.jpg", "category": "living"}]
+ls.check_photo_orientation(ph)
+check("O17b only photos still usable are asked about (a hall and a duplicate are not)", len(CALLS) == 1, len(CALLS))
 
 # O19-O23 (review, register block 140)
 _orig = (ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views)
