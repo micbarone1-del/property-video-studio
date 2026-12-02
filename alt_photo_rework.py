@@ -115,7 +115,7 @@ def prepare(job, job_dir, rejected, flagged, deps):
             if sc.get("scene_id") == sid:
                 for k in ("anchor", "anchor_side", "depth"):
                     sc.pop(k, None)
-                sc["overlay_detected"] = photo.get("overlay_vision") == "marked" or photo.get("overlay") in ("portal", "agency")
+                sc["overlay_detected"] = job.get("source") != "relinx" and (photo.get("overlay_vision") == "marked" or photo.get("overlay") in ("portal", "agency"))
         tried[sid] = {"status": "generating", "category": cat, "new_url": photo["url"], "rank_status": photo.get("rank_status"),
                       "feature_visible": photo.get("feature_visible"), "quality": photo.get("quality"), "parked": parked,
                       "at": datetime.utcnow().isoformat()}

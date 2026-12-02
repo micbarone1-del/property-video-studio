@@ -678,6 +678,7 @@ async function generateNarration(extraSecsNeeded = 0) {
       fd.append('start_generation', 'false');  // draft mode — no cost yet
 
 
+      _filesSentForIds = files.slice();   // 2026-12-02: the photos the server's scene ids will belong to (adoptSceneIds)
       const res = await authFetch(`${API_BASE}/jobs/`, { method: 'POST', body: fd });
       if (!res.ok) {
         let detail = `Errore ${res.status}`;
@@ -712,6 +713,7 @@ async function generateNarration(extraSecsNeeded = 0) {
         }
       } catch(_) {}
       if (freshStatus === 'draft') {
+        _filesSentForIds = files.slice();   // 2026-12-02: the photos the server's scene ids will belong to (adoptSceneIds)
         const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/draft/resync`, { method: 'POST', body: fd });
         if (!res.ok) {
           let detail = `Errore ${res.status}`;
@@ -2025,6 +2027,7 @@ async function authFetch(url, options = {}) {
   return res;
 }
 let files        = [];
+let _filesSentForIds = null;   // 2026-12-02 (Opus note 6): the photos as sent with the scene list; ids are adopted only if the page still shows exactly these
 let pollTimer    = null;
 let currentJobId  = null;   // always the ORIGINAL job ID for rework purposes
 let currentJobStatus = null;  // 'draft' means never generated yet - charge for ALL scenes, not just rework-marked ones
@@ -3136,6 +3139,7 @@ genBtn.addEventListener('click', async () => {
 
 
   try {
+    _filesSentForIds = files.slice();   // 2026-12-02: the photos the server's scene ids will belong to (adoptSceneIds)
     const res = await authFetch(`${API_BASE}/jobs/`, { method: 'POST', body: fd });
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
@@ -3325,6 +3329,7 @@ function startPolling(jobId) {
       if (job.scenes && job.scenes.length) renderSceneProgress(job.scenes);
 
 
+      if (job.status === 'done' || job.status === 'awaiting_approval') adoptSceneIds(job.scenes_config);   // 2026-12-02 (Opus review of PR 22)
       if (job.status === 'done') {
         clearInterval(pollTimer);
         showResult(jobId, job.property_name || 'Property', job.scenes || [], job.scenes_config ? job.scenes_config.length : null, job.tts_failures || []);
@@ -3537,6 +3542,24 @@ function renderSceneProgress(scenes) {
   }).join('');
 }
 
+
+// 2026-12-02 (Opus review of PR 22): after a FIRST generation the page did not know the scene ids the server gave, so a "Rifai" in the same session sent
+// scenes without id (every scene got a new id, nothing to redo by id). The ids are taken from the server's list, by position, only when both lists have the
+// same length (the server keeps the order the page sent), into the data AND the cards already on the page; an id the page already has is never replaced.
+function adoptSceneIds(cfg) {
+  if (!Array.isArray(cfg) || cfg.length !== files.length) return;
+  // Opus note 6: a photo moved, removed or replaced while the job ran -> positions no longer match the server's list: adopt NOTHING (never a wrong id)
+  if (!_filesSentForIds || _filesSentForIds.length !== files.length || files.some((f, i) => f !== _filesSentForIds[i])) return;
+  cfg.forEach((s, i) => {
+    if (!s || !s.scene_id) return;
+    if (!sceneUserData[i]) sceneUserData[i] = {};
+    if (!sceneUserData[i].scene_id) sceneUserData[i].scene_id = s.scene_id;
+  });
+  [...scenesCont.querySelectorAll('.scene-card')].forEach(card => {
+    const i = parseInt(card.dataset.index);
+    if (!card.dataset.sceneId && sceneUserData[i] && sceneUserData[i].scene_id) card.dataset.sceneId = sceneUserData[i].scene_id;
+  });
+}
 
 function showResult(jobId, propName, scenes, realSceneCount, ttsFailures) {
   // 2026-07-23: real bug -- the displayed scene count previously came

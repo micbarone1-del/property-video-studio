@@ -30,6 +30,11 @@ if fn:
     check("K5 order and length are the page's", [s["scene_id"] for s in out] == ["sc_b", "sc_a", "sc_new"])
     check("K6 the saved list is not changed", old[0]["caption"] == "a" and "duration" not in old[1])
     check("K7 no saved list / scenes without id: the page's list as it is", keep(None, sent) == sent and keep(old, [{"caption": "x"}]) == [{"caption": "x"}])
+    lold = [{"scene_id": "sc_l", "pov_movement": "walk_in", "learn_applied": "r1", "learn_prev_move": "orbit", "depth": "deep"}]
+    same = keep(lold, [{"scene_id": "sc_l", "pov_movement": "walk_in"}])[0]
+    changed = keep(lold, [{"scene_id": "sc_l", "pov_movement": "pan_left"}])[0]
+    check("K13 the learning marks stay when the movement is the same, and go when the operator picked another movement (Opus review)",
+          same.get("learn_applied") == "r1" and "learn_applied" not in changed and "learn_prev_move" not in changed and changed.get("depth") == "deep", (same, changed))
 def body(name):
     f = next(n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
     return ast.get_source_segment(src, f)
@@ -48,4 +53,7 @@ cfgp = ls.build_premium_video_scenes_config({"selected": {"exterior": [{"url": "
 check("K11 premium scenes say it too", bool(cfgp) and cfgp[0].get("overlay_detected") is True, cfgp[:1])
 alt = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "alt_photo_rework.py"), encoding="utf-8").read()
 check("K12 an alternative photo does not keep the old photo's anchor / depth (now kept by the merge)", 'for k in ("anchor", "anchor_side", "depth"):' in alt and "sc.pop(k, None)" in alt)
+cfgr = ls.build_standard_video_scenes_config(sel, {}, 5, remove_watermark=False)
+check("K14 partner jobs (removal off on purpose) never get the warning (Michele: link jobs only)", not any(c.get("overlay_detected") for c in cfgr), [c.get("overlay_detected") for c in cfgr])
+check("K15 an alternative photo in a partner job does not get it either", 'job.get("source") != "relinx" and' in alt)
 print("FAILS", FAILS); sys.exit(1 if FAILS else 0)
