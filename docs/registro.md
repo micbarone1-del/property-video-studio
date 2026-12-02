@@ -471,3 +471,10 @@ Revisione: regola 3 (costi e stato dei job): sotto-agente nuovo e Opus. Punto di
 ### Blocco 127 - 2026-12-02 - verifica di Michele dal telefono (7b1d2e0)
 - Michele, telefono Android, Chrome, indirizzo HTTPS: la pagina funziona, i video si caricano veloci; a volte la riproduzione si ferma e riparte dopo circa un secondo (probabile riempimento del buffer). Non misurato da noi; nessuna modifica. Da misurare piu' avanti: peso del video di "Guarda" e utilita' di una copia piu' leggera per il telefono.
 - PR 12 (foto non piu' disponibili) e PR 13 (fermata durante un rifacimento) aperte, nessuna rilasciata.
+
+### Blocco 128 - 2026-12-02 - rilascio PR 12 e 13 (7b1d2e0 -> 042b4f8); dimensione di api_server.py
+- Ok di Michele in chat: "ok PR 12-13 da opus, fatti il merge, ok al rilascio" (solo questo rilascio). Prima: main 042b4f8 uguale al codice approvato (8fddaf3), nessun job in corso o in coda.
+- `pvs-deploy` una volta alle 09:43 UTC, uscita 0: py_compile e node --check PASS, health ok, 0 nuovi Traceback, punto di ritorno 7b1d2e0. Dopo: produzione 042b4f8, nuovo processo 09:43:10 UTC, HTTP 200, conteggi dei job invariati, file dell'app identici a main, `/stop` senza chiave 403. La fermata durante un rifacimento NON e' provata in produzione (servirebbe una spesa).
+- Michele sulla nota gial_start: va bene perche' riguarda solo le fermate manuali; senza fermata il flusso automatico resta tale e non coinvolge l'operatore. Confermato dal codice: la fermata esiste solo come azione dell'operatore (`/stop`).
+- `api_server.py`: 5228 righe, 172 funzioni, 85 rotte; le piu' lunghe `run_pipeline` 413 righe, `_prepare_url_draft_work` 250, `_build_relinx_job_in_background` 238, `create_job` 175, `run_reassemble_only` 168. 62 commit dal 1/11. Proposta, non fatta: nessuna divisione ora; spostare per parti, una per PR, a partire dalle rotte partner `/v1/` e dal ciclo dei rifacimenti, solo con test gia' esistenti che passano prima e dopo.
+- Costo reale dei video partner finiti (42 con costo non stimato): mediana 8,70 EUR, da 8,50 a 10,93 EUR.
