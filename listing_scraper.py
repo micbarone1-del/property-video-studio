@@ -929,7 +929,9 @@ def check_photo_orientation(photos: list) -> dict:
     import photo_format
     from concurrent.futures import ThreadPoolExecutor
     # 2026-12-02 (Michele, cost): only the photos still usable after the other checks (halls, shared parts, renders, empty rooms, duplicates... are already out)
-    todo = [p for p in photos if p.get("url") and photo_exclusion(p) is None][:MAX_SOURCE_CHECK]
+    # premium extra rooms (laundry, office, garage) are outside CATEGORIES but the premium selection uses them: they are checked too (review, block 141)
+    todo = [p for p in photos if p.get("url") and flagged_exclusion(p) is None
+            and (photo_exclusion(p) is None or p.get("category") in _PREMIUM_EXTRA_CATEGORIES)][:MAX_SOURCE_CHECK]
 
     def one(p):
         f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False, apply_turn=False)   # the photo as received

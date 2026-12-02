@@ -130,6 +130,9 @@ ph = [{"url": "http://x/portrait.jpg", "category": "uncategorized", "category_so
       {"url": "http://x/upright.jpg", "category": "living"}]
 ls.check_photo_orientation(ph)
 check("O17b only photos still usable are asked about (a hall and a duplicate are not)", len(CALLS) == 1, len(CALLS))
+CALLS.clear(); ph = [{"url": "http://x/portrait.jpg", "category": "laundry"}]
+ls.check_photo_orientation(ph)
+check("O17c a premium extra room (laundry) is checked too: a portrait one is out", len(CALLS) == 1 and ph[0].get("portrait_rejected"), (len(CALLS), ph))
 
 # O19-O23 (review, register block 140)
 _orig = (ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views)
