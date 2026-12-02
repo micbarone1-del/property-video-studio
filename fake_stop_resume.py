@@ -149,7 +149,7 @@ def main():
     # S4
     o = len(outbox())
     b = new_job("Prova stop S4")
-    wait(b, lambda x: "video clip 1 of" in str(x.get("message")) or end(x), 600)
+    wait(b, lambda x: "video clip 2 of" in str(x.get("message")) or end(x), 600)
     sc = stop(b)
     m = wait(b, lambda x: x.get("status") == "stopped" or end(x), 600)
     time.sleep(1)
@@ -175,7 +175,7 @@ def main():
 
     # S6 (positive control for S2b)
     e = new_job("Prova riavvio S6")
-    wait(e, lambda x: "video clip 1 of" in str(x.get("message")) or end(x), 600)
+    wait(e, lambda x: "video clip 2 of" in str(x.get("message")) or end(x), 600)
     running = live(e).get("status") == "running"
     o = len(outbox())
     restart()

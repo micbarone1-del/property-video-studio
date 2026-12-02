@@ -4881,7 +4881,7 @@ async def run_pipeline(
         # ── Stage 2: Image enhancement ────────────────────────────────────
         from image_enhance import enhance_image
         for i, img_path in enumerate(working_image_paths):
-            update("running", int(5 + (i/n)*15), f"Enhancing image {i} of {n-1} (scene_{i:03d})…")
+            update("running", int(5 + (i/n)*15), f"Enhancing image {i+1} of {n} (scena {i+1})…")
             out    = str(enhanced_dir / f"scene_{i:03d}_enhanced.jpg")
             # 2026-10-09: with do_lighting the final file is "<out>_lit.jpg" (image_enhance.py),
             # not <out> itself, so the reuse check must look for it too
@@ -4924,7 +4924,7 @@ async def run_pipeline(
             voiceover     = scene.get("voiceover", "").strip()
             audio_out     = str(audio_dir / f"scene_{i:03d}.mp3")
             user_duration = int(scene.get("duration", 10))
-            update("running", int(20 + (i/n)*15), f"Generating audio {i} of {n-1} (scene_{i:03d})…")
+            update("running", int(20 + (i/n)*15), f"Generating audio {i+1} of {n} (scena {i+1})…")
 
 
             if voiceover:
@@ -5011,7 +5011,7 @@ async def run_pipeline(
             caption      = scene.get("caption", "")
             space_type   = scene.get("space_type",   "large")
             pov_movement = scene.get("pov_movement", "walk_in_explore")
-            update("running", int(35 + (i/n)*40), f"Generating video clip {i} of {n-1} (scene_{i:03d}, {duration}s)…")
+            update("running", int(35 + (i/n)*40), f"Generating video clip {i+1} of {n} (scena {i+1}, {duration}s)…")
 
 
             if resume and _reusable_clip(clip_out):
@@ -5050,7 +5050,7 @@ async def run_pipeline(
             # Vision QC
             video_verdict = "pass"
             if ok and enable_vision_qc and Path(clip_out).exists():
-                update("running", int(35 + (i/n)*40), f"QC check on clip {i} of {n-1} (scene_{i:03d})…")
+                update("running", int(35 + (i/n)*40), f"QC check on clip {i+1} of {n} (scena {i+1})…")
                 original_img = image_paths[i]
                 vid_qc = await asyncio.to_thread(analyse_output, clip_out, original_img, space_type)
                 video_verdict = vid_qc["verdict"]
