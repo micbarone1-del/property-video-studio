@@ -129,7 +129,7 @@ for force in (False, True):
     disk, told = {}, []
     async def send(jid, event):
         told.append((jid, event, disk.get(jid)))
-    R = {"app": FastAPI(), "JOBS": {"r": job("done")}, "HTTPException": HTTPException, "_delivery_block_reason": lambda *a: None, "_send_partner_webhook": send}
+    R = {"app": FastAPI(), "JOBS": {"r": job("done")}, "HTTPException": HTTPException, "_delivery_block_reason": lambda *a: None, "_send_partner_webhook": send, "datetime": __import__("datetime").datetime}
     R["_save_job"] = lambda jid: disk.update({jid: R["JOBS"][jid].get("released")})
     exec(ast.get_source_segment(src, rel), R)
     asyncio.run(R["release_job"]("r", force=force))

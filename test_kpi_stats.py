@@ -57,4 +57,46 @@ api = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_server.
 save = api[api.index("def _save_job("):api.index("def _load_jobs_from_disk")]
 check("K23 the ONE place that saves a job logs the status change, before writing the file", "status_log.note_status(job)" in save and save.index("note_status") < save.index("_atomic_write_json"))
 check("K24 the two KPI endpoints exist", '@app.get("/operator/kpi")' in api and '@app.get("/operator/kpi/list")' in api)
+# K25-K36 (2026-12-02) step_times: time per step, automatic vs manual (status_log + released_at)
+t0 = datetime(2026, 12, 2, 9, 0, 0)
+m = lambda mins: iso(t0 + timedelta(minutes=mins))
+J = {"created_at": m(0), "status": "done", "released": True, "released_at": m(200),
+     "status_log": [{"s": "queued", "t": m(0)}, {"s": "draft", "t": m(3)}, {"s": "queued", "t": m(63)}, {"s": "running", "t": m(65)},
+                    {"s": "awaiting_approval", "t": m(80)}, {"s": "running", "t": m(110)}, {"s": "done", "t": m(125)}]}
+r = ks.step_times(J)
+st = r["steps"]
+check("K25 preparation = queued before the first draft (3 min)", st["preparazione"] == 180)
+check("K26 waiting to start = time in draft, by the operator (60 min)", st["attesa_avvio"] == 3600 and r["avvio_auto"] is False)
+check("K27 generation = queued/running after the draft (2 + 15 + 15 = 32 min)", st["generazione"] == 32 * 60)
+check("K28 operator review = time in awaiting_approval (30 min)", st["revisione"] == 1800)
+check("K29 waiting for release = last done -> released_at (75 min), by the operator", st["attesa_rilascio"] == 75 * 60 and r["rilascio_auto"] is False)
+check("K30 automatic total = preparation + generation; manual total = start + review + release", r["auto_s"] == 180 + 32 * 60 and r["manual_s"] == 3600 + 1800 + 75 * 60)
+check("K31 a job logged from its creation and released is complete", r["complete"] is True)
+A = dict(J, auto_start={"state": "started"}, released_by="auto")
+ra = ks.step_times(A)
+check("K32 automatic start and release count as automatic time", ra["avvio_auto"] and ra["rilascio_auto"] and ra["manual_s"] == 1800 and ra["auto_s"] == 180 + 32 * 60 + 3600 + 75 * 60)
+N = dict(J); N.pop("released_at")
+check("K33 done but no release time (released before the change): incomplete, no made-up release wait", ks.step_times(N)["complete"] is False and ks.step_times(N)["steps"]["attesa_rilascio"] == 0)
+O = {"created_at": m(0), "status": "done", "released": True, "released_at": m(10), "status_last": "done", "status_log": []}
+check("K34 an old job without a log: incomplete, all zero", ks.step_times(O)["complete"] is False and ks.step_times(O)["auto_s"] == 0)
+F = {"created_at": m(0), "status": "failed", "status_log": [{"s": "queued", "t": m(0)}, {"s": "running", "t": m(1)}, {"s": "failed", "t": m(9)}]}
+rf = ks.step_times(F)
+check("K35 a manual job without a draft: everything before the end is generation; a failed job is complete", rf["steps"]["generazione"] == 540 and rf["steps"]["preparazione"] == 0 and rf["complete"])
+D = dict(J, status_log=J["status_log"] + [{"s": "running", "t": m(140)}, {"s": "done", "t": m(150)}], released_at=m(170))
+rd = ks.step_times(D)
+check("K36 done then a rework: the time in done before the rework is review, the release wait starts at the LAST done", rd["steps"]["revisione"] == 1800 + 15 * 60 and rd["steps"]["attesa_rilascio"] == 20 * 60 and rd["steps"]["generazione"] == 42 * 60)
+rel = api[api.index("async def release_job("):api.index("return {\"job_id\": job_id, \"released\": True")]
+check("K37 the ONE release path writes released_at before saving", 'job["released_at"]' in rel and rel.index('job["released_at"]') < rel.rindex("_save_job(job_id)"))
+art = api[api.index("async def _auto_release_tick("):api.index("_RELEASE_NOTIFIED: set")]
+check("K38 the automatic release marks released_by auto, after a successful release", 'j["released_by"] = "auto"' in art and art.index("await release_job(jid)") < art.index('j["released_by"] = "auto"'))
+R = dict(J, status_log=[{"s": "queued", "t": m(0)}, {"s": "running", "t": m(1)}, {"s": "failed", "t": m(9)}, {"s": "queued", "t": m(129)}, {"s": "running", "t": m(130)}, {"s": "done", "t": m(140)}], released_at=m(150))
+rr = ks.step_times(R)
+check("K40 failed then a retry by the operator: the time in failed is operator time", rr["steps"]["revisione"] == 120 * 60 and rr["complete"] and rr["released"])
+T = dict(J, status_log=[{"s": ("running", "awaiting_approval")[i % 2], "t": m(i)} for i in range(39)] + [{"s": "done", "t": m(39)}], released_at=m(40))
+check("K41 a truncated log (40 entries kept) is incomplete", ks.step_times(T)["complete"] is False)
+check("K42 a failed job is complete but not released (kept out of delivery medians)", rf["complete"] and rf["released"] is False)
+P = dict(J, status_log=J["status_log"] + [{"s": "running", "t": m(220)}, {"s": "done", "t": m(230)}])
+check("K43 a rework after the release: incomplete, no release wait", ks.step_times(P)["complete"] is False and ks.step_times(P)["steps"]["attesa_rilascio"] == 0)
+part = api[api.index("def _partner_status_payload("):api.index("PARTNER_AGENCY_LIMIT_24H_DEFAULT = 2")]
+check("K39 the partner answer does not carry the new fields", "released_at" not in part and "released_by" not in part and "step_times" not in part)
 print("test_kpi_stats FAILS", FAILS); sys.exit(1 if FAILS else 0)
