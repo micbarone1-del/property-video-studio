@@ -678,6 +678,7 @@ async function generateNarration(extraSecsNeeded = 0) {
       fd.append('start_generation', 'false');  // draft mode — no cost yet
 
 
+      _filesSentForIds = files.slice();   // 2026-12-02: the photos the server's scene ids will belong to (adoptSceneIds)
       const res = await authFetch(`${API_BASE}/jobs/`, { method: 'POST', body: fd });
       if (!res.ok) {
         let detail = `Errore ${res.status}`;
@@ -712,6 +713,7 @@ async function generateNarration(extraSecsNeeded = 0) {
         }
       } catch(_) {}
       if (freshStatus === 'draft') {
+        _filesSentForIds = files.slice();   // 2026-12-02: the photos the server's scene ids will belong to (adoptSceneIds)
         const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/draft/resync`, { method: 'POST', body: fd });
         if (!res.ok) {
           let detail = `Errore ${res.status}`;
@@ -2025,6 +2027,7 @@ async function authFetch(url, options = {}) {
   return res;
 }
 let files        = [];
+let _filesSentForIds = null;   // 2026-12-02 (Opus note 6): the photos as sent with the scene list; ids are adopted only if the page still shows exactly these
 let pollTimer    = null;
 let currentJobId  = null;   // always the ORIGINAL job ID for rework purposes
 let currentJobStatus = null;  // 'draft' means never generated yet - charge for ALL scenes, not just rework-marked ones
@@ -3136,6 +3139,7 @@ genBtn.addEventListener('click', async () => {
 
 
   try {
+    _filesSentForIds = files.slice();   // 2026-12-02: the photos the server's scene ids will belong to (adoptSceneIds)
     const res = await authFetch(`${API_BASE}/jobs/`, { method: 'POST', body: fd });
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
@@ -3544,6 +3548,8 @@ function renderSceneProgress(scenes) {
 // same length (the server keeps the order the page sent), into the data AND the cards already on the page; an id the page already has is never replaced.
 function adoptSceneIds(cfg) {
   if (!Array.isArray(cfg) || cfg.length !== files.length) return;
+  // Opus note 6: a photo moved, removed or replaced while the job ran -> positions no longer match the server's list: adopt NOTHING (never a wrong id)
+  if (!_filesSentForIds || _filesSentForIds.length !== files.length || files.some((f, i) => f !== _filesSentForIds[i])) return;
   cfg.forEach((s, i) => {
     if (!s || !s.scene_id) return;
     if (!sceneUserData[i]) sceneUserData[i] = {};
