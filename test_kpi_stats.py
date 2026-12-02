@@ -88,7 +88,15 @@ check("K36 done then a rework: the time in done before the rework is review, the
 rel = api[api.index("async def release_job("):api.index("return {\"job_id\": job_id, \"released\": True")]
 check("K37 the ONE release path writes released_at before saving", 'job["released_at"]' in rel and rel.index('job["released_at"]') < rel.rindex("_save_job(job_id)"))
 art = api[api.index("async def _auto_release_tick("):api.index("_RELEASE_NOTIFIED: set")]
-check("K38 the automatic release marks released_by auto", '"released_by"' in art and "auto" in art)
+check("K38 the automatic release marks released_by auto, after a successful release", 'j["released_by"] = "auto"' in art and art.index("await release_job(jid)") < art.index('j["released_by"] = "auto"'))
+R = dict(J, status_log=[{"s": "queued", "t": m(0)}, {"s": "running", "t": m(1)}, {"s": "failed", "t": m(9)}, {"s": "queued", "t": m(129)}, {"s": "running", "t": m(130)}, {"s": "done", "t": m(140)}], released_at=m(150))
+rr = ks.step_times(R)
+check("K40 failed then a retry by the operator: the time in failed is operator time", rr["steps"]["revisione"] == 120 * 60 and rr["complete"] and rr["released"])
+T = dict(J, status_log=[{"s": ("running", "awaiting_approval")[i % 2], "t": m(i)} for i in range(39)] + [{"s": "done", "t": m(39)}], released_at=m(40))
+check("K41 a truncated log (40 entries kept) is incomplete", ks.step_times(T)["complete"] is False)
+check("K42 a failed job is complete but not released (kept out of delivery medians)", rf["complete"] and rf["released"] is False)
+P = dict(J, status_log=J["status_log"] + [{"s": "running", "t": m(220)}, {"s": "done", "t": m(230)}])
+check("K43 a rework after the release: incomplete, no release wait", ks.step_times(P)["complete"] is False and ks.step_times(P)["steps"]["attesa_rilascio"] == 0)
 part = api[api.index("def _partner_status_payload("):api.index("PARTNER_AGENCY_LIMIT_24H_DEFAULT = 2")]
 check("K39 the partner answer does not carry the new fields", "released_at" not in part and "released_by" not in part and "step_times" not in part)
 print("test_kpi_stats FAILS", FAILS); sys.exit(1 if FAILS else 0)

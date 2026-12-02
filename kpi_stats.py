@@ -167,7 +167,10 @@ def step_times(job):
     """Seconds per step. preparazione: queued/preparing before the first draft (automatic). attesa_avvio: time in draft (automatic when
     auto_start started it, otherwise the operator). generazione: queued/preparing/running after the draft, or of a job without draft (automatic).
     revisione: awaiting_approval / interrupted / stopped, and a 'done' followed by a rework (operator). attesa_rilascio: the LAST done ->
-    released_at (automatic when released_by is 'auto'). complete: logged from the creation and ended (released or failed). Nothing is estimated."""
+    released_at (automatic when released_by is 'auto'). complete: logged from the creation and ended (released or failed), log not truncated.
+    Nothing is estimated. Known choices (register block 132): 'interrupted' (server restart) counts as operator time, because the job waits for
+    the operator to resume it; a draft started by hand after the automatic start waited (e.g. spend cap) counts as operator time; the times are
+    the moments the job was SAVED with the new status (status_log); a rework after the release leaves the job incomplete."""
     log = [(e.get("s"), _dt(e.get("t"))) for e in (job.get("status_log") or [])]
     log = [(s, t) for s, t in log if s and t]
     steps = dict.fromkeys(STEPS, 0)
@@ -181,7 +184,7 @@ def step_times(job):
             steps["attesa_avvio"] += secs
         elif s in _GEN:
             steps["preparazione" if draft_ahead and not seen_draft else "generazione"] += secs
-        elif s in _REVIEW or s == "done":
+        elif s in _REVIEW or s in ("done", "failed"):   # done/failed followed by more statuses: the operator chose a rework or a retry
             steps["revisione"] += secs
     released = _dt(job.get("released_at"))
     ended = False
@@ -193,7 +196,8 @@ def step_times(job):
     auto = steps["preparazione"] + steps["generazione"] + (steps["attesa_avvio"] if avvio_auto else 0) + (steps["attesa_rilascio"] if rilascio_auto else 0)
     total = sum(steps.values())
     return {"steps": steps, "auto_s": auto, "manual_s": total - auto, "avvio_auto": avvio_auto, "rilascio_auto": rilascio_auto,
-            "complete": bool(log) and log[0][0] in _GEN + ("draft",) and ended}
+            "released": ended and log[-1][0] == "done",
+            "complete": bool(log) and log[0][0] in _GEN + ("draft",) and ended and len(log) < status_log.MAX_ENTRIES}
 
 
 if __name__ == "__main__":   # read only: python3 kpi_stats.py JOBS_DIR [--all]   (partner jobs only unless --all)
@@ -211,10 +215,11 @@ if __name__ == "__main__":   # read only: python3 kpi_stats.py JOBS_DIR [--all] 
             continue
         rows.append(r)
         mins = " ".join(f"{k}={r['steps'][k] / 60:.0f}" for k in STEPS)
-        print(f"{os.path.basename(os.path.dirname(f))} {j.get('status'):<18} {mins}  auto={r['auto_s'] / 60:.0f} manuale={r['manual_s'] / 60:.0f} min"
+        print(f"{os.path.basename(os.path.dirname(f))} {str(j.get('status')):<18} {mins}  auto={r['auto_s'] / 60:.0f} manuale={r['manual_s'] / 60:.0f} min"
               + ("" if r["complete"] else "  (incompleto)"))
-    done = [r for r in rows if r["complete"]]
-    if done:
-        for k in ("auto_s", "manual_s"):
-            v = [r[k] / 60 for r in done]
-            print(f"{k}: {len(v)} job completi, mediana {statistics.median(v):.0f} min, massimo {max(v):.0f} min")
+    done = [r for r in rows if r["complete"] and r["released"]]   # delivery times: released videos only, never the failed ones
+    for k in ("auto_s", "manual_s"):
+        v = [r[k] / 60 for r in done]
+        if v:
+            print(f"{k}: {len(v)} video rilasciati completi, mediana {statistics.median(v):.0f} min, massimo {max(v):.0f} min")
+    print(f"falliti completi (esclusi dalle mediane): {sum(1 for r in rows if r['complete'] and not r['released'])}")
