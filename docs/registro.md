@@ -402,3 +402,10 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - LETTURA M: Michele approva il primo passo (testi della pagina veri, fermata rifiutata se non c'e' niente in corso). Per la fermata vera chiede se, per un video gia' rilasciato, Relinx possa continuare a vedere il video precedente finche' non si decide uno stato definitivo. E' la stessa idea v1/v2 gia' decisa da Michele e in attesa di Relinx (messaggio NON inviato).
 - PR 11 (7b1d2e0): ancora NON rilasciata, nessun ok al rilascio scritto. Produzione resta 152dbe1.
 - Nessun comando sul server in questo blocco, solo lettura di file.
+
+### Blocco 120 - 2026-12-02 - rilascio PR 11 (152dbe1 -> 7b1d2e0)
+- Ok di Michele in chat: "Ok rilascio" (solo questo rilascio). Prima: main remoto 7b1d2e0, nessun job in corso o in coda (39 draft, 51 done, 6 awaiting_approval, 8 failed, 1 interrupted).
+- `pvs-deploy` lanciato una volta alle 08:55:26 UTC, uscita 0: py_compile PASS, health ok, 0 nuovi Traceback, punto di ritorno 152dbe1.
+- Dopo: produzione a 7b1d2e0, nuovo processo avviato alle 08:55:29 UTC, HTTP 200, conteggi dei job invariati; `api_server.py`, `operator_page.html`, `ui.html`, `media_links.js` identici a main; Traceback nel log ancora 2 (gli stessi di prima).
+- Richieste senza chiave: health 200, `/jobs/...` 403, download partner 401. La regola "download solo dopo il rilascio" non e' provata in produzione (servirebbe la chiave di un partner): la prova e' nei test PD1-PD13 e sull'istanza finta (blocchi 115-116).
+- Risposte di Michele: 1 link stabili rinviati (riparlarne se "Guarda" torna lento); 2 si' alla scritta "foto non piu' disponibile"; 3 si' alla fermata vera per tutti i job tranne i video partner gia' rilasciati, senza avvisare Relinx perche' per Relinx non cambia nulla; i video partner gia' rilasciati restano con v1/v2 (in attesa di Relinx).
