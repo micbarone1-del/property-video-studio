@@ -2182,7 +2182,7 @@ function moveScene(i, d) {
   swapKey(sceneUserData);
   swapKey(sceneAnalysis);
   swapKey(reworkOpen);
-  [newlyAddedSceneIndices, durationChangedSceneIndices].forEach(st => {
+  [newlyAddedSceneIndices, durationChangedSceneIndices, contentChangedSceneIndices].forEach(st => {
     const hi = st.has(i), hj = st.has(j);
     st.delete(i); st.delete(j);
     if (hj) st.add(i);
@@ -2227,6 +2227,8 @@ function removeScene(i) {
   };
   reindex(sceneUserData);
   reindex(sceneAnalysis);
+  if (typeof reworkOpen !== 'undefined') reindex(reworkOpen);   // 2026-12-02 (review): every per-position structure follows the removal
+  completedScenes = (completedScenes || []).filter(s => s.index !== i).map(s => s.index > i ? { ...s, index: s.index - 1 } : s);
   const reindexSet = (s) => {
     const shifted = new Set();
     s.forEach(idx => {
@@ -2238,6 +2240,7 @@ function removeScene(i) {
   };
   if (typeof newlyAddedSceneIndices !== 'undefined') reindexSet(newlyAddedSceneIndices);
   if (typeof durationChangedSceneIndices !== 'undefined') reindexSet(durationChangedSceneIndices);
+  if (typeof contentChangedSceneIndices !== 'undefined') reindexSet(contentChangedSceneIndices);
   renderScenes(true);
   updateCostEstimate();
 }
@@ -2567,10 +2570,10 @@ function renderScenes(fromData) {
         </div>
         <div style="margin-top:8px">
           <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;cursor:pointer">
-            <input type="checkbox" class="sc-remove-watermark" ${saved.remove_watermark ? 'checked' : ''} onchange="const w = this.closest('.scene-card').querySelector('.sc-wm-warn'); if (w) w.hidden = this.checked;" />
+            <input type="checkbox" class="sc-remove-watermark" ${saved.remove_watermark ? 'checked' : ''} onchange="const w = this.closest('.scene-card').querySelector('.sc-wm-warn'); if (w) w.hidden = this.checked || w.dataset.wm !== '1';" />
             Rimuovi watermark/logo da questa foto
           </label>
-          <div class="sc-wm-warn" style="color:#b91c1c;font-size:.8rem;font-weight:600;margin-top:4px" ${saved.overlay_detected && !saved.remove_watermark ? '' : 'hidden'}>⚠ Questa foto ha una filigrana o un logo e la rimozione è spenta: comparirà nel video.</div>
+          <div class="sc-wm-warn" data-wm="${saved.overlay_detected ? 1 : 0}" style="color:#b91c1c;font-size:.8rem;font-weight:600;margin-top:4px" ${saved.overlay_detected && !saved.remove_watermark ? '' : 'hidden'}>⚠ Questa foto ha una filigrana o un logo e la rimozione è spenta: comparirà nel video.</div>
         </div>
       </div>
       ${reworkPanel}`;

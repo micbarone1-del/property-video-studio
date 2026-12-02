@@ -44,4 +44,8 @@ cfg = ls.build_standard_video_scenes_config(sel, {}, 5, remove_watermark=True)
 flags = {c["category"]: c.get("overlay_detected") for c in cfg}
 check("K10 the URL scenes say which photo has a watermark / logo (the page warns when removal is off)",
       flags.get("exterior") is True and flags.get("living") is True and flags.get("kitchen") is False, flags)
+cfgp = ls.build_premium_video_scenes_config({"selected": {"exterior": [{"url": "e", "overlay_vision": "marked"}]}}, {}, 5, remove_watermark=True) if hasattr(ls, "build_premium_video_scenes_config") else []
+check("K11 premium scenes say it too", bool(cfgp) and cfgp[0].get("overlay_detected") is True, cfgp[:1])
+alt = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "alt_photo_rework.py"), encoding="utf-8").read()
+check("K12 an alternative photo does not keep the old photo's anchor / depth (now kept by the merge)", 'for k in ("anchor", "anchor_side", "depth"):' in alt and "sc.pop(k, None)" in alt)
 print("FAILS", FAILS); sys.exit(1 if FAILS else 0)

@@ -9,15 +9,22 @@ const grab = n => { let i = html.indexOf('async function ' + n + '('); if (i < 0
 function el(tag) {
   return { tagName: tag, children: [], dataset: {}, style: {}, attrs: {}, classList: { contains: () => false, add() {}, remove() {} },
     setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {},
-    get innerHTML() { return this._h || ''; }, set innerHTML(v) { this._h = v; if (v === '') this.children = []; },
+    get innerHTML() { return this._h || ''; }, set innerHTML(v) { this._h = v; this._q = {}; if (v === '') this.children = []; },
     querySelector(sel) {
+      this._q = this._q || {};
+      if (sel in this._q) return this._q[sel];       // the same element every time: a value typed in a test stays (as in a real page)
+      const r = this._parse(sel); this._q[sel] = r; return r;
+    },
+    _parse(sel) {
       const cls = sel.replace('.', ''), h = this._h || '';
       const ta = new RegExp('<textarea[^>]*class="[^"]*\\b' + cls + '\\b[^"]*"[^>]*>([\\s\\S]*?)</textarea>').exec(h);
       if (ta) return { value: ta[1], style: {} };
       const any = new RegExp('<(input|select|div|span)[^>]*class="[^"]*\\b' + cls + '\\b[^"]*"[^>]*>').exec(h);
       if (!any) return null;
       const v = /value="([^"]*)"/.exec(any[0]);
-      return { value: v ? v[1] : '', checked: /\schecked\b/.test(any[0]), hidden: /\shidden\b/.test(any[0]), tag: any[1], style: {}, classList: { add() {}, remove() {} } };
+      const wm = /data-wm="([^"]*)"/.exec(any[0]); const oc = /onchange="([^"]*)"/.exec(any[0]);
+      return { value: v ? v[1] : '', checked: /\schecked\b/.test(any[0]), hidden: /\shidden\b/.test(any[0]), tag: any[1], style: {}, classList: { add() {}, remove() {} },
+               dataset: { wm: wm ? wm[1] : undefined }, onchangeSrc: oc ? oc[1].replace(/&quot;/g, '"') : null };
     },
     querySelectorAll(sel) { return sel === '.scene-card' ? this.children.filter(c => String(c.className).startsWith('scene-card')) : []; } };
 }
@@ -27,7 +34,8 @@ const src = names.map(grab);
 check('SC0 the page functions are found', src.every(Boolean), src.map(s => s.length));
 const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRangeForTier: () => ({ min: 5, max: 10, step: 1, def: 5, minLabel: '5', maxLabel: '10' }),
   spaceLabel: x => x, updateCostEstimate() {}, esc: x => String(x) };
-ctx.document = { getElementById: () => el("x"), createElement: el };
+const PANEL = {};
+ctx.document = { getElementById: (id) => { const e = el("x"); e.classList = { contains: c => c === 'open' && !!PANEL[id], add() {}, remove() {} }; return e; }, createElement: el };
 vm.createContext(ctx);
 vm.runInContext('var scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
   'var newlyAddedSceneIndices = new Set(), durationChangedSceneIndices = new Set(), contentChangedSceneIndices = new Set();', ctx);
@@ -61,4 +69,18 @@ check('SC6 with removal ON, or no watermark found, the warning is hidden', warn(
 check('SC7 the checkbox switches the warning when it is changed', /class="sc-remove-watermark"[^>]*onchange="[^"]*sc-wm-warn/.test(html));
 tryRun(() => ctx.T.renderScenes());
 check('SC8 the watermark finding survives a new drawing of the cards', vm.runInContext('sceneUserData[0].overlay_detected === true', ctx));
+
+// SC9-SC12 (review of 2026-12-02: the fake page now keeps typed text and open panels)
+run(); vm.runInContext('scenesCont.querySelectorAll(".scene-card")[1].querySelector(".sc-caption").value = "B typed"', ctx); tryRun(() => ctx.T.removeScene(0));
+check('SC9 a caption typed (not yet saved) on scene 2 stays with scene 2 when scene 1 is removed', cfg() === 'B typed:sc_b:6 C:sc_c:7', cfg());
+run(); PANEL['rw-panel-1'] = true; tryRun(() => ctx.T.showResult('j', 'p', [{ index: 0 }, { index: 1 }, { index: 2 }], 3, [])); PANEL['rw-panel-1'] = false;
+check('SC10 after a generation a rework panel that was open on the page is closed in the data (it redid scenes)', vm.runInContext('Object.values(sceneUserData).every(d => !d.rework_open)', ctx), vm.runInContext('JSON.stringify(sceneUserData)', ctx));
+run('sceneUserData[2].remove_watermark = true;');
+const c2 = vm.runInContext('scenesCont.querySelectorAll(".scene-card")[2]', ctx), box = c2.querySelector('.sc-remove-watermark'), w2 = c2.querySelector('.sc-wm-warn');
+const fake = { checked: false, closest: () => c2 }; new Function(box.onchangeSrc).call(fake);
+check('SC11 a CLEAN photo: unticking the removal does NOT show the warning (review finding)', w2 && w2.hidden === true, w2);
+c2.querySelector('.sc-wm-warn').dataset.wm = '1'; new Function(box.onchangeSrc).call(fake);
+check('SC11b a photo WITH a watermark: unticking shows it, ticking hides it', w2.hidden === false && (new Function(box.onchangeSrc).call({ checked: true, closest: () => c2 }), w2.hidden === true));
+run('completedScenes = [{index: 0, video: "ok"}, {index: 1, video: "fail"}, {index: 2, video: "ok"}];'); tryRun(() => ctx.T.removeScene(0));
+check('SC12 removing scene 1 of a finished job moves the scene statuses with their photos', vm.runInContext('JSON.stringify(completedScenes.map(s => [s.index, s.video]))', ctx) === '[[0,"fail"],[1,"ok"]]', vm.runInContext('JSON.stringify(completedScenes)', ctx));
 console.log('FAILURES: ' + fails); process.exit(fails ? 1 : 0);
