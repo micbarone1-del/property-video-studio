@@ -148,8 +148,11 @@ check("O18 border_box without the new limit is unchanged (default 25 %)", photo_
 
 ph = [{"url": "v%d" % i, "category": "living", "portrait_rejected": True} for i in range(6)] + [{"url": "h%d" % i, "category": c} for i, c in enumerate(["living", "kitchen"])]
 acc = ls.check_listing_acceptance(ph)
-check("O24 refused with MOST photos portrait: the code and the text Relinx already gets for it (unsupported_format)", not acc["ok"] and acc["code"] == "unsupported_format"
-      and acc["message"] == "Photos are mostly vertical (portrait): this format is not supported at the moment.", acc)
+check("O24 refused with MOST photos portrait (Michele's choice B): insufficient_photos, the Italian text names the 6 'foto verticale' (Relinx: input_not_suitable)",
+      not acc["ok"] and acc["code"] == "insufficient_photos" and acc["message"].startswith("Annuncio non idoneo") and "6 foto verticale" in acc["message"], acc)
+import partner_messages as pm
+pf = pm.public_failure({"failure_code": acc["code"], "failure_public_message": acc["message"]})
+check("O24b what Relinx receives for it: input_not_suitable", pf.get("failure_code") == "input_not_suitable", pf)
 ph = [{"url": "v%d" % i, "category": "living", "portrait_rejected": True} for i in range(2)] + [{"url": "h%d" % i, "category": c} for i, c in enumerate(["living", "kitchen", "bedrooms"])]
 acc = ls.check_listing_acceptance(ph)
 check("O25 refused with FEW portrait photos: insufficient_photos as before, the reasons list 'foto verticale'", not acc["ok"] and acc["code"] == "insufficient_photos" and "2 foto verticale" in acc["message"], acc.get("message"))

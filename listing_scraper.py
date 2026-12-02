@@ -428,14 +428,8 @@ def check_listing_acceptance(photos: list) -> dict:
     if excl:
         msg += " Foto escluse: " + ", ".join(f"{n} {r}" for r, n in sorted(excl.items(), key=lambda x: -x[1])) + "."
     result["excluded"] = excl
-    # 2026-12-02 (Michele): a listing refused because MOST of its photos are portrait keeps the code and the text Relinx already gets for it
-    # (api_server's job-level vote, "unsupported_format"); only the operator sees the full count above in the log.
-    uniq = {p.get("url"): p for p in photos or [] if p.get("url")}
-    portrait = sum(1 for p in uniq.values() if p.get("portrait_rejected"))
-    if uniq and portrait * 2 > len(uniq):
-        result.update({"ok": False, "code": "unsupported_format", "message": PORTRAIT_REFUSAL_MESSAGE, "detail": msg})
-        log.warning(f"[Scraper] Listing rejected (unsupported_format, {portrait} of {len(uniq)} photos portrait): {msg}")
-        return result
+    # 2026-12-02 (Michele, choice B): a listing refused because of portrait photos is "insufficient_photos" like any other (Relinx: input_not_suitable with this
+    # Italian text, whose "Foto escluse" list names the "foto verticale"); NOT unsupported_format, which Relinx receives as generation_failed.
     result.update({"ok": False, "code": "insufficient_photos", "message": msg})
     log.warning(f"[Scraper] Listing rejected (insufficient_photos): {msg}")
     return result
@@ -444,7 +438,7 @@ def check_listing_acceptance(photos: list) -> dict:
 # 2026-11-08 (Michele: "non possiamo avere 2 descrizioni che si possono contraddire"): the separate "furnished or empty" question is GONE.
 # What a photo shows, empty rooms included, comes from the ONE vision answer (_describe_photo): an empty room is "emptyroom", excluded when it has no
 # label from the partner and used when it has one. The refusal message lists the excluded photos (empty rooms included) as it always did.
-ACCEPTANCE_SHORT_REASON = {"insufficient_photos": "foto insufficienti", "unsupported_format": "foto verticali"}
+ACCEPTANCE_SHORT_REASON = {"insufficient_photos": "foto insufficienti"}
 PORTRAIT_REFUSAL_MESSAGE = "Photos are mostly vertical (portrait): this format is not supported at the moment."   # the SAME text as api_server's job-level vote
 
 
