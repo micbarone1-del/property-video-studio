@@ -125,7 +125,11 @@ def main():
     g = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
     check("P1d the partner is not told anything yet (no webhook, status not completed/failed)", not [x for x in hooks if x.get("id") == jid] and g.get("status") not in ("completed", "failed"), (len(hooks), g.get("status")))
     time.sleep(20)
-    check("P1e the operator was told exactly once about this job's failed clips", len(mails("")) >= 1 and len([x for x in mails("") if "Nuovo job" not in str(x.get("subject"))]) == 1, [str(x.get("subject"))[:50] for x in mails("")])
+    # 2026-12-02 (register block 138): the fake instance now records the decoded subject; two mails for the same problem were accepted by
+    # Michele on 2026-11-20 (decision 5): one "Clip mancanti" and one "Rework incompleto". Before: expected exactly one.
+    _subj = [str(x.get("subject")) for x in mails("") if "Nuovo job" not in str(x.get("subject"))]
+    check("P1e the operator was told about this job's failed clips: one 'Clip mancanti' and one 'Rework incompleto' mail",
+          sorted(x.split(":")[0] for x in _subj) == ["Clip mancanti", "Rework incompleto"], _subj)
     n_calls = creates() - c0
     check("P1f no runaway retry loop (Luma create calls <= 5 per scene)", n_calls <= 5 * n_sc, n_calls)
     good_before = {i: str(clip_provenance.clip_file_for_scene(JOBS / jid, i, (m["scenes_config"][i] or {}).get("scene_id"))) for i in have}

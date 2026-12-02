@@ -89,7 +89,7 @@ built = list(cache2.glob("prev_clip2_*.mp4"))
 check("M2 the light copy appears in the cache without any request", len(built) == 1 and built[0].stat().st_size > 0)
 check("M3 the original is untouched and no tmp file is left", sha(src2) == before2 and not list(cache2.glob("*.tmp")))
 check("M4 the later request finds the copy already built (same path, no rebuild)", pp.light_copy(src2, cache2) == built[0])
-check("M5 wiring: api_server warms previews when QC waits and when the video is done, via one helper", api.count("_warm_previews(job_id)") + api.count("_warm_previews(job_id, include_final=True)") == 2 and api.count("def _warm_previews") == 1)
+check("M5 wiring: api_server warms previews when QC waits and when the video is done, via one helper", api.count("_warm_previews(job_id, include_final=True)") == 1 and api.count("_warm_previews(job_id)") >= 1 and api.count("def _warm_previews") == 1)
 
 print(f"\nRESULT: {'ALL PASS' if not fails else 'FAILURES: ' + str(fails)} ({ok_n}/{ok_n + len(fails)})")
 sys.exit(1 if fails else 0)

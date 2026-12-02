@@ -132,9 +132,11 @@ check("L20 fake provider has /v1/credits with balance_credits", '/v1/credits' in
 ui = (HERE / "ui.html").read_text(encoding="utf-8")
 scripts = re.findall(r"<script[^>]*>(.*?)</script>", ui, re.S)
 big = max(scripts, key=len)
-Path("/tmp/_ui_check.js").write_text(big, encoding="utf-8")
+import tempfile   # 2026-12-02: a private temp file (a fixed /tmp name can belong to another user)
+_ui_js = Path(tempfile.mkdtemp()) / "_ui_check.js"
+_ui_js.write_text(big, encoding="utf-8")
 try:
-    ok = subprocess.run(["node", "--check", "/tmp/_ui_check.js"], capture_output=True, text=True, timeout=60)
+    ok = subprocess.run(["node", "--check", str(_ui_js)], capture_output=True, text=True, timeout=60)
     check("L21 ui.html script parses (node --check)", ok.returncode == 0, ok.stderr[:300])
 except FileNotFoundError:
     print("SKIP L21 (node not installed)")

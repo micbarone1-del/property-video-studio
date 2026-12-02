@@ -1,0 +1,157 @@
+[
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/8b655148/images/scene_004.jpg",
+"idx": 0
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/6dddfd66/images/scene_004.jpg",
+"idx": 2
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/27b837e8/images/scene_004.jpg",
+"idx": 3
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/50472245/images/scene_004.jpg",
+"idx": 4
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/c6b0bfd6/images/scene_004.jpg",
+"idx": 5
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/3909c7a2/images/scene_004.jpg",
+"idx": 6
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/d8ba3cf0/images/scene_004.jpg",
+"idx": 7
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/c3b1fd99/images/scene_003.jpg",
+"idx": 8
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/e1dccbd4/images/scene_004.jpg",
+"idx": 9
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/0b5ad8d5/images/scene_004.jpg",
+"idx": 10
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/aaac58e9/images/scene_003.jpg",
+"idx": 11
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/12940f6f/images/scene_004.jpg",
+"idx": 13
+},
+{
+"category": "bedrooms",
+"path": "/var/www/property-video-studio/jobs/df8fb336/images/scene_003.jpg",
+"idx": 14
+},
+{
+"category": "bedrooms",
+"path": "/var/www/property-video-studio/jobs/aaac58e9/images/scene_002.jpg",
+"idx": 15
+},
+{
+"category": "bedrooms",
+"path": "/var/www/property-video-studio/jobs/956411bf/images/scene_003.jpg",
+"idx": 16
+},
+{
+"category": "bedrooms",
+"path": "/var/www/property-video-studio/jobs/8103a07d/images/scene_003.jpg",
+"idx": 17
+},
+{
+"category": "bedrooms",
+"path": "/var/www/property-video-studio/jobs/2eb628f1/images/scene_003.jpg",
+"idx": 19
+},
+{
+"category": "bedrooms",
+"path": "/var/www/property-video-studio/jobs/e1dccbd4/images/scene_003.jpg",
+"idx": 20
+},
+{
+"category": "kitchen",
+"path": "/var/www/property-video-studio/jobs/d8ba3cf0/images/scene_002.jpg",
+"idx": 22
+},
+{
+"category": "kitchen",
+"path": "/var/www/property-video-studio/jobs/7ff8ec4b/images/scene_002.jpg",
+"idx": 23
+},
+{
+"category": "kitchen",
+"path": "/var/www/property-video-studio/jobs/272bf62f/images/scene_002.jpg",
+"idx": 24
+},
+{
+"category": "kitchen",
+"path": "/var/www/property-video-studio/jobs/959cf64e/images/scene_002.jpg",
+"idx": 25
+},
+{
+"category": "kitchen",
+"path": "/var/www/property-video-studio/jobs/0ad424d8/images/scene_002.jpg",
+"idx": 26
+},
+{
+"category": "kitchen",
+"path": "/var/www/property-video-studio/jobs/138eba71/images/scene_002.jpg",
+"idx": 27
+},
+{
+"category": "living",
+"path": "/var/www/property-video-studio/jobs/c96aea2d/images/scene_001.jpg",
+"idx": 30
+},
+{
+"category": "living",
+"path": "/var/www/property-video-studio/jobs/c6b0bfd6/images/scene_001.jpg",
+"idx": 31
+},
+{
+"category": "living",
+"path": "/var/www/property-video-studio/jobs/eed70d53/images/scene_001.jpg",
+"idx": 32
+},
+{
+"category": "exterior",
+"path": "/var/www/property-video-studio/jobs/d6eb1811/images/scene_001.jpg",
+"idx": 35
+},
+{
+"category": "exterior",
+"path": "/var/www/property-video-studio/jobs/b13657de/images/scene_000.jpg",
+"idx": 36
+},
+{
+"category": "exterior",
+"path": "/var/www/property-video-studio/jobs/73fed155/images/scene_000.jpg",
+"idx": 37
+},
+{
+"category": "bathrooms",
+"path": "/var/www/property-video-studio/jobs/575efc11/images/scene_005.jpg",
+"real_sideways": true
+}
+]
