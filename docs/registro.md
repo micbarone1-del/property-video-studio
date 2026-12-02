@@ -487,3 +487,12 @@ Revisione: regola 3 (costi e stato dei job): sotto-agente nuovo e Opus. Punto di
 ### Blocco 130 - 2026-12-02 - decisione (b) e prove partner gia' esistenti sull'istanza finta (042b4f8)
 - Michele: "Inizia con B e poi vediamo se fare a": nessuna spesa ora; il primo video vero di Relinx fa da prova completa; la prova pagata (circa 8,70 EUR, ok di Michele + Opus) si valuta dopo.
 - Istanza finta, codice 042b4f8: `fake_idempotency` 10 PASS / 0 FAIL; `fake_failure_paths` T3 T1 T2 T4 22 PASS / 4 FAIL (T1a T1b T1c T1g: il job resta awaiting_approval, rischio accettato il 2026-11-20, test da allineare); `fake_partial_clips` 11 PASS / 1 FAIL (P1e, difetto noto del test dal 2026-11-20). Stessi esiti delle volte precedenti; T4 (fermata di un job partner: un avviso, nessun webhook) PASS. `fake_webhook_fail` (20 minuti, con riavvio) NON rifatto. Spesa zero, istanza finta fermata. Risultati in `/home/pvsdev/pvs_fake/results_partner_e2e/`.
+
+### Blocco 131 - 2026-12-02 - tempi reali dei video partner (sola lettura) e PR 15
+- La PR 14 e' stata unita con il solo blocco 128 (15f7e94); i commit dei blocchi 129-130 sono arrivati dopo. Proposti nella PR 15 (ramo `partner-e2e-record`).
+- Lettura di `jobs/*/job_meta.json` in produzione, 53 job partner (nessuna modifica). Gli orari di rilascio non sono salvati, quindi si misura solo fino al video finale (ora del file).
+- Tempo macchina (prima clip -> video finale), 27 job senza rifacimenti: mediana 14 minuti, 20 su 27 entro 19 minuti; i valori alti (1-72 ore) sono attese dell'operatore. Con rifacimenti (15 job): mediana circa 2,5 ore, quasi tutto attesa dell'operatore.
+- Dalla richiesta all'avvio: da pochi minuti a 7 giorni, sempre per l'avvio manuale (fase pilota, prove in gruppo).
+- 7 job su 53 `failed` prima della generazione (0 scene), nessuno durante la generazione.
+- Volumi gia' decisi (backlog): 2 video al giorno per agenzia, 1 agenzia nel pilota, poi 4; massimo 2 job in generazione insieme; tetto di avvio automatico 30 EUR al giorno. Con 4 agenzie (8 video, fino a 10,93 EUR l'uno, circa 87 EUR) il tetto di 30 EUR ferma la coda dopo circa 3 video: va alzato prima di passare a 4 agenzie. Con 1 agenzia (circa 22 EUR) non serve.
+- Michele: i video sono dell'agenzia, che li paga; la liberatoria esistente la manda Relinx, data non nota.
