@@ -188,7 +188,8 @@ async def redo_scenes(job, job_dir, scene_ids, deps, *, video=True, strict=False
     own remove_watermark flag is set), generate_video(img, seconds, out, **kw)->bool,
     to_thread(fn, *a, **kw) awaitable, save(), progress(percent, message), log.
     Returns {"redone": [...], "failed": [scene_id], "skipped": [scene_id]}
-    (plus "watermark_failed": [scene_id] when a requested removal did not work)."""
+    (plus "watermark_failed": [scene_id] when a requested removal did not work, and "stopped": [scene_id] = the scenes
+    not started because deps.should_stop() said so before them; a scene already started always finishes)."""
     job_dir = Path(job_dir)
     scenes_config = job.get("scenes_config", [])
     statuses = job.setdefault("scenes", [])
@@ -196,8 +197,13 @@ async def redo_scenes(job, job_dir, scene_ids, deps, *, video=True, strict=False
     n = max(len(scene_ids), 1)
     out = {"redone": [], "failed": [], "skipped": []}
     log = deps.log
+    should_stop = getattr(deps, "should_stop", None)   # 2026-12-02 (register block 122): optional; deps without it never stop
 
     for idx, scene_id in enumerate(scene_ids):
+        if should_stop and should_stop():
+            out["stopped"] = list(scene_ids[idx:])   # not started: no voice, no clip, no cost
+            log.info(f"[rework] stop requested: {len(out['stopped'])} scene(s) not started")
+            break
         scene_idx = next((i for i, s in enumerate(scenes_config) if s.get("scene_id") == scene_id), None)
         if scene_idx is None:
             if strict:

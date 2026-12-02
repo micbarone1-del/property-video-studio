@@ -729,7 +729,7 @@ async def resume_interrupted_job(job_id: str, background_tasks: BackgroundTasks)
         kwargs = _pipeline_kwargs(job_id)
         if not kwargs["scenes_config"] or len(kwargs["image_paths"]) != len(kwargs["scenes_config"]):
             raise HTTPException(status_code=400, detail="Foto mancanti: impossibile riprendere questo job")
-        job.pop("cancel_requested", None)   # /stop persisted it; it would stop the resumed run at scene 0
+        _clear_old_stop(job_id)   # /stop persisted it; it would stop the resumed run at scene 0
         job["status"] = "queued"
         job["message"] = "Ripresa generazione: riuso delle scene gia' pronte"
         job["resumed_at"] = datetime.utcnow().isoformat()
@@ -1329,6 +1329,7 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
         raise HTTPException(status_code=409, detail=f"Job is busy ({lock.get('operation')})")
 
 
+    _clear_old_stop(job_id)
     job["status"]  = "queued"
     job["message"] = "Generazione avviata"
     _save_job(job_id)
@@ -2875,19 +2876,62 @@ async def video_info(job_id: str):
 
 
 @app.post("/jobs/{job_id}/stop")
-def stop_job(job_id: str):
-    """Marks a job as cancelled. The pipeline checks this flag between scenes
-    and stops before starting the next one — already-generated clips are kept.
-    Cannot interrupt a Veo API call already in progress for the current scene.
-    """
+async def stop_job(job_id: str):
+    """Marks a job as cancelled. The first generation (run_pipeline) and every rework (_run_redo / scene_rework.redo_scenes) check this flag
+    before each scene and stop before starting the next one: already-generated clips are kept, a clip already sent to the provider finishes
+    and is paid for. 2026-12-02 (Michele, register block 122): refused when nothing is running, and refused on a partner video already
+    released (its rework goes on as before, until v1/v2 is agreed with Relinx)."""
     if job_id not in JOBS:
         raise HTTPException(status_code=404, detail="Job not found")
-    JOBS[job_id]["cancel_requested"] = True
+    job = JOBS[job_id]
+    if job.get("status") not in ("queued", "running"):
+        raise HTTPException(status_code=409, detail=f"Niente da fermare: il job non e' in corso (stato: {job.get('status')}).")
+    if _released_partner_job(job):
+        raise HTTPException(status_code=409, detail="Video gia' consegnato al partner: questo rifacimento non si puo' fermare e continua fino alla fine.")
+    job["cancel_requested"] = True
     _save_job(job_id)
     return {
         "job_id": job_id,
-        "message": "Cancellazione richiesta — si fermerà dopo la scena corrente."
+        "message": "Fermata richiesta. Se si stanno facendo clip: quella gia' inviata finisce e si paga, le scene successive non partono, "
+                   "e un rifacimento fermato non viene rimontato e aspetta una tua decisione. Montaggio e voce gia' avviati non si interrompono."
     }
+
+
+def _released_partner_job(job: dict) -> bool:
+    """2026-12-02: a partner video already released. Its rework is never stopped (Relinx would see in_review instead of completed): v1/v2 first."""
+    return job.get("source") == "relinx" and bool(job.get("released"))
+
+
+def _rework_should_stop(job_id: str) -> bool:
+    """2026-12-02 (register block 122): the ONE rule a rework follows to stop before its next step: a stop was asked and the job is not a
+    released partner video. An old request is cleared when a new operation is asked (_clear_old_stop), never here."""
+    job = JOBS.get(job_id) or {}
+    return bool(job.get("cancel_requested")) and not _released_partner_job(job)
+
+
+def _clear_old_stop(job_id: str):
+    """2026-12-02: a stop saved earlier must not stop the operation being asked now. Called where the operator (or the automatic start) asks a
+    NEW spending operation, never inside the automatic rework or the alternative photo (they continue the same operation). Called BEFORE the
+    endpoint changes the status: a job that is not waiting for the operator has no review list still to decide, so an old one (left by a
+    crash park or a restart on a job that went back to done) is cleared too, and a stopped rework can never bring it back."""
+    job = JOBS[job_id]
+    job.pop("cancel_requested", None)
+    if job.get("status") != "awaiting_approval" and job.get("awaiting_scenes"):
+        job["awaiting_scenes"] = _awaiting_payload([], [], [])
+
+
+def _review_list_by_ids(awaiting, old_cfg: list, new_cfg: list) -> dict:
+    """2026-12-02: the review list holds scene POSITIONS. When a batch redo replaces the scene list (removed or moved scenes), every position is
+    carried to the new list through the scene's stable scene_id; a removed scene leaves the list. Same shape (_awaiting_payload)."""
+    aw = awaiting if isinstance(awaiting, dict) else {}
+    old_ids = [(sc or {}).get("scene_id") for sc in (old_cfg or [])]
+    if not all(old_ids) and len(old_cfg or []) == len(new_cfg or []):   # legacy list without ids, same length: positions kept as before
+        return _awaiting_payload(*[[i for i in (aw.get(k) or []) if isinstance(i, int) and 0 <= i < len(new_cfg)] for k in ("rejected", "flagged", "failed")])
+    new_pos = {(sc or {}).get("scene_id"): i for i, sc in enumerate(new_cfg or []) if (sc or {}).get("scene_id")}
+    def move(key):
+        return sorted({new_pos[old_ids[i]] for i in (aw.get(key) or [])
+                       if isinstance(i, int) and 0 <= i < len(old_ids) and old_ids[i] in new_pos})
+    return _awaiting_payload(move("rejected"), move("flagged"), move("failed"))
 
 
 
@@ -3033,6 +3077,7 @@ async def approve_job(
                 detail=f"Job is currently being modified ({lock.get('operation')}) — please wait and try again."
             )
 
+        _clear_old_stop(job_id)
         JOBS[job_id]["status"]  = "running"
         JOBS[job_id]["message"] = f"Rework: rigenerazione di {len(redo_scene_ids)} scena/e in corso…"
         background_tasks.add_task(run_redo_scenes_batch, job_id=job_id, scene_ids=redo_scene_ids)
@@ -3153,6 +3198,7 @@ async def add_scene(
     scenes_config.append(new_scene)
     job["scenes_config"]  = scenes_config
     job["total_scenes"]   = len(scenes_config)
+    _clear_old_stop(job_id)
     job["status"] = "running"
     job["message"] = "Generazione nuova scena in corso…"
     _save_job(job_id)
@@ -3705,6 +3751,7 @@ def _redo_deps(job_id: str):
         generate_speech=_gen_speech, audio_seconds=audio_seconds, enhance=enhance, remove_watermark=remove_watermark,
         generate_video=generate_video, to_thread=asyncio.to_thread,
         save=lambda: _save_job(job_id), progress=progress, log=log,
+        should_stop=lambda: _rework_should_stop(job_id),   # 2026-12-02: checked by redo_scenes before each scene
     )
 
 
@@ -3740,7 +3787,7 @@ async def _rework_qc_gate(job_id: str, job_dir, result: dict):
         import alt_photo_rework as _apr
         _apr.record_outcome(job, [r["scene_id"] for r in result["redone"]], result["failed"], qc["rejected"], qc["flagged"])
         _save_job(job_id)
-        if qc["rejected"] and not qc["flagged"] and _apr.enabled():
+        if qc["rejected"] and not qc["flagged"] and _apr.enabled() and not _rework_should_stop(job_id):   # 2026-12-02: no alternative photo after a stop
             _alt = await asyncio.to_thread(_apr.prepare, job, job_dir, qc["rejected"], qc["flagged"], _alt_photo_deps())
             _save_job(job_id)
             if _alt["scene_ids"]:
@@ -3830,6 +3877,75 @@ async def _park_after_rework_crash(job_id: str, scene_ids: list, *, policy: bool
             log.warning(f"[Job {job_id}] Rework-crash notification failed (non-fatal): {e2}")
 
 
+def _stop_review_payload(job_id: str, previous, redone: list, rejected: list, flagged: list, untouched_ids: list) -> dict:
+    """2026-12-02 (review of register block 123): what the operator must still look at after a stopped rework, in the ONE shape
+    (_awaiting_payload). A scene redone before the stop gets its NEW QC verdict; a scene asked for but not redone (not started, or no
+    new clip) keeps its previous verdict and is at least "flagged" (the operator asked to change it); a scene with NO clip file is
+    "failed" (assembly would refuse it); every other entry of the previous list stays. Never an empty list by accident."""
+    cfg = (JOBS.get(job_id) or {}).get("scenes_config") or []
+    idx_of = {(sc or {}).get("scene_id"): i for i, sc in enumerate(cfg)}
+    redone_idx = {idx_of[r["scene_id"]] for r in redone if r.get("scene_id") in idx_of}
+    prev = previous if isinstance(previous, dict) else {}
+    statuses = (JOBS.get(job_id) or {}).get("scenes") or []
+    def approved(i):   # already decided: accepted by the operator/auto-approval, or passed the QC earlier in this same rework (alternative-photo pass)
+        sid = (cfg[i] or {}).get("scene_id") if i < len(cfg) else None
+        st = next((x for x in statuses if sid and x.get("scene_id") == sid), None) or \
+             next((x for x in statuses if not x.get("scene_id") and x.get("index") == i), None) or {}
+        return st.get("qc_verdict") in ("approved", "pass")
+    keep = lambda key: {i for i in (prev.get(key) or []) if isinstance(i, int) and 0 <= i < len(cfg) and i not in redone_idx and not approved(i)}
+    failed = set(_missing_clip_scenes(job_id))
+    rej = (keep("rejected") | set(rejected)) - failed
+    flg = (keep("flagged") | set(flagged) | {idx_of[s] for s in untouched_ids if s in idx_of}) - failed - rej
+    return _awaiting_payload(sorted(rej), sorted(flg), sorted(failed))
+
+
+async def _park_after_rework_stop(job_id: str, job_dir, result: dict, *, policy: bool, video: bool, qc_done: bool = False):
+    """2026-12-02 (Michele, register block 122): a rework the operator stopped. The clips already made are kept and judged by the SAME clip QC
+    (scene_rework.qc_redone) unless the QC already ran; nothing is reassembled; the job waits for the operator (awaiting_approval) with the QC
+    findings in the usual place. The budget of the scenes that did not start was given back by _run_redo. A partner job gets the one stop
+    alert (as the first generation); the partner itself hears nothing (no webhook: in_review, as a QC park)."""
+    job = JOBS.get(job_id)
+    if not job:
+        return
+    redone = list(result.get("redone") or [])
+    not_started = list(result.get("stopped") or [])
+    rejected, flagged = [], []
+    if video and redone and not qc_done and _rework_qc_enabled(job):
+        from vision_analysis import analyse_output
+        deps = _redo_deps(job_id)
+        deps.analyse_clip = analyse_output
+        job.update({"status": "running", "progress": 90, "message": "Fermata richiesta: QC dei clip gia' rigenerati…"})
+        qc = await asyncio.to_thread(_sr.qc_redone, job, job_dir, redone, deps)
+        rejected, flagged = qc["rejected"], qc["flagged"]
+        try:
+            import alt_photo_rework as _apr
+            _apr.record_outcome(job, [r["scene_id"] for r in redone], result.get("failed") or [], rejected, flagged)
+        except Exception as _e:
+            log.warning(f"[Job {job_id}] alt photo outcome after a stop not recorded (non-fatal): {_e}")
+    job["awaiting_scenes"] = _stop_review_payload(job_id, job.get("awaiting_scenes"), redone, rejected, flagged,
+                                                  not_started + list(result.get("failed") or []))
+    msg = (f"Rifacimento fermato: {len(redone)} scene rifatte, {len(not_started)} non partite"
+           + (f", {len(result.get('failed') or [])} senza clip" if result.get("failed") else "")
+           + (f"; QC: {len(rejected)} rifiutate, {len(flagged)} segnalate" if (rejected or flagged) else "")
+           + ". Il video non e' stato rimontato: rivedi le scene e decidi.")
+    job.update({"status": "awaiting_approval", "progress": 75, "message": msg})
+    if policy:
+        _rwp.end(job)
+    _save_job(job_id)
+    log.info(f"[Job {job_id}] rework stopped: redone {[r.get('scene_id') for r in redone]}, not started {not_started}")
+    _warm_previews(job_id)
+    if job.get("source") == "relinx":   # same rule as the first generation: one alert per stop, partner jobs only
+        _name = job.get("property_name") or job_id
+        try:
+            await _notify_operator(
+                job_id, "Partner job stopped", subject=f"Rifacimento partner fermato: {_name}",
+                body_html=f"<p>Il rifacimento di <b>{_name}</b> e' stato fermato. {msg}</p>"
+                          f"<p>Il partner lo vede in revisione (in_review), come quando il QC ferma un job.</p><p>Job ID: {job_id}</p>",
+                push_message=f"{_name} - rifacimento partner fermato", tags=["warning"])
+        except Exception as e:
+            log.warning(f"[Job {job_id}] stop notification failed (non-fatal): {e}")
+
+
 async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
                     policy: bool, label: str):
     """2026-10-22 (backlog 75, architecture discipline): the ONE runner behind
@@ -3855,7 +3971,8 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
         # 2026-11-16 (Michele): a scene that gave no clip (fal 502, Luma error) is tried again, up to PVS_REWORK_NOGEN_RETRIES times
         # (default 2), only for the scenes that failed; the sum of redone/failed is what the rest of this runner sees.
         _tries = 0
-        while video and not strict and result.get("failed") and _tries < _env_int("PVS_REWORK_NOGEN_RETRIES", 2):
+        while (video and not strict and result.get("failed") and _tries < _env_int("PVS_REWORK_NOGEN_RETRIES", 2)
+               and not result.get("stopped") and not _rework_should_stop(job_id)):   # 2026-12-02: no retry after a stop
             _tries += 1
             log.warning(f"[Job {job_id}] rework: no clip for {result['failed']}, retry {_tries}")
             _log_rework_event(job, "retry", result["failed"], f"nessun clip, riprova {_tries}")
@@ -3864,12 +3981,21 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
             result["redone"] = list(result.get("redone") or []) + list(_again.get("redone") or [])
             result["failed"] = list(_again.get("failed") or [])
             result["skipped"] = list(result.get("skipped") or []) + list(_again.get("skipped") or [])
+            if _again.get("stopped"):   # tried once already and possibly billed: they stay "failed" (lost_generations, no-clip give-back)
+                result["failed"] = result["failed"] + list(_again["stopped"])
             if _again.get("watermark_failed"):
                 result["watermark_failed"] = list(result.get("watermark_failed") or []) + list(_again["watermark_failed"])
         # 2026-11-16 (Michele): a rework that produced no clip is not an attempt: its count (and the round, if nothing at all was redone) is given back
         if policy and video and result.get("failed"):
             _log_rework_event(job, "no_clip", result["failed"], "nessun clip dopo le riprove: tentativo non contato")
             _rwp.give_back(job, result["failed"], round_too=not result.get("redone"))
+            _save_job(job_id)
+        # 2026-12-02 (register block 122): a scene the stop kept from starting is not an attempt either (the round only once, here or above)
+        if policy and video and result.get("stopped"):
+            _rwp.give_back(job, result["stopped"], round_too=not result.get("redone") and not result.get("failed"))
+            _rip = job.get("rework_in_progress")
+            if isinstance(_rip, dict):   # a restart before the park must not give these scenes back a second time (recovery_mark)
+                _rip["scene_ids"] = [x for x in (_rip.get("scene_ids") or []) if x not in set(result["stopped"])]
             _save_job(job_id)
         if video and result.get("failed"):
             try:
@@ -3888,6 +4014,11 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
                             f"{[x['lost_generation'] for x in _lost]}")
                 _sr.record_rework_cost(job, _lost, job.get("model_tier", "premium"), True, job_dir=job_dir)
         _save_job(job_id)
+
+        # 2026-12-02 (register block 122): after a stop nothing more runs by itself: no QC gate retries, no alternative photo, no reassembly
+        if result.get("stopped") or _rework_should_stop(job_id):
+            await _park_after_rework_stop(job_id, job_dir, result, policy=policy, video=video)
+            return
 
         # 2026-11-02: the reworked clips are judged by the SAME clip QC as the first generation BEFORE anything is reassembled; a rejected or
         # flagged one goes back to the operator (awaiting_approval) instead of silently into the final video.
@@ -3909,6 +4040,9 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
                     await _rework_after(job_id, result["failed"])
                 return
 
+        if _rework_should_stop(job_id):   # a stop asked during the QC: the clips are judged already, nothing is reassembled
+            await _park_after_rework_stop(job_id, job_dir, result, policy=policy, video=video, qc_done=True)
+            return
         await run_reassemble_only(job_id)
         if policy:
             _rwp.end(JOBS[job_id])
@@ -4492,6 +4626,7 @@ async def redo_audio_only(
             detail=f"Job is currently being modified ({lock.get('operation')}) -- please wait and try again."
         )
 
+    _clear_old_stop(job_id)
     job["status"]  = "running"
     job["message"] = f"Rework audio: rigenerazione di {len(ids)} scena/e in corso..."
     _save_job(job_id)
@@ -4595,8 +4730,10 @@ async def redo_scenes_batch(
 
         import clip_provenance as _cp
         _cp.freeze_ids(job_dir, job.get("scenes_config", []))   # 2026-11-30: bind OLD scenes to their clips BEFORE the new list replaces it
+        job["awaiting_scenes"] = _review_list_by_ids(job.get("awaiting_scenes"), job.get("scenes_config"), new_scenes_config)
         job["scenes_config"] = new_scenes_config
         job["total_scenes"]  = len(new_scenes_config)
+        _clear_old_stop(job_id)
         job["status"]  = "running"
         job["message"] = f"Rework: rigenerazione di {len(redo_ids)} scena/e in corso…"
         _save_job(job_id)

@@ -416,3 +416,58 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Test: `node test_missing_photo.js` 7 PASS / 0 FAIL; sulla pagina di prima il test fallisce (MP0). `test_operator_inbox.py` 23 PASS / 0 FAIL.
 - Revisione: sotto-agente nuovo, APPROVE, nessuna modifica richiesta (nota estetica: il riquadro di una foto scartata non e' attenuato, la ragione in rosso resta).
 - Non provato in un browser vero: Michele lo vede in "Dettagli" di c032532b dopo il rilascio.
+
+### Blocco 122 - 2026-12-02 - LETTURA M2: la fermata durante un rifacimento (seguito del blocco 118)
+Requisito confermato da Michele il 2026-12-02 ("3 ok fermata"; "se relinx non se ne accorge non c'e' bisogno di informarlo"):
+1. La pagina dice cosa succede davvero; `/stop` e' rifiutato se il job non e' in corso (stato diverso da `queued`/`running`).
+2. Fermata vera durante un rifacimento, per tutti i job TRANNE i video partner gia' rilasciati: la clip gia' inviata finisce (si paga), resta salvata e passa dal QC; le scene non iniziate non partono, non contano come tentativo e non costano; niente riprove, foto alternativa o rimontaggio automatico; il job va a `awaiting_approval` (opzione A del blocco 118) e aspetta l'operatore.
+3. Video partner gia' rilasciato (`source == "relinx"` e `released`): `/stop` durante il rifacimento e' rifiutato con un messaggio chiaro; il rifacimento continua come oggi. Arriva con v1/v2, dopo l'accordo di Relinx.
+4. Richieste vecchie: una fermata rimasta salvata non deve fermare la prossima operazione.
+
+Effetto per Relinx (job partner NON rilasciato): oggi durante il rifacimento vede `processing`, poi `in_review` (done non rilasciato o awaiting_approval). Con la fermata vede `processing`, poi `in_review` prima. Nessuno stato, campo o webhook nuovo; nessun webhook parte (completed solo al rilascio, failed mai da questo percorso). Video gia' rilasciati: nessun cambio.
+
+Codice gia' esistente (main 7b1d2e0 + PR 12):
+- `stop_job` (`api_server.py`, `/jobs/{id}/stop`): salva `cancel_requested` su qualsiasi job, anche fermo. Si estende questa funzione (controllo dello stato e del partner rilasciato, testo vero).
+- Lettura del flag: solo nel ciclo della prima generazione (`run_pipeline`); cancellato solo da `resume-interrupted`.
+- Rifacimenti: UN solo esecutore `_run_redo` (scene aggiunta, "Rifai"/approvazione QC, solo voce, rework automatico, foto alternativa), e UN solo ciclo per scena `scene_rework.redo_scenes`. Il controllo si mette li', una volta: in `redo_scenes` prima di ogni scena (tramite una funzione opzionale nelle `deps` gia' iniettate, `should_stop`; i test con deps finte senza di essa restano validi), in `_run_redo` prima delle riprove, prima del QC/foto alternativa e prima del rimontaggio.
+- Parcheggio: `_rework_qc_gate` parcheggia a `awaiting_approval` solo se il QC scarta o segnala; `_park_after_rework_crash` torna a `done` se c'e' un video. Per la fermata serve un parcheggio diverso (sempre `awaiting_approval`, con messaggio "fermato"), che riusa `scene_rework.qc_redone`, `_awaiting_payload`, `rework_policy.give_back`/`end` e `alt_photo_rework.record_outcome`: nessuna logica di QC o budget nuova.
+- Budget: `_rwp.count` conta tutte le scene all'inizio; le scene non iniziate si restituiscono con `give_back` (stessa aritmetica gia' usata per le scene senza clip).
+- Costi: `record_rework_cost` conta solo le scene rifatte e `lost_generations` le clip pagate senza file: invariati.
+- Richieste vecchie: si cancella `cancel_requested` dove l'operatore (o l'avvio automatico) chiede una nuova operazione che spende: avvio generazione (`start_generation_for_draft`, usato anche dall'avvio automatico), approvazione QC con rifacimento, scena aggiunta, solo voce, "Rifai" in blocco. NON nel rework automatico ne' nella foto alternativa (sono il seguito della stessa operazione). Non nel lock: la prima generazione rilascia il lock subito, quindi un'altra azione presa durante la generazione cancellerebbe una fermata valida.
+- Pagina: unico pulsante `ui.html` `stopCurrentJob`. Oggi non guarda la risposta (dice "fermato" anche se rifiutato), smette di aggiornare e dice che le clip in corso "verranno perse" (falso: la clip gia' inviata finisce e si paga). La pagina operatore non ha un pulsante di fermata.
+
+Nuove funzioni: `_park_after_rework_stop` (parcheggio della fermata) e `_rework_should_stop` (la regola in un posto solo, usata anche da `stop_job`). Nessun modulo, interruttore o costante nuovi.
+Limiti noti: una fermata che arriva durante il QC delle clip rifatte puo' lasciar partire la foto alternativa (se attiva, default spenta): il secondo giro si ferma prima della prima scena, senza spesa. Una clip gia' inviata non si annulla.
+Revisione: regola 3 (costi e stato dei job): sotto-agente nuovo e Opus. Punto di ritorno: 7b1d2e0.
+
+### Blocco 123 - 2026-12-02 - fermata durante un rifacimento: codice e prove (ramo `rework-stop`, NON rilasciato)
+- Correzione al blocco 122: in produzione la foto alternativa e' ATTIVA (`PVS_AUTO_ALT_PHOTO=1`, come nell'istanza finta), non spenta. Il QC dei rifacimenti ora non la avvia se e' stata chiesta una fermata (`_rework_qc_gate`), quindi il limite del blocco 122 sulla foto alternativa non c'e' piu'.
+- Avviso partner per la fermata di un rifacimento: oggetto proprio, "Rifacimento partner fermato" (l'avviso della prima generazione resta scritto in un posto solo, `test_stop_alert` SA6). Nessun avviso per i job manuali. Una fermata non va tra i "rework non riusciti" della pagina operatore.
+- La pagina principale: conferma con il testo vero; se il server rifiuta lo mostra; dopo il clic continua ad aggiornarsi; la generazione fermata (`stopped`) chiude l'aggiornamento.
+- Prove: `test_rework_stop.py` 47 PASS / 0 FAIL (sul codice vecchio si interrompe); istanza finta `fake_rework_stop.py` 15 PASS / 0 FAIL, sul codice vecchio 8 PASS / 7 FAIL (3 clip pagate dopo la fermata, video rimontato, tentativi non restituiti). Nove test correlati: uscita 0. Risultati in `/home/pvsdev/pvs_fake/results_rework_stop/`. Istanza finta fermata alla fine. Spesa: zero.
+- Non provato: produzione, fornitori veri, browser vero, riavvio durante un rifacimento fermato.
+- Prossimo: sotto-agente nuovo, poi PR e revisione di Opus (regola 3: costi e stato dei job). Punto di ritorno: 7b1d2e0.
+
+### Blocco 124 - 2026-12-02 - revisione del sotto-agente sulla fermata: REQUEST CHANGES, correzioni
+- Sotto-agente nuovo, senza contesto: REQUEST CHANGES, 1 punto bloccante. Dopo una fermata la lista da rivedere conteneva solo il QC delle clip rifatte: le scene non partite sparivano e la pagina poteva dire "Tutte le scene hanno passato il QC" e permettere il montaggio di clip scartate o mancanti (rework automatico, approvazione QC, scena aggiunta, foto alternativa). Il test RW20 confermava l'errore.
+- Correzione (`_stop_review_payload`, una funzione, stessa forma `_awaiting_payload`): la scena rifatta prende il nuovo verdetto; una scena chiesta e non rifatta tiene il verdetto di prima ed e' almeno "segnalata"; una scena senza clip e' "clip non generata"; le altre voci di prima restano.
+- Altri punti, non bloccanti, corretti: una scena gia' provata e fermata prima della riprova resta "senza clip", cosi' una generazione pagata senza file viene ancora contata nei costi; dopo la restituzione dei tentativi il segno "rifacimento in corso" tiene solo le scene rifatte (un riavvio non li restituisce due volte); `/stop` e' `async` (gira nello stesso ciclo degli altri salvataggi); la risposta dice che montaggio e voce gia' avviati non si interrompono.
+- Non corretto, scritto come limite: se il parcheggio dopo la fermata andasse in errore, il parcheggio d'errore restituirebbe di nuovo i tentativi (stessa debolezza gia' presente per "nessun clip").
+- Prove dopo le correzioni: `test_rework_stop.py` 54 PASS / 0 FAIL (nuovi RW36-RW42: rework con scene scartate, scena aggiunta, solo voce, fermata durante una riprova, segno dopo la restituzione, stati visti da Relinx); undici test correlati uscita 0; istanza finta 15 PASS / 0 FAIL (`run2_after_review.txt`). Spesa zero, istanza finta fermata.
+
+### Blocco 125 - 2026-12-02 - seconda revisione (sotto-agente nuovo): REQUEST CHANGES, correzioni
+- Bloccante 1: `test_failed_clips.py` si interrompeva (`approve_job` ora chiama `_clear_old_stop`, assente nel suo spazio di prova). Corretto il test: 20/20.
+- Bloccante 2: dopo un "Rifai" in blocco che toglie o sposta scene, la lista da rivedere usava le posizioni vecchie: poteva nascondere una scena scartata o segnare quella sbagliata (e farla rifare e pagare). Correzione: `_review_list_by_ids` sposta la lista sulle posizioni nuove tramite `scene_id`, prima che la lista delle scene venga sostituita; una scena tolta esce dalla lista.
+- Non bloccanti corretti: una scena gia' approvata dall'operatore non torna "rifiutata" dopo una fermata; una lista vecchia rimasta su un job finito (dopo un parcheggio d'errore o un riavvio) viene tolta quando si chiede una nuova operazione (`_clear_old_stop`, chiamata prima che lo stato cambi); parametro inutile tolto.
+- Non corretti, scritti come limiti (test plan): doppia restituzione in caso di errore nel parcheggio o di riavvio in un intervallo brevissimo (stessa debolezza del caso "nessun clip"); fermata durante la preparazione della foto alternativa (la foto viene consumata, nessuna clip). Da sapere: un job avviato da `gial_start` con rework automatico fermato finisce in attesa dell'operatore e il lotto continua col job successivo (una fermata nella prima generazione invece ferma il lotto).
+- Prove: `test_rework_stop.py` 63 PASS / 0 FAIL; tutti gli altri test Python (tranne `test_batch_redo`, che spende): uscita 0 salvo 6 che falliscono identici sul codice vecchio; istanza finta 15 PASS / 0 FAIL (`run3_after_review2.txt`). Spesa zero.
+
+### Blocco 126 - 2026-12-02 - terza revisione (sotto-agente nuovo): APPROVE WITH NOTES
+- Nessun punto bloccante; le correzioni delle due revisioni precedenti sono giudicate corrette e complete.
+- Corretti due punti: una scena che ha gia' passato il QC nello stesso rifacimento (giro con foto alternativa, ATTIVA in produzione) non torna in lista; una vecchia lista di scene senza `scene_id` tiene le posizioni se la lunghezza non cambia. Test RW50-RW51.
+- Limiti scritti, non corretti: dopo uno spostamento di scene la pagina principale puo' mostrare didascalia o testo QC di un'altra scena (gia' cosi' prima; clip, decisione e approvazione usano la posizione giusta); l'approvazione "tutto ok" (solo montaggio, nessuna spesa) non cancella una vecchia fermata; doppia restituzione dei tentativi se il parcheggio stesso va in errore.
+- Prove: `test_rework_stop.py` 65 PASS / 0 FAIL, undici test correlati uscita 0. Istanza finta NON ripetuta dopo queste due piccole modifiche (ultima: 15 PASS / 0 FAIL, blocco 125).
+
+### Blocco 127 - 2026-12-02 - verifica di Michele dal telefono (7b1d2e0)
+- Michele, telefono Android, Chrome, indirizzo HTTPS: la pagina funziona, i video si caricano veloci; a volte la riproduzione si ferma e riparte dopo circa un secondo (probabile riempimento del buffer). Non misurato da noi; nessuna modifica. Da misurare piu' avanti: peso del video di "Guarda" e utilita' di una copia piu' leggera per il telefono.
+- PR 12 (foto non piu' disponibili) e PR 13 (fermata durante un rifacimento) aperte, nessuna rilasciata.
