@@ -416,3 +416,26 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Test: `node test_missing_photo.js` 7 PASS / 0 FAIL; sulla pagina di prima il test fallisce (MP0). `test_operator_inbox.py` 23 PASS / 0 FAIL.
 - Revisione: sotto-agente nuovo, APPROVE, nessuna modifica richiesta (nota estetica: il riquadro di una foto scartata non e' attenuato, la ragione in rosso resta).
 - Non provato in un browser vero: Michele lo vede in "Dettagli" di c032532b dopo il rilascio.
+
+### Blocco 122 - 2026-12-02 - LETTURA M2: la fermata durante un rifacimento (seguito del blocco 118)
+Requisito confermato da Michele il 2026-12-02 ("3 ok fermata"; "se relinx non se ne accorge non c'e' bisogno di informarlo"):
+1. La pagina dice cosa succede davvero; `/stop` e' rifiutato se il job non e' in corso (stato diverso da `queued`/`running`).
+2. Fermata vera durante un rifacimento, per tutti i job TRANNE i video partner gia' rilasciati: la clip gia' inviata finisce (si paga), resta salvata e passa dal QC; le scene non iniziate non partono, non contano come tentativo e non costano; niente riprove, foto alternativa o rimontaggio automatico; il job va a `awaiting_approval` (opzione A del blocco 118) e aspetta l'operatore.
+3. Video partner gia' rilasciato (`source == "relinx"` e `released`): `/stop` durante il rifacimento e' rifiutato con un messaggio chiaro; il rifacimento continua come oggi. Arriva con v1/v2, dopo l'accordo di Relinx.
+4. Richieste vecchie: una fermata rimasta salvata non deve fermare la prossima operazione.
+
+Effetto per Relinx (job partner NON rilasciato): oggi durante il rifacimento vede `processing`, poi `in_review` (done non rilasciato o awaiting_approval). Con la fermata vede `processing`, poi `in_review` prima. Nessuno stato, campo o webhook nuovo; nessun webhook parte (completed solo al rilascio, failed mai da questo percorso). Video gia' rilasciati: nessun cambio.
+
+Codice gia' esistente (main 7b1d2e0 + PR 12):
+- `stop_job` (`api_server.py`, `/jobs/{id}/stop`): salva `cancel_requested` su qualsiasi job, anche fermo. Si estende questa funzione (controllo dello stato e del partner rilasciato, testo vero).
+- Lettura del flag: solo nel ciclo della prima generazione (`run_pipeline`); cancellato solo da `resume-interrupted`.
+- Rifacimenti: UN solo esecutore `_run_redo` (scene aggiunta, "Rifai"/approvazione QC, solo voce, rework automatico, foto alternativa), e UN solo ciclo per scena `scene_rework.redo_scenes`. Il controllo si mette li', una volta: in `redo_scenes` prima di ogni scena (tramite una funzione opzionale nelle `deps` gia' iniettate, `should_stop`; i test con deps finte senza di essa restano validi), in `_run_redo` prima delle riprove, prima del QC/foto alternativa e prima del rimontaggio.
+- Parcheggio: `_rework_qc_gate` parcheggia a `awaiting_approval` solo se il QC scarta o segnala; `_park_after_rework_crash` torna a `done` se c'e' un video. Per la fermata serve un parcheggio diverso (sempre `awaiting_approval`, con messaggio "fermato"), che riusa `scene_rework.qc_redone`, `_awaiting_payload`, `rework_policy.give_back`/`end` e `alt_photo_rework.record_outcome`: nessuna logica di QC o budget nuova.
+- Budget: `_rwp.count` conta tutte le scene all'inizio; le scene non iniziate si restituiscono con `give_back` (stessa aritmetica gia' usata per le scene senza clip).
+- Costi: `record_rework_cost` conta solo le scene rifatte e `lost_generations` le clip pagate senza file: invariati.
+- Richieste vecchie: si cancella `cancel_requested` dove l'operatore (o l'avvio automatico) chiede una nuova operazione che spende: avvio generazione (`start_generation_for_draft`, usato anche dall'avvio automatico), approvazione QC con rifacimento, scena aggiunta, solo voce, "Rifai" in blocco. NON nel rework automatico ne' nella foto alternativa (sono il seguito della stessa operazione). Non nel lock: la prima generazione rilascia il lock subito, quindi un'altra azione presa durante la generazione cancellerebbe una fermata valida.
+- Pagina: unico pulsante `ui.html` `stopCurrentJob`. Oggi non guarda la risposta (dice "fermato" anche se rifiutato), smette di aggiornare e dice che le clip in corso "verranno perse" (falso: la clip gia' inviata finisce e si paga). La pagina operatore non ha un pulsante di fermata.
+
+Nuove funzioni: `_park_after_rework_stop` (parcheggio della fermata) e `_rework_should_stop` (la regola in un posto solo, usata anche da `stop_job`). Nessun modulo, interruttore o costante nuovi.
+Limiti noti: una fermata che arriva durante il QC delle clip rifatte puo' lasciar partire la foto alternativa (se attiva, default spenta): il secondo giro si ferma prima della prima scena, senza spesa. Una clip gia' inviata non si annulla.
+Revisione: regola 3 (costi e stato dei job): sotto-agente nuovo e Opus. Punto di ritorno: 7b1d2e0.
