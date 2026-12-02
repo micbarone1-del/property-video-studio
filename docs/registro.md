@@ -395,3 +395,10 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Da leggere prima del codice: `scene_rework.py` e i suoi test, `alt_photo_rework`, il lock, il recupero dopo un riavvio, i costi quando si salta una scena e il pulsante in tutte le pagine.
 - Test previsti: fermata prima, durante e dopo una clip; piu' scene; riprove; foto alternativa; rework automatico; scena aggiunta; solo voce; job che non era in corso; richiesta vecchia; riavvio; costi e tentativi; stati partner con e senza rilascio; istanza finta. FMEA: riga proposta nel blocco DOC-2026-12-01m.
 - Regola 3 (costi e stato dei job): sotto-agente nuovo e Opus.
+
+### Blocco 119 - 2026-12-02 - verifiche di Michele su 152dbe1 e risposte su LETTURA M
+- Michele, iPad, pagina tenuta aperta dalla sera prima (HTTPS): link funzionanti dopo oltre un'ora, "Scarica" funziona, "Guarda" piu' veloce di ieri sera. Non misurato da noi. Telefono: non ancora provato.
+- "Dettagli" di c032532b: anteprima della scena 3 parte; le 6 foto delle scene (sezione Output) si vedono; le 22 foto dell'annuncio (sezione Input) restano vuote. Causa letta nel codice: la sezione Input carica le foto dal sito dell'annuncio esterno (`operator_page.html`, `inputBlock`); sul server ci sono solo le 6 foto usate (`images/scene_000..005.jpg`). Non e' un effetto della PR 10.
+- LETTURA M: Michele approva il primo passo (testi della pagina veri, fermata rifiutata se non c'e' niente in corso). Per la fermata vera chiede se, per un video gia' rilasciato, Relinx possa continuare a vedere il video precedente finche' non si decide uno stato definitivo. E' la stessa idea v1/v2 gia' decisa da Michele e in attesa di Relinx (messaggio NON inviato).
+- PR 11 (7b1d2e0): ancora NON rilasciata, nessun ok al rilascio scritto. Produzione resta 152dbe1.
+- Nessun comando sul server in questo blocco, solo lettura di file.
