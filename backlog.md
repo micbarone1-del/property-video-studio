@@ -1672,3 +1672,6 @@ Decisions and open items:
 - OPEN, low: the video cut (`photo_format.border_box` default) does not tolerate a JPEG-blurred frame edge; the orientation check does (`soft`). Decide whether the cut should too (it would change Relinx padding trims: measure first).
 - OPEN, decision with Relinx: `unsupported_format` (job-level portrait vote, still in place) reaches Relinx as `generation_failed`; mapping it to `input_not_suitable` needs Relinx's agreement.
 - OPEN, cleanup: `DELETE /jobs/{id}/scenes/{scene_id}` is broken and unused; `test_luma.py` is a paid tool, not a test; server address and emails in public files; test_data_dir D3.
+
+## 2026-12-02 (DOC-2026-12-02f) - render recognition (Michele)
+- OPEN, quality: improve render recognition. Michele has seen BOTH cases: (A) a render passed and reached a video; (B) a real photo was excluded as a render. Today: one Sonnet question per photo + a second look on interiors (since 2026-11-17); 49 of 821 Relinx photos excluded as "illustrazioni o render"; never measured. First step (free): check by eye the 49 excluded photos (false alarms) and the selected photos of finished videos (missed renders), as done for watermarks on 2026-12-02; then a measured prompt change if needed (Opus review).
