@@ -1,0 +1,176 @@
+"""fake_partner_e2e.py - the NORMAL partner path end to end, on the FAKE instance (port 8001, zero cost, nothing leaves the machine). 2026-12-02.
+Start the fake instance first (. ~/pvs_fake/env.sh && ./start_fake.sh), then:   python3 -u fake_partner_e2e.py      (about 5-10 minutes)
+
+  E1  POST /v1/videos with a callback on 127.0.0.1          -> 200, an id, status processing (internal "queued" maps to "processing")
+  E2  the same request by external_ref (GET /v1/videos?external_ref=)  -> the same job
+  E3  the operator starts it ("Genera Video"), it finishes  -> done (an awaiting_approval is approved whole, as the operator would)
+  E4  before the release                                    -> partner sees in_review, no video_url, download 400, NO webhook
+  E5  the operator releases it (POST /jobs/{id}/release)    -> ONE webhook "completed" with id, external_ref, video_url
+  E6  after the release                                     -> partner sees completed + the same video_url
+  E7  download with the partner key                         -> 200, video/mp4, the SAME bytes as the operator's final file
+  E8  download without a key / with another partner's key   -> refused (401 / not 200)
+  E9  nothing for the partner leaves the machine except the callback on 127.0.0.1 (outbox)
+Safety: refuses to run unless /health says fake_providers true and the partner file is in the fake data folder; deletes nothing.
+"""
+import os, sys, json, time, uuid, random, threading, http.server, tempfile, hashlib
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fake_failure_paths import STATE, JOBS, BASE, OPH, check, info, outbox, set_faults, RES, now
+
+
+def main():
+    import requests
+    from PIL import Image, ImageDraw
+    import partner_api
+    if not str(partner_api.PARTNERS_FILE).startswith(str(STATE)):
+        print("ABORT: partner file is not in the fake data folder:", partner_api.PARTNERS_FILE)
+        return 2
+    if requests.get(BASE + "/health", timeout=5).json().get("fake_providers") is not True:
+        print("ABORT: port 8001 is not a fake instance")
+        return 2
+    key = partner_api.create_partner("TEST fake-e2e " + uuid.uuid4().hex[:4])["api_key"]
+    other = partner_api.create_partner("TEST fake-e2e other " + uuid.uuid4().hex[:4])["api_key"]
+    auth = {"Authorization": "Bearer " + key}
+    tmp = Path(tempfile.mkdtemp(prefix="fakee2e_"))
+    hooks = []
+
+    class Local(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(tmp), **k)
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try:
+                hooks.append(json.loads(raw))
+            except Exception:
+                hooks.append({"raw": True})
+            print("  [%s] WEBHOOK: %s" % (now(), json.dumps(hooks[-1], ensure_ascii=False)[:260]), flush=True)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Local)
+    local = "http://127.0.0.1:" + str(srv.server_port)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    d = tmp / "ph"
+    d.mkdir()
+    photos = []
+    for i in range(8):
+        r = random.Random("e2e-%d-%s" % (i, uuid.uuid4().hex))
+        im = Image.new("RGB", (1600, 1200), tuple(r.randint(90, 220) for _ in range(3)))
+        dr = ImageDraw.Draw(im)
+        for _ in range(40):
+            x, y = r.randint(0, 1400), r.randint(0, 1000)
+            dr.rectangle([x, y, x + r.randint(40, 300), y + r.randint(40, 250)], fill=tuple(r.randint(0, 255) for _ in range(3)))
+        im.save(d / ("%d.jpg" % i), quality=92)
+        photos.append({"url": "%s/ph/%d.jpg?u=%s" % (local, i, uuid.uuid4().hex[:6]), "order": i, "category": ("living", "kitchen")[i % 2]})
+
+    set_faults({})
+    o0 = len(outbox())
+    ext = "E2E-" + uuid.uuid4().hex[:8]
+    body = {"external_ref": ext, "agency_name": "PVS FAKE E2E", "agency_external_id": "pvs-fake-e2e", "property_name": "Prova e2e " + ext[-4:],
+            "description": "Trilocale luminoso di prova, con cucina abitabile, due camere e balcone. " * 2,
+            "features": [], "photos": photos, "voice_id": "", "callback_url": local + "/hook"}
+    r = requests.post(BASE + "/v1/videos", headers=auth, json=body, timeout=60)
+    j = r.json() if r.status_code == 200 else {}
+    jid = j.get("id")
+    check("E1 POST /v1/videos -> 200, an id, processing", r.status_code == 200 and jid and j.get("status") == "processing", (r.status_code, r.text[:200]))
+    if not jid:
+        return 1
+    g = requests.get(BASE + "/v1/videos", params={"external_ref": ext}, headers=auth, timeout=30)
+    gj = g.json() if g.status_code == 200 else {}
+    gid = gj.get("id") if isinstance(gj, dict) else None
+    check("E2 the job is found by external_ref", g.status_code == 200 and gid == jid, (g.status_code, g.text[:200]))
+
+    # E3: the operator starts it
+    for _ in range(90):
+        try:
+            if json.loads((JOBS / jid / "job_meta.json").read_text()).get("status") == "draft":
+                break
+        except Exception:
+            pass
+        time.sleep(2)
+    rs = requests.post(BASE + "/jobs/%s/start-generation" % jid, headers=OPH, timeout=60)
+    info("start-generation -> HTTP %s %s" % (rs.status_code, rs.text[:100]))
+
+    def meta():
+        return json.loads((JOBS / jid / "job_meta.json").read_text())
+
+    def wait(stop, secs):
+        t0, last, m = time.time(), None, {}
+        while time.time() - t0 < secs:
+            m = meta()
+            cur = (m.get("status"), str(m.get("message"))[:80])
+            if cur != last:
+                print("  [%s +%ds] %s | %s" % (now(), time.time() - t0, cur[0], cur[1]), flush=True)
+                last = cur
+            if m.get("status") in stop:
+                return m
+            time.sleep(3)
+        return m
+
+    m = wait(("done", "failed", "awaiting_approval"), 1500)
+    if m.get("status") == "awaiting_approval":
+        n = len(m.get("scenes_config") or [])
+        info("the fake QC asked for a review: approving every scene (no redo), as the operator would")
+        requests.post(BASE + "/jobs/%s/approve" % jid, headers=OPH, timeout=60,
+                      data={"approval": json.dumps({"approved_scenes": list(range(n)), "redo_scenes": []})})
+        m = wait(("done", "failed"), 600)
+    check("E3 the job finishes (done) with a final video", m.get("status") == "done" and m.get("output_path") and Path(m["output_path"]).is_file(),
+          (m.get("status"), m.get("message")))
+    if m.get("status") != "done":
+        return 1
+
+    # E4: before the release
+    time.sleep(3)
+    p0 = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
+    d0 = requests.get(BASE + "/v1/videos/%s/download" % jid, headers=auth, timeout=60)
+    check("E4a before the release the partner sees in_review and no video_url", p0.get("status") == "in_review" and "video_url" not in p0, p0)
+    check("E4b before the release the download is refused (400)", d0.status_code == 400, (d0.status_code, d0.text[:120]))
+    check("E4c no webhook before the release", not [x for x in hooks if x.get("id") == jid], hooks)
+
+    # E5: release
+    rr = requests.post(BASE + "/jobs/%s/release" % jid, headers=OPH, timeout=60)
+    info("release -> HTTP %s %s" % (rr.status_code, rr.text[:200]))
+    if rr.status_code != 200:
+        info("the release rule refused it; the operator's override (force) is used, as from the page")
+        rr = requests.post(BASE + "/jobs/%s/release" % jid, params={"force": "true"}, headers=OPH, timeout=60)
+        info("release force -> HTTP %s %s" % (rr.status_code, rr.text[:200]))
+    t0 = time.time()
+    while time.time() - t0 < 60 and not [x for x in hooks if x.get("id") == jid]:
+        time.sleep(1)
+    time.sleep(5)
+    mine = [x for x in hooks if x.get("id") == jid]
+    h = mine[0] if mine else {}
+    check("E5 ONE webhook 'completed' with id, external_ref and video_url", rr.status_code == 200 and len(mine) == 1 and h.get("status") == "completed"
+          and h.get("external_ref") == ext and str(h.get("video_url", "")).endswith("/v1/videos/%s/download" % jid), (rr.status_code, mine))
+
+    # E6-E8
+    p1 = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
+    check("E6 after the release the partner sees completed and the same video_url", p1.get("status") == "completed" and p1.get("video_url") == h.get("video_url"), p1)
+    d1 = requests.get(BASE + "/v1/videos/%s/download" % jid, headers=auth, timeout=120)
+    same = d1.status_code == 200 and hashlib.sha256(d1.content).hexdigest() == hashlib.sha256(Path(meta()["output_path"]).read_bytes()).hexdigest()
+    check("E7 download with the partner key: 200, video/mp4, the same bytes as the operator's file",
+          same and "video/mp4" in d1.headers.get("content-type", ""), (d1.status_code, d1.headers.get("content-type"), len(d1.content)))
+    dn = requests.get(BASE + "/v1/videos/%s/download" % jid, timeout=30)
+    do = requests.get(BASE + "/v1/videos/%s/download" % jid, headers={"Authorization": "Bearer " + other}, timeout=30)
+    check("E8 download without a key or with another partner's key is refused", dn.status_code == 401 and do.status_code != 200, (dn.status_code, do.status_code))
+
+    # E9
+    out = [e for e in outbox()[o0:] if e.get("kind") not in ("email", "push")]
+    external = [e for e in out if "127.0.0.1" not in json.dumps(e) and e.get("kind") in ("http", "webhook", "http_other")]
+    check("E9 nothing for the partner left the machine (only the local callback)", not external, external[:3])
+
+    bad = [n for n, ok in RES if not ok]
+    print("\nRESULT: %d PASS / %d FAIL  (job %s)" % (len(RES) - len(bad), len(bad), jid))
+    srv.shutdown()
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
