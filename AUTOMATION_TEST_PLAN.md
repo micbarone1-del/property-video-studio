@@ -1079,3 +1079,9 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: PROPOSED rows, no score: (a) a portrait or sideways photo reaches Luma (detection: orientation check, audit "foto verticale"/turn); (b) a confident wrong answer rejects or turns a good photo (detection: log line per decision, `classification.orientation` in the selection report; watch the first real jobs); (c) an excluded photo is selected (detection: test O19, O27).
 - Control plan: test_photo_orientation.py before any merge touching listing_scraper selection, photo_exclusion, fetch_photo_bytes or photo_format.border_box.
 - LIMITS: a portrait photo whose frame edge is not white-uniform is kept (as today); photos beyond 60 are not checked; `_PHOTO_TURN` is per URL in memory, restored from the report only for rework alternatives.
+
+## 2026-12-02 (DOC-2026-12-02e) - scene cards and scene fields (NOT merged, NOT deployed)
+- Fixes four live defects in rework from the main page: lost scene ids, settings sliding onto the wrong photo after remove/move, an open rework panel re-read after a generation (unrequested paid redo), scene fields (category/anchor/depth) erased by redo-batch and draft resync. Register blocks 141-142.
+- Tests: test_scene_cards.js SC0-SC12 (fail on main, pass here), test_keep_scene_fields.py K0-K12; all unit tests; fake add-remove/rework-stop/e2e PASS. NOT RUN: the real page in a browser.
+- FMEA: PROPOSED rows, no score: (a) a rework redoes a scene nobody asked for (detection: SC10); (b) scene settings on the wrong photo after remove/move (SC2, SC3, SC9); (c) anchor/depth lost or stale after a rework (K1-K12).
+- Control plan: test_scene_cards.js before any merge touching saveSceneData, renderScenes, removeScene, moveScene, onDrop, showResult; test_keep_scene_fields.py before any change to redo_scenes_batch, resync_draft or alt_photo_rework.
