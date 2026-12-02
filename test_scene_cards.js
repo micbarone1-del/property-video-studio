@@ -29,7 +29,7 @@ function el(tag) {
     querySelectorAll(sel) { return sel === '.scene-card' ? this.children.filter(c => String(c.className).startsWith('scene-card')) : []; } };
 }
 function stub() { const f = function () { return ''; }; f.style = {}; f.dataset = {}; f.classList = { add() {}, remove() {} }; f.textContent = ''; f.innerHTML = ''; f.scrollIntoView = f.setAttribute = f.removeAttribute = f.appendChild = f.addEventListener = () => {}; f.querySelector = () => null; f.querySelectorAll = () => []; return f; }   // a page element or helper this test does not need
-const names = ['saveSceneData', 'renderScenes', 'removeScene', 'moveScene', 'getScenesConfig', 'showResult', 'adoptSceneIds'];
+const names = ['saveSceneData', 'renderScenes', 'removeScene', 'moveScene', 'getScenesConfig', 'showResult', 'adoptSceneIds', 'replaceScenePhoto'];
 const src = names.map(grab);
 check('SC0 the page functions are found', src.every(Boolean), src.map(s => s.length));
 const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRangeForTier: () => ({ min: 5, max: 10, step: 1, def: 5, minLabel: '5', maxLabel: '10' }),
@@ -37,7 +37,7 @@ const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRang
 const PANEL = {};
 ctx.document = { getElementById: (id) => { const e = el("x"); e.classList = { contains: c => c === 'open' && !!PANEL[id], add() {}, remove() {} }; return e; }, createElement: el };
 vm.createContext(ctx);
-vm.runInContext('var _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
+vm.runInContext('var sceneListChanged = false, _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
   'var newlyAddedSceneIndices = new Set(), durationChangedSceneIndices = new Set(), contentChangedSceneIndices = new Set();', ctx);
 let code = src.join('\n') + '\nthis.T = {' + names.join(',') + '};';
 for (let k = 0; k < 60; k++) {          // anything else the page functions call is a no-op here
@@ -93,4 +93,30 @@ tryRun(() => ctx.T.adoptSceneIds([{ scene_id: 'sc_1' }, { scene_id: 'sc_2' }, { 
 check('SC14b photos moved while the job ran: NO id is adopted (never the wrong scene redone and paid; Opus note 6)', cfg() === 'A:null:5 B:null:5 C:null:5', cfg());
 check('SC14c every request that sends the scene list remembers its photos', (html.match(/_filesSentForIds = files\.slice\(\);/g) || []).length === 3);
 check('SC15 the polling takes the ids when the job is done or waits for review', /if \(job\.status === 'done' \|\| job\.status === 'awaiting_approval'\) adoptSceneIds\(job\.scenes_config\)/.test(html));
+
+// SC16-SC22 (2026-12-02, block 144): scenes of a video ALREADY generated: arrows, list changes sent to the server, "Sostituisci foto", cost confirmation
+const st = () => vm.runInContext('JSON.stringify(completedScenes.map(s => [s.index, s.video]))', ctx);
+run('currentJobId = "j1"; sceneListChanged = false; completedScenes = [{index: 0, video: "ok"}, {index: 1, video: "fail"}, {index: 2, video: "ok"}];');
+const html1 = vm.runInContext('scenesCont.querySelectorAll(".scene-card")[1].innerHTML', ctx);
+check('SC16 the up/down arrows are on the cards of a generated video too', /class="sc-move"[^>]*moveScene\(1,-1\)/.test(html1) && /moveScene\(1,1\)/.test(html1));
+tryRun(() => ctx.T.moveScene(0, 1));
+check('SC17 moving a scene of a generated video moves its settings, id and status, and marks the list as changed',
+      cfg() === 'B:sc_b:6 A:sc_a:5 C:sc_c:7' && st() === '[[1,"ok"],[0,"fail"],[2,"ok"]]' && vm.runInContext('sceneListChanged', ctx) === true, [cfg(), st()]);
+run('currentJobId = "j1"; sceneListChanged = false;'); tryRun(() => ctx.T.removeScene(2));
+check('SC18 removing a scene of a generated video marks the list as changed', vm.runInContext('sceneListChanged', ctx) === true);
+run('currentJobId = null; sceneListChanged = false;'); tryRun(() => ctx.T.removeScene(2));
+check('SC18b ... but not before the job exists', vm.runInContext('sceneListChanged', ctx) === false);
+run('currentJobId = "j1"; sceneListChanged = false; completedScenes = [{index: 0, video: "ok"}, {index: 1, video: "ok"}, {index: 2, video: "ok"}]; newlyAddedSceneIndices = new Set();');
+const newPhoto = { type: 'image/jpeg', name: 'nuova.jpg' };
+tryRun(() => ctx.T.replaceScenePhoto(1, newPhoto));
+check('SC19 "Sostituisci foto": the scene becomes NEW (no id, among the new ones, status gone), its caption stays, the others keep their ids',
+      vm.runInContext('files[1]', ctx) === newPhoto && cfg() === 'A:sc_a:5 B:null:6 C:sc_c:7' && vm.runInContext('newlyAddedSceneIndices.has(1)', ctx) && st() === '[[0,"ok"],[2,"ok"]]', [cfg(), st()]);
+const html1b = vm.runInContext('scenesCont.querySelectorAll(".scene-card")[0].innerHTML', ctx);
+check('SC20 the "Sostituisci foto" button is on the cards of a generated video', /Sostituisci foto/.test(html1b) && /replaceScenePhoto\(0, this\.files\[0\]\)/.test(html1b));
+const gen = html.slice(html.indexOf("genBtn.addEventListener('click'"), html.indexOf("async function submitRework("));
+check('SC21 "Genera video" with nothing to redo but a changed list sends the list (reassembly only, no cost)',
+      /reworkScenes\.length === 0 && currentJobId && currentJobStatus !== 'draft' && sceneListChanged\) \{\s*await submitRework\(\[\]\);/.test(gen));
+const sr = grab('submitRework');
+check('SC22 the main page asks to confirm the cost before generating scenes (1.10 EUR each, as the operator page)',
+      /if \(reworkScenes\.length > 0 && !confirm\(/.test(sr) && /reworkScenes\.length \* 1\.1/.test(sr) && /sceneListChanged = false/.test(sr));
 console.log('FAILURES: ' + fails); process.exit(fails ? 1 : 0);

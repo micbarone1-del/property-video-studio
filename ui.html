@@ -1303,6 +1303,7 @@ async function editJob(jobId, baseJobId) {
 
 
     currentJobId = baseJobId;
+    sceneListChanged = false;   // 2026-12-02: a job just opened: its scene list is the server's
     currentJobStatus = job.status || null;
     const loadedFiles = [];
     const loadedUserData = {};
@@ -2027,6 +2028,7 @@ async function authFetch(url, options = {}) {
   return res;
 }
 let files        = [];
+let sceneListChanged = false;   // 2026-12-02 (block 144): scenes of a GENERATED video were removed / moved / replaced: "Genera video" must send the new list
 let _filesSentForIds = null;   // 2026-12-02 (Opus note 6): the photos as sent with the scene list; ids are adopted only if the page still shows exactly these
 let pollTimer    = null;
 let currentJobId  = null;   // always the ORIGINAL job ID for rework purposes
@@ -2161,6 +2163,14 @@ function onDrop(event, targetIndex) {
   Object.keys(sceneUserData).forEach(k => delete sceneUserData[k]);
   Object.assign(sceneAnalysis, newAnalysis);
   Object.assign(sceneUserData, newUserData);
+  // 2026-12-02: the scene statuses move with their photos; on a generated video the new list must be sent
+  const newIndexOf = {};
+  files.forEach((_, newIdx) => {
+    const oldIdx = newIdx === ti ? dragSrcIndex : newIdx < ti ? (newIdx < dragSrcIndex ? newIdx : newIdx + 1) : (newIdx <= dragSrcIndex ? newIdx - 1 : newIdx);
+    newIndexOf[oldIdx] = newIdx;
+  });
+  completedScenes = (completedScenes || []).map(s => (s.index in newIndexOf) ? { ...s, index: newIndexOf[s.index] } : s);
+  if (currentJobId) sceneListChanged = true;
 
 
   renderScenes(true);       // 2026-12-02: the cards were saved above and the entries reordered: draw from the data
@@ -2172,8 +2182,10 @@ function onDrop(event, targetIndex) {
 // Before a job exists only (currentJobId null): afterwards scene ids, QC and rework state are tied to the index.
 function moveScene(i, d) {
   const j = i + d;
-  if (currentJobId || j < 0 || j >= files.length) return;
+  if (j < 0 || j >= files.length) return;   // 2026-12-02: also on a generated video (the server reorders without generating: redo-batch, no scene to redo)
   saveSceneData();
+  completedScenes = (completedScenes || []).map(s => s.index === i ? { ...s, index: j } : s.index === j ? { ...s, index: i } : s);
+  if (currentJobId) sceneListChanged = true;
   [files[i], files[j]] = [files[j], files[i]];
   const swapKey = (obj) => {
     const hi = Object.prototype.hasOwnProperty.call(obj, i), hj = Object.prototype.hasOwnProperty.call(obj, j);
@@ -2196,6 +2208,25 @@ function moveScene(i, d) {
 }
 
 
+// 2026-12-02 (block 144, decision of 2026-11-30: a replaced photo = a NEW scene with a NEW clip, the cost confirmed before generating): the scene keeps
+// its caption, voiceover, duration and watermark choice; it loses its id (the server gives a new one), its status and its room analysis; the next
+// "Genera video" uploads the photo and generates ONE clip for it (submitRework asks to confirm the cost first).
+function replaceScenePhoto(i, file) {
+  if (!file || !String(file.type || '').startsWith('image/') || i < 0 || i >= files.length) return;
+  saveSceneData();
+  const prev = sceneUserData[i] || {};
+  files[i] = file;
+  sceneUserData[i] = { caption: prev.caption || '', voiceover: prev.voiceover || '', duration: prev.duration,
+                       remove_watermark: !!prev.remove_watermark, scene_id: null };
+  delete sceneAnalysis[i];
+  newlyAddedSceneIndices.add(i);
+  completedScenes = (completedScenes || []).filter(s => s.index !== i);
+  if (currentJobId) sceneListChanged = true;
+  renderScenes(true);
+  if (typeof analyseImage === 'function') analyseImage(i);
+  updateCostEstimate();
+}
+
 // ── Add new scenes after upload ────────────────────────────────────────────────
 function addMoreScenes(input) {
   const newFiles = [...input.files].filter(f => f.type.startsWith('image/'));
@@ -2213,6 +2244,7 @@ function addMoreScenes(input) {
 
 function removeScene(i) {
   saveSceneData();          // 2026-12-02: keep what was typed on the cards BEFORE the entries are shifted
+  if (currentJobId) sceneListChanged = true;
   files.splice(i, 1);
   // BUG FIXED: previously only deleted index i's data without shifting
   // subsequent scenes' data down, so scene i+1's caption/settings stayed
@@ -2524,7 +2556,7 @@ function renderScenes(fromData) {
           ondragstart="onDragStart(event,${i})"
           ondragend="onDragEnd(event)"
           title="Trascina per riordinare">⠿</span>
-        ${currentJobId ? '' : `<span class="sc-move-wrap"><button type="button" class="sc-move" onclick="moveScene(${i},-1)" ${i===0?'disabled':''} title="Sposta su">▲</button><button type="button" class="sc-move" onclick="moveScene(${i},1)" ${i===files.length-1?'disabled':''} title="Sposta giù">▼</button></span>`}
+        ${`<span class="sc-move-wrap"><button type="button" class="sc-move" onclick="moveScene(${i},-1)" ${i===0?'disabled':''} title="Sposta su">▲</button><button type="button" class="sc-move" onclick="moveScene(${i},1)" ${i===files.length-1?'disabled':''} title="Sposta giù">▼</button></span>`}
         <img class="sc-thumb" src="${url}" />
         <div>
           <div class="sc-num">Scena ${i+1} <span style="opacity:.6">(scene_${String(i).padStart(3,'0')})</span></div>
@@ -2532,6 +2564,7 @@ function renderScenes(fromData) {
           ${feedbackHtml(ai)}
         </div>
         ${reworkBtn}
+        ${currentJobId ? `<label class="btn-rework-toggle" style="cursor:pointer" title="La scena diventa nuova: al Genera video si genera una clip nuova (costo di una scena)">⇄ Sostituisci foto<input type="file" accept="image/*" hidden onchange="replaceScenePhoto(${i}, this.files[0])"></label>` : ''}
         <button class="sc-remove" onclick="removeScene(${i})">✕</button>
       </div>
       <div class="sc-fields">
@@ -3008,6 +3041,12 @@ genBtn.addEventListener('click', async () => {
   // generated - durationChangedSceneIndices gets populated by the old
   // narration system's confirmNarrationDurations() regardless of job
   // status. Now only routes to rework for genuinely completed jobs.
+  // 2026-12-02 (block 144): scenes of a generated video removed / moved and nothing to redo -> send the new list, the server only reassembles (no cost)
+  if (reworkScenes.length === 0 && currentJobId && currentJobStatus !== 'draft' && sceneListChanged) {
+    await submitRework([]);
+    return;
+  }
+
   if (reworkScenes.length > 0 && currentJobId && currentJobStatus !== 'draft') {
     // Reset rework_open for all submitted scenes before routing
     reworkScenes.forEach(i => {
@@ -3162,11 +3201,13 @@ genBtn.addEventListener('click', async () => {
 
 // ── Rework submission ──────────────────────────────────────────────────────────
 async function submitRework(reworkScenes) {
+  // 2026-12-02 (block 144): the main page asks to confirm the cost too (the operator page did, this one did not); estimate as the operator page
+  if (reworkScenes.length > 0 && !confirm(`Generare ${reworkScenes.length} scena/e: costo circa ${(reworkScenes.length * 1.1).toFixed(1)} EUR. Confermi?`)) return;
   genBtn.disabled    = true;
   genBtn.textContent = 'Invio rework…';
   progSec.style.display   = 'block';
   hideJobOutputs();
-  updateProgress(0, `Rework ${reworkScenes.length} scena/e selezionata/e…`);
+  updateProgress(0, reworkScenes.length ? `Rework ${reworkScenes.length} scena/e selezionata/e…` : 'Rimontaggio del video con le scene modificate (nessuna clip nuova)…');
 
 
   const updatedScenes = getScenesConfig();
@@ -3215,6 +3256,7 @@ async function submitRework(reworkScenes) {
     }
     const { job_id } = await res.json();
     activeJobId = job_id;  // same job_id now -- no more sibling jobs, ever
+    sceneListChanged = false;   // the server has the new list
     // Clear new-scene tracking for submitted indices — they're processed now
     reworkScenes.forEach(idx => newlyAddedSceneIndices.delete(idx));
     genBtn.textContent = 'Rework in corso…';
