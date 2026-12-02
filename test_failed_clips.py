@@ -87,6 +87,8 @@ class BG:
     def add_task(self, *a, **kw): self.tasks.append(a)
 ns2 = dict(ns, Form=lambda *a, **kw: None, BackgroundTasks=BG, app=types.SimpleNamespace(post=lambda *a, **kw: (lambda f: f)),
            _rework_gate=_rework_gate, _acquire_job_lock=lambda *a: True, run_redo_scenes_batch=None, run_reassemble_only=None)
+exec(cut("_awaiting_payload"), ns2)
+exec(cut("_clear_old_stop"), ns2)   # 2026-12-02: approve_job clears an old stop request (register block 122)
 exec(cut("approve_job"), ns2)
 JOBS["d"] = {"status": "awaiting_approval", "scenes_config": make_job("d", 6, [0, 1, 4, 5]), "scenes": []}
 def approve(approved, redo):

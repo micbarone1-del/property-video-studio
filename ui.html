@@ -602,17 +602,16 @@ let libraryOpen = false;
 async function stopCurrentJob() {
   const jobToStop = activeJobId || currentJobId;
   if (!jobToStop) return;
-  if (!confirm(`Fermare il job ${jobToStop}? I clip già generati verranno mantenuti, quelli in corso verranno persi.`)) return;
+  // 2026-12-02 (register block 122): the clip already sent to the provider is NOT lost: it finishes, is paid for and is kept
+  if (!confirm(`Fermare il job ${jobToStop}? La clip gia' inviata finisce e si paga; le scene successive non partono. Un rifacimento fermato non viene rimontato e aspetta una tua decisione.`)) return;
 
 
   try {
     const res = await authFetch(`/jobs/${jobToStop}/stop`, { method: 'POST' });
-    const data = await res.json();
-    clearInterval(pollTimer);
-    showError(`Job ${jobToStop} fermato. ${data.message || ''}`);
-    progSec.style.display = 'none';
-    genBtn.disabled    = false;
-    genBtn.textContent = 'Genera video';
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { showError(`Fermata non eseguita: ${data.detail || ('errore ' + res.status)}`); return; }
+    // keep following the job: it is not stopped until the clip in progress has finished
+    showError(`Fermata richiesta per il job ${jobToStop}. ${data.message || ''} La pagina continua ad aggiornarsi fino alla fine della clip in corso.`);
   } catch(e) {
     showError(`Errore nel fermare il job: ${e.message}`);
   }
@@ -3324,6 +3323,12 @@ function startPolling(jobId) {
         clearInterval(pollTimer);
         showQcReview(job);
         notifyJobComplete(job.property_name || 'Property — revisione QC richiesta', true);
+        genBtn.disabled    = false;
+        genBtn.textContent = 'Genera video';
+      } else if (job.status === 'stopped') {   // 2026-12-02: the first generation stopped by the operator (the page used to stop polling at the click)
+        clearInterval(pollTimer);
+        showError(job.message || 'Job fermato.');
+        progSec.style.display = 'none';
         genBtn.disabled    = false;
         genBtn.textContent = 'Genera video';
       } else if (job.status === 'failed') {
