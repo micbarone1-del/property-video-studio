@@ -1869,3 +1869,9 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - DEPLOYED with Michele's ok: pull request 10, approved by Opus (SUPERSEDES "NOT merged, NOT deployed" in DOC-2026-12-01l). In production, requests without the key to the five video, clip and photo routes answer 403, direct and over HTTPS. Settings, job states and the manual release mode did not change; no new errors up to the check. Return point 8e5c29b, but going back reopens the problem. NOT run on this version: the 4 checks on iPad and phone. Register block 115.
 - 748be538, before the release: scene 4 was reworked from the page. The stop has no effect on a rework. Recorded cost 1.113 EUR; the new clip was rejected by the QC; the final video was not reassembled; no webhook line in the log. The job waits again for approval. Claude changed nothing.
 - BUILT, not published: a partner downloads a video only after the release. Approved by a new sub-agent, then the tests were made stronger (not reviewed); tested on the fake instance. Register block 116. Waiting for Opus, the merge and a separate release ok.
+
+## 2026-12-02 (DOC-2026-12-02c) - state at the end of the day
+- Production: ca389d0 since 14:25 UTC (return point 4952821). Releases today: 7b1d2e0, 042b4f8, 4952821, ca389d0; each with 0 new Tracebacks.
+- Partner path verified in production with a real listing and our test partner (job 0ad424d8, P1-P6 PASS, 8.95 EUR); verified on the fake instance by fake_partner_e2e (11/11), fake_webhook_fail (10/10), fake_idempotency (10/10). NOT verified with a real Relinx callback.
+- Delivery times now measured per step for every new job (`released_at`, `step_times`); one complete job so far.
+- Watermark exclusion seen working on real marks (18 of 18). Uploads over HTTPS up to 420 MB (nginx).

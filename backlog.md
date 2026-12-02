@@ -1653,3 +1653,15 @@ Decisions and open items:
 - OPEN: in "Dettagli" the listing photos are empty. They come from external addresses (not changed by pull request 10). Cause not known.
 - OPEN, low priority, read and not reproduced: `_save_job` logs a failed write but does not report it, so a release can be lost after a restart. Also, malformed job data can give 500 instead of 400 on the partner download (seen in the review).
 - NEXT after the partner download: uploads over HTTPS (nginx limit, root block for Michele), then protection of `main`.
+
+## 2026-12-02 (DOC-2026-12-02c) - end of day
+- CLOSED in code and deployed (ca389d0): the operator page updates the status with "Dettagli" open; progress messages count scenes from 1 (register blocks 135-137). OPEN: Michele's check on the real page during a generation.
+- CLOSED and deployed (4952821): release time and time per step (`released_at`, `kpi_stats.step_times`, `python3 kpi_stats.py JOBS_DIR`). First real data (job 0ad424d8): automatic 23.2 min, operator 4.5 min (register block 134).
+- CLOSED: paid end-to-end partner test, P1-P6 PASS, 8.95 EUR (register block 134). Limit: public site photos (1024x768), not Relinx originals.
+- CLOSED: nginx upload limit 420 MB on the HTTPS API (register block 137). NEXT: protection of `main`; then the proposals on the operator key and port 8000 (no firewall change without Michele's ok).
+- DECIDED (Michele): delivery promised to Relinx "within 2 working days" while the release is manual; pilot 1 agency, 2 videos a day. Relinx message drafted and kept by Claude (not in the repo); Michele sends a short version once the flow is sure.
+- DECIDED (Michele): videos belong to the agency, which pays; Relinx will send its existing data release (date unknown).
+- OPEN, feature (Michele, extends "watermark/logo come funzione" of 2026-11-17): handling of banners and watermarks in the generation. Today the photos are excluded. Real case: Thrinakie listing 2, "idealista" on 15 of 17 photos, the job fails "0 foto utilizzabili".
+- WATCH, no change: watermark false alarms. On 2026-12-02 the judge was right on 18 of 18 photos (the 3 doubted photos have a faint mark).
+- OPEN, decision for Michele: the partner limit per agency in production is 20 a day (raised for the pilot); the value agreed with Relinx is 2.
+- OPEN, existed before: test_editjob_race.js and test_preview_proxy fail on main; the operator page in "light" mode does not update links and the "Automatico" column until the panel is closed (by design).
