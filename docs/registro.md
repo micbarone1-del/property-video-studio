@@ -409,3 +409,10 @@ Difetti gia' presenti, trovati dal sotto-agente e controllati nel codice:
 - Dopo: produzione a 7b1d2e0, nuovo processo avviato alle 08:55:29 UTC, HTTP 200, conteggi dei job invariati; `api_server.py`, `operator_page.html`, `ui.html`, `media_links.js` identici a main; Traceback nel log ancora 2 (gli stessi di prima).
 - Richieste senza chiave: health 200, `/jobs/...` 403, download partner 401. La regola "download solo dopo il rilascio" non e' provata in produzione (servirebbe la chiave di un partner): la prova e' nei test PD1-PD13 e sull'istanza finta (blocchi 115-116).
 - Risposte di Michele: 1 link stabili rinviati (riparlarne se "Guarda" torna lento); 2 si' alla scritta "foto non piu' disponibile"; 3 si' alla fermata vera per tutti i job tranne i video partner gia' rilasciati, senza avvisare Relinx perche' per Relinx non cambia nulla; i video partner gia' rilasciati restano con v1/v2 (in attesa di Relinx).
+
+### Blocco 121 - 2026-12-02 - "foto non piu' disponibile" (punto 2 di Michele)
+- LETTURA breve: le foto dell'annuncio si vedono solo nella sezione Input di "Dettagli" (`operator_page.html`, `inputBlock`); nessun'altra pagina le mostra (ricerca di `photo_audit`, `referrerpolicy`, `onerror` in tutte le pagine e gli script). Prima una foto che il sito dell'agenzia non serve piu' veniva solo nascosta (`visibility:hidden`). Si estende la stessa funzione: nessun modulo, interruttore o costante nuovi.
+- Modifica: una foto dell'annuncio che non si carica viene sostituita da un riquadro della stessa misura con "foto non più disponibile". Le foto delle scene (copie nostre, link firmati di `media_links.js`) restano come prima. Nessun cambio lato server, niente che Relinx veda.
+- Test: `node test_missing_photo.js` 7 PASS / 0 FAIL; sulla pagina di prima il test fallisce (MP0). `test_operator_inbox.py` 23 PASS / 0 FAIL.
+- Revisione: sotto-agente nuovo, APPROVE, nessuna modifica richiesta (nota estetica: il riquadro di una foto scartata non e' attenuato, la ragione in rosso resta).
+- Non provato in un browser vero: Michele lo vede in "Dettagli" di c032532b dopo il rilascio.

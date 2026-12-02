@@ -1,0 +1,24 @@
+// test_missing_photo.js - 2026-12-02: a listing photo the agency's site no longer serves shows "foto non più disponibile" (operator_page.html). Run: node test_missing_photo.js
+const fs = require('fs'), vm = require('vm');
+let fails = 0;
+const check = (n, ok, info) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  -- ' + JSON.stringify(info))); if (!ok) fails++; };
+const html = fs.readFileSync(process.env.OPERATOR_PAGE || 'operator_page.html', 'utf8');
+const grab = name => { const i = html.indexOf('function ' + name + '('); if (i < 0) return ''; let d = 0, j = html.indexOf('{', i); for (; j < html.length; j++) { if (html[j] === '{') d++; else if (html[j] === '}' && --d === 0) break; } return html.slice(i, j + 1); };
+const src = ['esc', 'photoGone', 'inputBlock'].map(grab);
+check('MP0 functions found in the page', src.every(Boolean), src.map(s => s.length));
+const made = [];
+const ctx = { document: { createElement: t => { const e = { tagName: t, className: '', textContent: '' }; made.push(e); return e; } }, INPUT: {} };
+vm.createContext(ctx); vm.runInContext(src.join('\n') + '\nthis.photoGone = photoGone; this.inputBlock = inputBlock;', ctx);
+ctx.INPUT.j1 = { listing_url: 'https://x', photos_total: 2, photo_audit: [{ n: 1, url: 'https://a/1.jpg', category: 'living' }, { n: 2, url: 'https://a/2.jpg', category: 'kitchen', excluded: 'illustrazioni o render' }], scenes: [{ i: 0, category: 'living' }], narration_text: 't' };
+const h = ctx.inputBlock('j1');
+const inputImgs = h.match(/<img[^>]*src="https:\/\/a\/[^"]*"[^>]*>/g) || [];
+check('MP1 each listing photo calls photoGone when it fails to load', inputImgs.length === 2 && inputImgs.every(t => t.includes('onerror="photoGone(this)"')), inputImgs);
+check('MP2 listing photos no longer just hide themselves', !inputImgs.some(t => t.includes('visibility')), inputImgs);
+const sceneImg = (h.match(/<img[^>]*data-media="\/jobs\/j1\/image\/0"[^>]*>/) || [''])[0];
+check('MP3 scene photos (our own copies) keep their old behaviour', sceneImg.includes("this.style.visibility='hidden'") && !sceneImg.includes('photoGone'), sceneImg);
+let replaced = null; const img = { replaceWith: e => { replaced = e; } };
+ctx.photoGone(img);
+check('MP4 a failed photo is replaced by a box saying "foto non più disponibile"', replaced && replaced.tagName === 'div' && replaced.className === 'gone' && replaced.textContent === 'foto non più disponibile', replaced);
+check('MP5 the excluded-photo reason stays visible', h.includes('<div class="why">illustrazioni o render</div>'), h.slice(0, 400));
+check('MP6 the box has a style of its own (same size as a photo)', /\.ph \.gone \{[^}]*width:96px; height:72px/.test(html));
+console.log('FAILURES: ' + fails); process.exit(fails ? 1 : 0);
