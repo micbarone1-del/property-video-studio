@@ -29,7 +29,7 @@ check('PR2 costCell: the cost, or a dash', ctx.costCell({ cost_eur: 2.5 }) === '
   await ctx.loadLight();
   check('PR8 an error is shown, nothing else changes', els['err'].textContent.includes('rete') && els['stc-a'].innerHTML.includes('st-running'));
   const ld = grab('load');
-  check('PR9 load() builds the status and cost cells with the same functions and ids', ld.includes("'<td id=\"stc-' + esc(j.job_id) + '\">' + statusCell(j)") && ld.includes("<td id=\"cst-' + esc(j.job_id) + '\">' + costCell(j)"), ld.slice(0, 200));
-  check('PR10 every 15 s: full load with no panel open, otherwise the light update', /setInterval\(function \(\) \{ if \(Object\.keys\(OPEN\)\.some\(function \(k\) \{ return OPEN\[k\]; \}\)\) loadLight\(\); else load\(\); \}, 15000\)/.test(html));
+  check('PR9 load() builds the status and cost cells with the same functions and ids', ld.includes("'<td id=\"stc-' + j.job_id + '\">' + statusCell(j)") && ld.includes("<td id=\"cst-' + j.job_id + '\">' + costCell(j)"), ld.slice(0, 200));
+  check('PR10 every 15 s: full load unless a panel is open AND still on the page (a panel hidden by a filter does not block the full refresh)', html.includes("setInterval(function () { if (Object.keys(OPEN).some(function (k) { return OPEN[k] && document.getElementById('rev-' + k); })) loadLight(); else load(); }, 15000)"));
   console.log('FAILURES: ' + fails); process.exit(fails ? 1 : 0);
 })();

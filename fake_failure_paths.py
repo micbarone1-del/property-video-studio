@@ -254,13 +254,13 @@ def main(argv):
             def resume():
                 return requests.post(BASE + "/jobs/%s/resume-interrupted" % jid, headers=OPH, timeout=30).status_code
 
-            m = stop_at(1)
+            m = stop_at(2)   # 2026-12-02: messages count from 1 (block 135); before: one less, with the 0-based text
             check("T4a the partner job is stopped on disk", m.get("status") == "stopped", m.get("status"))
             check("T4b one operator mail for the stop", told() == 1, told())
             check("T4c the partner sees processing, no webhook, no failure fields", partner_view(jid).get("status") == "processing"
                   and "failure_code" not in partner_view(jid) and not [x for x in hooks if x.get("id") == jid], partner_view(jid))
             sc = resume()
-            m = stop_at(3)
+            m = stop_at(4)   # 2026-12-02: before: one less, with the 0-based text
             check("T4d resumed and stopped again: one more mail, not more", sc == 200 and m.get("status") == "stopped" and told() == 2, (sc, m.get("status"), told()))
             sc = resume()
             m = wait_final(jid)

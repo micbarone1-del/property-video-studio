@@ -11,4 +11,6 @@ check("PN2 none counts from 0 or with total n-1", not [m for m in msgs if "{i} o
 check("PN3 all say {i+1} of {n} (scena {i+1}", all("{i+1} of {n} (scena {i+1}" in m[1] for m in msgs), msgs)
 fsr = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_stop_resume.py"), encoding="utf-8").read()
 check("PN4 fake_stop_resume waits for the SECOND clip with the new numbering", '"video clip 2 of"' in fsr and '"video clip 1 of"' not in fsr)
+ffp = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_failure_paths.py"), encoding="utf-8").read()
+check("PN5 fake_failure_paths T4 stops during the 2nd and the 4th clip with the new numbering", "m = stop_at(2)" in ffp and "m = stop_at(4)" in ffp and "stop_at(1)" not in ffp and "stop_at(3)" not in ffp)
 print("FAILS", FAILS); sys.exit(1 if FAILS else 0)

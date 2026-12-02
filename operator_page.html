@@ -297,8 +297,8 @@ async function load() {
     const shown = FILTER === 'waiting' ? d.jobs.filter(j => j.stops || j.needs_operator) : FILTER === 'review' ? d.jobs.filter(j => j.review_pending) : d.jobs;
     document.getElementById('rows').innerHTML = shown.map(j =>
       '<tr><td>' + nameCell(j) + '</td>' +
-      '<td id="stc-' + esc(j.job_id) + '">' + statusCell(j) + '</td>' +
-      '<td>' + autoCell(j) + '</td><td id="cst-' + esc(j.job_id) + '">' + costCell(j) + '</td></tr>').join('');
+      '<td id="stc-' + j.job_id + '">' + statusCell(j) + '</td>' +
+      '<td>' + autoCell(j) + '</td><td id="cst-' + j.job_id + '">' + costCell(j) + '</td></tr>').join('');
     Object.keys(OPEN).forEach(id => { if (OPEN[id]) paintRev(id); });
   } catch (e) { document.getElementById('err').textContent = 'Errore: ' + e.message; }
 }
@@ -434,7 +434,7 @@ function kpiRoute() {
 window.addEventListener('hashchange', function () { kpiRoute(); if (!kpiParse(location.hash)) kpiPaintStrip(); });
 kpiRoute();
 kpiPaintStrip(); setInterval(kpiPaintStrip, 60000);
-load(); setInterval(function () { if (Object.keys(OPEN).some(function (k) { return OPEN[k]; })) loadLight(); else load(); }, 15000);   // 2026-11-09: no full refresh while a panel is open (it reset the choices and the video); 2026-12-02: the status still updates (loadLight)
+load(); setInterval(function () { if (Object.keys(OPEN).some(function (k) { return OPEN[k] && document.getElementById('rev-' + k); })) loadLight(); else load(); }, 15000);   // 2026-11-09: no full refresh while a panel is open (it reset the choices and the video); 2026-12-02: the status still updates (loadLight)
 </script>
 </body>
 </html>
