@@ -30,6 +30,11 @@ if fn:
     check("K5 order and length are the page's", [s["scene_id"] for s in out] == ["sc_b", "sc_a", "sc_new"])
     check("K6 the saved list is not changed", old[0]["caption"] == "a" and "duration" not in old[1])
     check("K7 no saved list / scenes without id: the page's list as it is", keep(None, sent) == sent and keep(old, [{"caption": "x"}]) == [{"caption": "x"}])
+    lold = [{"scene_id": "sc_l", "pov_movement": "walk_in", "learn_applied": "r1", "learn_prev_move": "orbit", "depth": "deep"}]
+    same = keep(lold, [{"scene_id": "sc_l", "pov_movement": "walk_in"}])[0]
+    changed = keep(lold, [{"scene_id": "sc_l", "pov_movement": "pan_left"}])[0]
+    check("K13 the learning marks stay when the movement is the same, and go when the operator picked another movement (Opus review)",
+          same.get("learn_applied") == "r1" and "learn_applied" not in changed and "learn_prev_move" not in changed and changed.get("depth") == "deep", (same, changed))
 def body(name):
     f = next(n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
     return ast.get_source_segment(src, f)

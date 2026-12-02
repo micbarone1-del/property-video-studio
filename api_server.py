@@ -2934,7 +2934,15 @@ def _keep_scene_fields(old_cfg, new_cfg):
     out = []
     for s in new_cfg or []:
         old = by_id.get(s.get("scene_id")) if isinstance(s, dict) else None
-        out.append({**old, **s} if old else s)
+        if not old:
+            out.append(s)
+            continue
+        merged = {**old, **s}
+        if "pov_movement" in s and s.get("pov_movement") != old.get("pov_movement"):
+            # Opus review of PR 22: the operator chose another movement -> the learning loop's marks no longer describe this scene (its measure would be wrong)
+            merged.pop("learn_applied", None)
+            merged.pop("learn_prev_move", None)
+        out.append(merged)
     return out
 
 

@@ -29,7 +29,7 @@ function el(tag) {
     querySelectorAll(sel) { return sel === '.scene-card' ? this.children.filter(c => String(c.className).startsWith('scene-card')) : []; } };
 }
 function stub() { const f = function () { return ''; }; f.style = {}; f.dataset = {}; f.classList = { add() {}, remove() {} }; f.textContent = ''; f.innerHTML = ''; f.scrollIntoView = f.setAttribute = f.removeAttribute = f.appendChild = f.addEventListener = () => {}; f.querySelector = () => null; f.querySelectorAll = () => []; return f; }   // a page element or helper this test does not need
-const names = ['saveSceneData', 'renderScenes', 'removeScene', 'moveScene', 'getScenesConfig', 'showResult'];
+const names = ['saveSceneData', 'renderScenes', 'removeScene', 'moveScene', 'getScenesConfig', 'showResult', 'adoptSceneIds'];
 const src = names.map(grab);
 check('SC0 the page functions are found', src.every(Boolean), src.map(s => s.length));
 const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRangeForTier: () => ({ min: 5, max: 10, step: 1, def: 5, minLabel: '5', maxLabel: '10' }),
@@ -83,4 +83,10 @@ c2.querySelector('.sc-wm-warn').dataset.wm = '1'; new Function(box.onchangeSrc).
 check('SC11b a photo WITH a watermark: unticking shows it, ticking hides it', w2.hidden === false && (new Function(box.onchangeSrc).call({ checked: true, closest: () => c2 }), w2.hidden === true));
 run('completedScenes = [{index: 0, video: "ok"}, {index: 1, video: "fail"}, {index: 2, video: "ok"}];'); tryRun(() => ctx.T.removeScene(0));
 check('SC12 removing scene 1 of a finished job moves the scene statuses with their photos', vm.runInContext('JSON.stringify(completedScenes.map(s => [s.index, s.video]))', ctx) === '[[0,"fail"],[1,"ok"]]', vm.runInContext('JSON.stringify(completedScenes)', ctx));
+run('sceneUserData = {0: {caption: "A"}, 1: {caption: "B"}, 2: {caption: "C"}};');   // a FIRST generation: the page has no ids yet
+tryRun(() => ctx.T.adoptSceneIds([{ scene_id: 'sc_1' }, { scene_id: 'sc_2' }, { scene_id: 'sc_3' }]));
+check('SC13 after a first generation the page takes the ids from the server (data AND cards on the page), so "Rifai" sends them (Opus review)', cfg() === 'A:sc_1:5 B:sc_2:5 C:sc_3:5', cfg());
+tryRun(() => ctx.T.adoptSceneIds([{ scene_id: 'x' }, { scene_id: 'y' }]));
+check('SC14 a server list of another length is ignored; an id already known is never replaced', cfg() === 'A:sc_1:5 B:sc_2:5 C:sc_3:5', cfg());
+check('SC15 the polling takes the ids when the job is done or waits for review', /if \(job\.status === 'done' \|\| job\.status === 'awaiting_approval'\) adoptSceneIds\(job\.scenes_config\)/.test(html));
 console.log('FAILURES: ' + fails); process.exit(fails ? 1 : 0);
