@@ -1457,6 +1457,7 @@ async def resync_draft(
         actual_monthly_jobs=rolling_jobs,
     )
 
+    scenes_config = _keep_scene_fields(job.get("scenes_config"), scenes_config)   # 2026-12-02: what the page does not send is not erased
     job["scenes_config"] = scenes_config
     job["total_scenes"]  = len(images)
     job["cost_estimate"] = format_cost_display(cost_estimate)
@@ -2922,6 +2923,19 @@ def _clear_old_stop(job_id: str):
     job.pop("cancel_requested", None)
     if job.get("status") != "awaiting_approval" and job.get("awaiting_scenes"):
         job["awaiting_scenes"] = _awaiting_payload([], [], [])
+
+
+def _keep_scene_fields(old_cfg, new_cfg):
+    """2026-12-02 (register blocks 141-142): the main page sends only the fields it shows (caption, voiceover, duration, space_type, pov_movement,
+    remove_watermark, scene_id). For every received scene whose scene_id is already saved, the saved fields the page did not send come back (category,
+    anchor, anchor_side, depth, overlay_detected...); the fields the page sent win. A new scene inherits nothing. Order and length are the page's.
+    Before, a rework from the main page erased them (real jobs 748be538, 575efc11)."""
+    by_id = {s.get("scene_id"): s for s in (old_cfg or []) if isinstance(s, dict) and s.get("scene_id")}
+    out = []
+    for s in new_cfg or []:
+        old = by_id.get(s.get("scene_id")) if isinstance(s, dict) else None
+        out.append({**old, **s} if old else s)
+    return out
 
 
 def _review_list_by_ids(awaiting, old_cfg: list, new_cfg: list) -> dict:
@@ -4738,6 +4752,7 @@ async def redo_scenes_batch(
         import clip_provenance as _cp
         _cp.freeze_ids(job_dir, job.get("scenes_config", []))   # 2026-11-30: bind OLD scenes to their clips BEFORE the new list replaces it
         job["awaiting_scenes"] = _review_list_by_ids(job.get("awaiting_scenes"), job.get("scenes_config"), new_scenes_config)
+        new_scenes_config = _keep_scene_fields(job.get("scenes_config"), new_scenes_config)   # 2026-12-02: what the page does not send is not erased
         job["scenes_config"] = new_scenes_config
         job["total_scenes"]  = len(new_scenes_config)
         _clear_old_stop(job_id)

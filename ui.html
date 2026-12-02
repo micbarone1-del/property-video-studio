@@ -1369,6 +1369,7 @@ async function editJob(jobId, baseJobId) {
         // unchecked even when the backend (e.g. the URL scraper) had
         // correctly set it to true - the value just never made it into the UI.
         remove_watermark: scene.remove_watermark || false,
+        overlay_detected: !!scene.overlay_detected,   // 2026-12-02: the selection saw a watermark / logo on this photo (warning on the card)
       };
     }
 
@@ -2159,7 +2160,7 @@ function onDrop(event, targetIndex) {
   Object.assign(sceneUserData, newUserData);
 
 
-  renderScenes();
+  renderScenes(true);       // 2026-12-02: the cards were saved above and the entries reordered: draw from the data
   updateCostEstimate();
 }
 
@@ -2187,7 +2188,7 @@ function moveScene(i, d) {
     if (hj) st.add(i);
     if (hi) st.add(j);
   });
-  renderScenes();
+  renderScenes(true);       // 2026-12-02: the cards were saved above and the entries swapped: draw from the data
   updateCostEstimate();
 }
 
@@ -2208,6 +2209,7 @@ function addMoreScenes(input) {
 
 
 function removeScene(i) {
+  saveSceneData();          // 2026-12-02: keep what was typed on the cards BEFORE the entries are shifted
   files.splice(i, 1);
   // BUG FIXED: previously only deleted index i's data without shifting
   // subsequent scenes' data down, so scene i+1's caption/settings stayed
@@ -2236,7 +2238,7 @@ function removeScene(i) {
   };
   if (typeof newlyAddedSceneIndices !== 'undefined') reindexSet(newlyAddedSceneIndices);
   if (typeof durationChangedSceneIndices !== 'undefined') reindexSet(durationChangedSceneIndices);
-  renderScenes();
+  renderScenes(true);
   updateCostEstimate();
 }
 
@@ -2415,7 +2417,11 @@ function onTierChange(tier) {
 function saveSceneData() {
   [...scenesCont.querySelectorAll('.scene-card')].forEach(card => {
     const i = parseInt(card.dataset.index);
-    sceneUserData[i] = {
+    // 2026-12-02 (block 142): MERGE into what is known about the scene. Before, the whole entry was replaced by the card's inputs only, so the scene id
+    // (and anything else not shown on the card, e.g. the watermark finding) was lost at every new drawing of the cards: a rework then sent scenes without id.
+    const prev = sceneUserData[i] || {};
+    sceneUserData[i] = { ...prev,
+      scene_id:     card.dataset.sceneId || prev.scene_id || null,
       caption:      card.querySelector('.sc-caption')?.value || '',
       voiceover:    card.querySelector('.sc-voiceover')?.value || '',
       duration:     card.querySelector('.sc-duration')?.value || '5',
@@ -2428,8 +2434,10 @@ function saveSceneData() {
 }
 
 
-function renderScenes() {
-  saveSceneData();
+function renderScenes(fromData) {
+  // fromData (2026-12-02, block 142): the caller has ALREADY saved the cards and then moved/removed entries in sceneUserData; reading the old cards again
+  // here would put every setting back at its old position (a removed or moved scene's settings slid onto the wrong photo).
+  if (!fromData) saveSceneData();
   const _durRange = getDurationRangeForTier(document.getElementById('model-tier')?.value || 'luma');
   genBtn.disabled = files.length === 0;
   // Show/hide add scene button
@@ -2559,9 +2567,10 @@ function renderScenes() {
         </div>
         <div style="margin-top:8px">
           <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;cursor:pointer">
-            <input type="checkbox" class="sc-remove-watermark" ${saved.remove_watermark ? 'checked' : ''} />
+            <input type="checkbox" class="sc-remove-watermark" ${saved.remove_watermark ? 'checked' : ''} onchange="const w = this.closest('.scene-card').querySelector('.sc-wm-warn'); if (w) w.hidden = this.checked;" />
             Rimuovi watermark/logo da questa foto
           </label>
+          <div class="sc-wm-warn" style="color:#b91c1c;font-size:.8rem;font-weight:600;margin-top:4px" ${saved.overlay_detected && !saved.remove_watermark ? '' : 'hidden'}>⚠ Questa foto ha una filigrana o un logo e la rimozione è spenta: comparirà nel video.</div>
         </div>
       </div>
       ${reworkPanel}`;
@@ -3539,12 +3548,13 @@ function showResult(jobId, propName, scenes, realSceneCount, ttsFailures) {
   // falling back to the old (imperfect) logic only if it truly isn't.
   // CRITICAL: Reset ALL rework panel open states before re-rendering.
   // Without this, stale rework_open=true causes next "Genera video" to redo everything.
+  saveSceneData();          // 2026-12-02: keep what is on the cards, THEN close the panels (before, the new drawing read the open panels again)
   Object.keys(sceneUserData).forEach(i => {
     if (sceneUserData[i]) sceneUserData[i].rework_open = false;
   });
   if (scenes && scenes.length) {
     completedScenes = scenes;
-    renderScenes();
+    renderScenes(true);
   }
   // media_links.js turns data-media into a temporary link, and removes the old address when the file is another one
   const pv = document.getElementById('video-preview'), dl = document.getElementById('download-link');

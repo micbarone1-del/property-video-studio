@@ -1,0 +1,64 @@
+// test_scene_cards.js - 2026-12-02 (register blocks 141-142): the scene cards of ui.html keep each scene's id and settings when the cards are drawn again,
+// when a scene is removed or moved, and after a generation; a photo with a watermark whose removal is off shows a warning. Runs the REAL page functions
+// on a tiny fake DOM (no browser, no network). Run: node test_scene_cards.js
+const fs = require('fs'), vm = require('vm');
+let fails = 0;
+const check = (n, ok, info) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  -- ' + JSON.stringify(info))); if (!ok) fails++; };
+const html = fs.readFileSync(process.env.UI_PAGE || 'ui.html', 'utf8');
+const grab = n => { let i = html.indexOf('async function ' + n + '('); if (i < 0) i = html.indexOf('function ' + n + '('); if (i < 0) return ''; let d = 0, j = html.indexOf('{', i); for (; j < html.length; j++) { if (html[j] === '{') d++; else if (html[j] === '}' && --d === 0) break; } return html.slice(i, j + 1); };
+function el(tag) {
+  return { tagName: tag, children: [], dataset: {}, style: {}, attrs: {}, classList: { contains: () => false, add() {}, remove() {} },
+    setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {},
+    get innerHTML() { return this._h || ''; }, set innerHTML(v) { this._h = v; if (v === '') this.children = []; },
+    querySelector(sel) {
+      const cls = sel.replace('.', ''), h = this._h || '';
+      const ta = new RegExp('<textarea[^>]*class="[^"]*\\b' + cls + '\\b[^"]*"[^>]*>([\\s\\S]*?)</textarea>').exec(h);
+      if (ta) return { value: ta[1], style: {} };
+      const any = new RegExp('<(input|select|div|span)[^>]*class="[^"]*\\b' + cls + '\\b[^"]*"[^>]*>').exec(h);
+      if (!any) return null;
+      const v = /value="([^"]*)"/.exec(any[0]);
+      return { value: v ? v[1] : '', checked: /\schecked\b/.test(any[0]), hidden: /\shidden\b/.test(any[0]), tag: any[1], style: {}, classList: { add() {}, remove() {} } };
+    },
+    querySelectorAll(sel) { return sel === '.scene-card' ? this.children.filter(c => String(c.className).startsWith('scene-card')) : []; } };
+}
+function stub() { const f = function () { return ''; }; f.style = {}; f.dataset = {}; f.classList = { add() {}, remove() {} }; f.textContent = ''; f.innerHTML = ''; f.scrollIntoView = f.setAttribute = f.removeAttribute = f.appendChild = f.addEventListener = () => {}; f.querySelector = () => null; f.querySelectorAll = () => []; return f; }   // a page element or helper this test does not need
+const names = ['saveSceneData', 'renderScenes', 'removeScene', 'moveScene', 'getScenesConfig', 'showResult'];
+const src = names.map(grab);
+check('SC0 the page functions are found', src.every(Boolean), src.map(s => s.length));
+const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRangeForTier: () => ({ min: 5, max: 10, step: 1, def: 5, minLabel: '5', maxLabel: '10' }),
+  spaceLabel: x => x, updateCostEstimate() {}, esc: x => String(x) };
+ctx.document = { getElementById: () => el("x"), createElement: el };
+vm.createContext(ctx);
+vm.runInContext('var scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
+  'var newlyAddedSceneIndices = new Set(), durationChangedSceneIndices = new Set(), contentChangedSceneIndices = new Set();', ctx);
+let code = src.join('\n') + '\nthis.T = {' + names.join(',') + '};';
+for (let k = 0; k < 60; k++) {          // anything else the page functions call is a no-op here
+  try { vm.runInContext(code, ctx); break; } catch (e) { const m = /(\w+) is not defined/.exec(e.message); if (!m) throw e; ctx[m[1]] = stub(); }
+}
+const tryRun = (f) => { for (let k = 0; k < 60; k++) { try { return f(); } catch (e) { const m = /(\w+) is not defined/.exec(e.message); if (!m) throw e; ctx[m[1]] = stub(); } } };
+const run = (setup) => {
+  vm.runInContext('scenesCont = document.createElement("div"); files = [{}, {}, {}]; currentJobId = null;' +
+    'sceneUserData = {0: {caption: "A", scene_id: "sc_a", duration: "5"}, 1: {caption: "B", scene_id: "sc_b", duration: "6"}, 2: {caption: "C", scene_id: "sc_c", duration: "7"}};', ctx);
+  if (setup) vm.runInContext(setup, ctx);
+  tryRun(() => ctx.T.renderScenes());
+};
+const cfg = () => ctx.T.getScenesConfig().map(s => s.caption + ':' + s.scene_id + ':' + s.duration).join(' ');
+
+run(); tryRun(() => ctx.T.renderScenes());
+check('SC1 drawing the cards again keeps every scene id and setting', cfg() === 'A:sc_a:5 B:sc_b:6 C:sc_c:7', cfg());
+run(); tryRun(() => ctx.T.removeScene(0));
+check('SC2 removing scene 1 leaves B and C with THEIR ids and settings (before: settings slid by one, ids lost)', cfg() === 'B:sc_b:6 C:sc_c:7', cfg());
+run(); tryRun(() => ctx.T.moveScene(0, 1));
+check('SC3 moving scene 1 down moves its settings with the photo', cfg() === 'B:sc_b:6 A:sc_a:5 C:sc_c:7', cfg());
+run('sceneUserData[1].rework_open = true;'); tryRun(() => ctx.T.showResult('j', 'p', [{ index: 0 }, { index: 1 }, { index: 2 }], 3, []));
+check('SC4 after a generation the cards keep their ids and every rework panel is closed (a stale open panel redid scenes)',
+  cfg() === 'A:sc_a:5 B:sc_b:6 C:sc_c:7' && Object.values(ctx.sceneUserData || vm.runInContext('sceneUserData', ctx)).every(d => !d.rework_open), [cfg(), vm.runInContext('JSON.stringify(sceneUserData)', ctx)]);
+run('sceneUserData[0].overlay_detected = true; sceneUserData[0].remove_watermark = false; sceneUserData[1].overlay_detected = true; sceneUserData[1].remove_watermark = true;');
+const cards = vm.runInContext('scenesCont.querySelectorAll(".scene-card")', ctx);
+const warn = i => cards[i].querySelector('.sc-wm-warn');
+check('SC5 a photo with a watermark and removal OFF shows the warning', warn(0) && !warn(0).hidden, warn(0));
+check('SC6 with removal ON, or no watermark found, the warning is hidden', warn(1) && warn(1).hidden && warn(2) && warn(2).hidden, [warn(1), warn(2)]);
+check('SC7 the checkbox switches the warning when it is changed', /class="sc-remove-watermark"[^>]*onchange="[^"]*sc-wm-warn/.test(html));
+tryRun(() => ctx.T.renderScenes());
+check('SC8 the watermark finding survives a new drawing of the cards', vm.runInContext('sceneUserData[0].overlay_detected === true', ctx));
+console.log('FAILURES: ' + fails); process.exit(fails ? 1 : 0);
