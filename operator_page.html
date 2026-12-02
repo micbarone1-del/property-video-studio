@@ -42,6 +42,7 @@
   .ph img { width:96px; height:72px; object-fit:cover; border-radius:5px; display:block; background:var(--line); }
   .ph.ex img { opacity:.45; }
   .ph .why { color:var(--bad); }
+  .ph .gone { width:96px; height:72px; border-radius:5px; background:var(--line); display:flex; align-items:center; justify-content:center; text-align:center; font-size:10.5px; color:var(--mute); padding:4px; box-sizing:border-box; }
   .desc { white-space:pre-wrap; font-size:13px; max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:6px; }
   details { margin-top:6px; } summary { cursor:pointer; color:var(--mute); }
   .go { background:var(--run); color:#fff; border-color:var(--run); }
@@ -144,6 +145,8 @@ async function loadInput(id) {
   try { INPUT[id] = await api('/operator/job/' + id + '/input'); paintRev(id); }
   catch (e) { INPUT[id] = { error: e.message }; paintRev(id); }
 }
+// 2026-12-02 (Michele): listing photos live on the agency's site; when it no longer serves one, say so instead of an empty space
+function photoGone(img) { const d = document.createElement('div'); d.className = 'gone'; d.textContent = 'foto non più disponibile'; img.replaceWith(d); }
 function inputBlock(id) {
   const d = INPUT[id]; if (!d) return '<div class="mute">carico input...</div>';
   if (d.error) return '<div class="mute">input non disponibile: ' + esc(d.error) + '</div>';
@@ -151,7 +154,7 @@ function inputBlock(id) {
   let h = '<details open><summary>Input: annuncio e foto</summary>';
   h += d.listing_url ? '<div><a href="' + esc(d.listing_url) + '" target="_blank" rel="noopener">Apri l\'annuncio originale</a></div>' : '<div class="mute">link all\'annuncio non ricevuto</div>';
   h += '<div class="mute">foto trovate: ' + (d.photos_total != null ? d.photos_total : (d.photo_audit || []).length) + (exTxt ? ' - scartate: ' + esc(exTxt) : '') + '</div>';
-  h += (d.photo_audit || []).map(a => '<div class="ph' + (a.excluded ? ' ex' : '') + '"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(a.url) + '" onerror="this.style.visibility=\'hidden\'"><div>' + (a.n || '') + '. ' + esc(a.category || '') + (a.render ? ' (render)' : '') + '</div>' + (a.excluded ? '<div class="why">' + esc(a.excluded) + '</div>' : '') + '</div>').join('');
+  h += (d.photo_audit || []).map(a => '<div class="ph' + (a.excluded ? ' ex' : '') + '"><img loading="lazy" referrerpolicy="no-referrer" src="' + esc(a.url) + '" onerror="photoGone(this)"><div>' + (a.n || '') + '. ' + esc(a.category || '') + (a.render ? ' (render)' : '') + '</div>' + (a.excluded ? '<div class="why">' + esc(a.excluded) + '</div>' : '') + '</div>').join('');
   h += '<details><summary>Testo dell\'annuncio</summary><div class="desc">' + esc(d.description || '') + '</div></details></details>';
   const nsc = (d.scenes || []).length;
   h += '<details open><summary>Output: voce e scene</summary><div class="desc">' + esc(d.narration_text || '(nessuna voce)') + '</div>';
