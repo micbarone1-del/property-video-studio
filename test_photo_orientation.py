@@ -28,7 +28,7 @@ def jpeg(im):
 
 def red_at_bottom(im):
     import photo_format
-    im = im.convert("RGB"); im = im.crop(photo_format.border_box(im, max_frac=0.45)); w, h = im.size   # the fake looks at the photo, not at a white frame
+    im = im.convert("RGB"); im = im.crop(photo_format.border_box(im, max_frac=0.45, soft=3)); w, h = im.size   # the fake looks at the photo, not at a white frame
     bottom = im.crop((0, int(h * 0.9), w, h)).resize((1, 1)).getpixel((0, 0))
     return bottom[0] > 150 and bottom[1] < 100
 
@@ -67,7 +67,7 @@ cases = {
     "http://x/portrait.jpg": upright(600, 800),                                          # 1 portrait, right way up -> out
     "http://x/portrait_sideways.jpg": upright(600, 800).rotate(270, expand=True),        # 2 portrait saved sideways (file is 800x600) -> out
 }
-padded = Image.new("RGB", (1200, 800), (255, 255, 255)); padded.paste(upright(448, 800), (376, 0))   # a portrait photo in a white landscape frame (white on the sides); edges on the 8-px JPEG grid: a blurred edge column makes _edge_trim give up (existing limit)
+padded = Image.new("RGB", (1200, 800), (255, 255, 255)); padded.paste(upright(450, 800), (375, 0))   # a portrait photo in a white landscape frame (white on the sides); the edge is OFF the 8-px JPEG grid: blurred columns (soft edge)
 cases["http://x/portrait_padded.jpg"] = padded
 for u, im in cases.items():
     FILES[u] = jpeg(im)
@@ -117,7 +117,41 @@ api = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_server.
 import re
 pairs = re.findall(r"scraper\.check_photo_orientation[^\n]*\n[^\n]*scraper\.resolve_uncategorized_photos", api)
 check("O17 both workflows (URL and partner) check the orientation right BEFORE the other photo checks", len(pairs) == 2, len(pairs))
+
+# O19-O23 (review, register block 140)
+_orig = (ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views)
+ls.rank_photos_by_quality = lambda cat, lst: lst
+ls.filter_missing_feature_candidates = ls.filter_poor_quality_candidates = ls.order_distinct_views = lambda by: None
+pool = [{"url": "u_portrait", "category": "kitchen", "portrait_rejected": True}, {"url": "u_mark", "category": "kitchen", "overlay_rejected": True},
+        {"url": "u_dup", "category": "kitchen", "duplicate_of": "u_ok"}, {"url": "u_ok", "category": "kitchen"}]
+by = ls._categorize_and_rank_photos(pool, ["kitchen"])
+check("O19 the selection never takes an excluded photo (portrait, watermark/logo, duplicate): only the usable one is a candidate (job 0ad424d8 used a marked kitchen)",
+      [x["url"] for x in by["kitchen"]] == ["u_ok"], [x["url"] for x in by["kitchen"]])
+ls._PHOTO_TURN.clear()
+report = {"candidate_urls": {"kitchen": ["u_sel", "u_portrait", "u_turned"]}, "selected": {"kitchen": [{"url": "u_sel"}]},
+          "photo_audit": [{"url": "u_sel"}, {"url": "u_portrait", "excluded": "foto verticale", "turn": 90}, {"url": "u_turned", "turn": 180}]}
+alt = ls.pick_alternative_photo(report, "kitchen")
+check("O20 the alternative photo of a rework skips excluded photos and takes the turned one", (alt.get("photo") or {}).get("url") == "u_turned", alt)
+check("O21 ... and the turn found at selection time is known again (it lives in the job's report, also after a restart)", ls._PHOTO_TURN.get("u_turned") == 180, ls._PHOTO_TURN)
+ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views = _orig
+ls._PHOTO_TURN.clear(); ls._PHOTO_TURN["http://x/inverted.jpg"] = 180
+MODE["answer"] = "unclear"; ls.check_photo_orientation([{"url": "http://x/inverted.jpg", "category": "living"}]); MODE["answer"] = "auto"
+check("O22 an unclear answer never removes a turn already found (e.g. by another job on the same photo)", ls._PHOTO_TURN.get("http://x/inverted.jpg") == 180)
+wallshot = Image.new("RGB", (800, 600), (150, 150, 150)); ImageDraw.Draw(wallshot).rectangle([0, 360, 800, 600], fill=(220, 20, 20))
+ImageDraw.Draw(wallshot).rectangle([0, 0, 296, 600], fill=(255, 255, 255))                 # a blown-out white wall on ONE side, 37 % of the width
+FILES["http://x/wall.jpg"] = jpeg(wallshot); ph = [{"url": "http://x/wall.jpg", "category": "living"}]
+ls.check_photo_orientation(ph)
+check("O23 a landscape photo with a white wall on ONE side is not measured as portrait (the wide trim needs equal bars on both sides)", not ph[0].get("portrait_rejected"))
 import photo_format
 wall = Image.new("RGB", (800, 600), (250, 250, 250)); ImageDraw.Draw(wall).rectangle([300, 0, 500, 600], fill=(120, 90, 60))
 check("O18 border_box without the new limit is unchanged (default 25 %)", photo_format.border_box(padded) == (0, 0, 1200, 800) and photo_format.border_box(wall)[0] in (0, 300))
+
+ph = [{"url": "v%d" % i, "category": "living", "portrait_rejected": True} for i in range(6)] + [{"url": "h%d" % i, "category": c} for i, c in enumerate(["living", "kitchen"])]
+acc = ls.check_listing_acceptance(ph)
+check("O24 refused with MOST photos portrait: the code and the text Relinx already gets for it (unsupported_format)", not acc["ok"] and acc["code"] == "unsupported_format"
+      and acc["message"] == "Photos are mostly vertical (portrait): this format is not supported at the moment.", acc)
+ph = [{"url": "v%d" % i, "category": "living", "portrait_rejected": True} for i in range(2)] + [{"url": "h%d" % i, "category": c} for i, c in enumerate(["living", "kitchen", "bedrooms"])]
+acc = ls.check_listing_acceptance(ph)
+check("O25 refused with FEW portrait photos: insufficient_photos as before, the reasons list 'foto verticale'", not acc["ok"] and acc["code"] == "insufficient_photos" and "2 foto verticale" in acc["message"], acc.get("message"))
+check("O26 api_server's job-level vote uses the same text", "_msg = scraper.PORTRAIT_REFUSAL_MESSAGE" in api)
 print("FAILS", FAILS); sys.exit(1 if FAILS else 0)

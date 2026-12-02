@@ -2504,7 +2504,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             job_format = _decide_job_format_from_bytes([p.read_bytes() for p in valid_img_paths])
             if job_format == "portrait":   # 2026-11-17 (Michele): portrait is not supported for partner jobs: a clear refusal, not a video that hallucinates
                 shutil.rmtree(str(job_dir), ignore_errors=True)
-                _msg = "Photos are mostly vertical (portrait): this format is not supported at the moment."
+                _msg = scraper.PORTRAIT_REFUSAL_MESSAGE   # 2026-12-02: one text, shared with the acceptance rule (check_listing_acceptance)
                 JOBS[job_id].update({"status": "failed", "message": _msg, "failure_code": "unsupported_format", "failure_public_message": _msg})
                 _save_job(job_id)
                 await _send_partner_webhook(job_id, "failed")

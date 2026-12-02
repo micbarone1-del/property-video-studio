@@ -250,7 +250,8 @@ def build_photo_audit(photos: list) -> list:
                     "category_from_page": p.get("category_page") or p.get("category_before_source"),
                     "source": p.get("category_source") or "partner_or_page", "excluded": photo_exclusion(p),
                     "quality": p.get("quality"), "sharp": p.get("sharp"), "label_conflict": p.get("label_conflict"), "render_accepted": bool(p.get("render_accepted")),
-                    "render_second_look": p.get("render_second_look")})
+                    "render_second_look": p.get("render_second_look"),
+                    "turn": p.get("orientation_turn") or None})      # 2026-12-02: degrees the photo is turned by (read back by pick_alternative_photo after a restart)
     return out
 
 
@@ -418,6 +419,14 @@ def check_listing_acceptance(photos: list) -> dict:
     if excl:
         msg += " Foto escluse: " + ", ".join(f"{n} {r}" for r, n in sorted(excl.items(), key=lambda x: -x[1])) + "."
     result["excluded"] = excl
+    # 2026-12-02 (Michele): a listing refused because MOST of its photos are portrait keeps the code and the text Relinx already gets for it
+    # (api_server's job-level vote, "unsupported_format"); only the operator sees the full count above in the log.
+    uniq = {p.get("url"): p for p in photos or [] if p.get("url")}
+    portrait = sum(1 for p in uniq.values() if p.get("portrait_rejected"))
+    if uniq and portrait * 2 > len(uniq):
+        result.update({"ok": False, "code": "unsupported_format", "message": PORTRAIT_REFUSAL_MESSAGE, "detail": msg})
+        log.warning(f"[Scraper] Listing rejected (unsupported_format, {portrait} of {len(uniq)} photos portrait): {msg}")
+        return result
     result.update({"ok": False, "code": "insufficient_photos", "message": msg})
     log.warning(f"[Scraper] Listing rejected (insufficient_photos): {msg}")
     return result
@@ -426,7 +435,8 @@ def check_listing_acceptance(photos: list) -> dict:
 # 2026-11-08 (Michele: "non possiamo avere 2 descrizioni che si possono contraddire"): the separate "furnished or empty" question is GONE.
 # What a photo shows, empty rooms included, comes from the ONE vision answer (_describe_photo): an empty room is "emptyroom", excluded when it has no
 # label from the partner and used when it has one. The refusal message lists the excluded photos (empty rooms included) as it always did.
-ACCEPTANCE_SHORT_REASON = {"insufficient_photos": "foto insufficienti"}
+ACCEPTANCE_SHORT_REASON = {"insufficient_photos": "foto insufficienti", "unsupported_format": "foto verticali"}
+PORTRAIT_REFUSAL_MESSAGE = "Photos are mostly vertical (portrait): this format is not supported at the moment."   # the SAME text as api_server's job-level vote
 
 
 def acceptance_short_reason(acceptance: dict) -> str:
@@ -548,7 +558,7 @@ def try_upgrade_resolution(image_url: str) -> dict:
 # the real GET can still answer 403 ("Bad Parameters"); the original URL is kept in
 # photo["original_url"] and tried second, so one bad upgraded URL no longer fails a job.
 
-def fetch_photo_bytes(url: str, fallback_url: str = None, timeout: int = 20, attempts: int = 1, as_used: bool = True) -> dict:
+def fetch_photo_bytes(url: str, fallback_url: str = None, timeout: int = 20, attempts: int = 1, as_used: bool = True, apply_turn: bool = True) -> dict:
     """Returns {"ok", "content", "url_used", "used_fallback", "error"}.
     2026-11-12 (Michele, listing 105): "content" is the photo AS THE VIDEO WILL USE IT (cut to the video shape, a portrait photo becomes a 16:9 band), because
     this is the ONE place every stage downloads a photo from (classification, duplicates, quality, ranking, room-feature check, scene facts, the download of
@@ -569,7 +579,7 @@ def fetch_photo_bytes(url: str, fallback_url: str = None, timeout: int = 20, att
                     last_error = f"HTTP {resp.status_code}"
                 else:
                     resp.raise_for_status()  # other 4xx -> permanent for this URL
-                    raw = _turned(resp.content, _PHOTO_TURN.get(url))   # 2026-12-02: a photo found turned is turned back BEFORE any stage sees it
+                    raw = _turned(resp.content, _PHOTO_TURN.get(url) if apply_turn else None)   # 2026-12-02: a photo found turned is turned back BEFORE any stage sees it
                     return {"ok": True, "content": _photo_as_used(raw) if as_used else raw, "url_used": u,
                             "used_fallback": idx > 0, "error": None}
             except requests.HTTPError as e:
@@ -860,6 +870,7 @@ ORIENTATION_PROMPT = (
     "\n\nYou may write ONE short sentence of reasoning first. Then finish with ONE final line of exactly this form: ANSWER: <letter>"
 )
 ORIENTATION_BORDER_FRAC = 0.45   # a portrait photo padded to 16:9 has about 34 % white bars per side (photo_format.BORDER_MAX_FRAC, 25 %, is for the cut)
+ORIENTATION_SOFT_EDGE_PX = 3     # JPEG blurs 1-2 lines between a white frame and the photo (measured: a frame edge off the 8-px grid had one blurred column)
 _PHOTO_TURN = {}     # photo URL -> degrees to turn it (PIL, counter-clockwise); written ONLY by check_photo_orientation, read by fetch_photo_bytes
 
 
@@ -915,8 +926,7 @@ def check_photo_orientation(photos: list) -> dict:
     todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan"][:MAX_SOURCE_CHECK]
 
     def one(p):
-        _PHOTO_TURN.pop(p["url"], None)              # judge the photo as received, never an earlier turn of it
-        f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False)
+        f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False, apply_turn=False)   # the photo as received
         if not f["ok"]:
             return None
         turn, ok = photo_turn(f["content"], p["url"])
@@ -929,22 +939,31 @@ def check_photo_orientation(photos: list) -> dict:
             summary["not_clear"] += 1
             continue
         turn, _ok, content = r
-        summary["checked"] += 1
         try:
             img, _ = photo_format.open_upright(content)
             up = img.rotate(turn, expand=True) if turn else img
-            l, t, rr, b = photo_format.border_box(up, max_frac=ORIENTATION_BORDER_FRAC)   # a white frame (partner padding) does not count
+            W = up.size[0]
+            l, t, rr, b = photo_format.border_box(up, soft=ORIENTATION_SOFT_EDGE_PX)    # the usual white border (25 %)
+            wl, wt, wr, wb = photo_format.border_box(up, max_frac=ORIENTATION_BORDER_FRAC, soft=ORIENTATION_SOFT_EDGE_PX)
+            if wl > 0 and W - wr > 0 and abs(wl - (W - wr)) <= 0.05 * W:               # a wider frame counts only as padding: white bars on BOTH sides, equal
+                l, t, rr, b = wl, wt, wr, wb
             w, h = rr - l, b - t
         except Exception as e:
             log.warning(f"[Scraper] Orientation: could not measure {p['url']}: {e}")
+            summary["not_clear"] += 1
             continue
+        summary["checked"] += 1
         p["orientation_turn"] = turn
         if h > w:
             p["portrait_rejected"] = True
             summary["portrait_out"] += 1
+            log.info(f"[Scraper] Orientation: portrait, out ({w}x{h} once upright, turn {turn}): {p['url']}")
         elif turn:
             _PHOTO_TURN[p["url"]] = turn
             summary["turned"] += 1
+            log.info(f"[Scraper] Orientation: turned by {turn}: {p['url']}")
+        else:
+            _PHOTO_TURN.pop(p["url"], None)          # a clear "right way up": no earlier turn of this URL is kept
     log.info(f"[Scraper] Orientation check: {summary}")
     return summary
 
@@ -1696,7 +1715,12 @@ def pick_alternative_photo(report: dict, category: str, exclude_urls=()) -> dict
         for lst in ((report or {}).get("selected") or {}).values():
             for sel in lst:
                 used.update(u for u in (sel.get("url"), sel.get("original_url"), sel.get("url_used")) if u)
-        urls = [u for u in (((report or {}).get("candidate_urls") or {}).get(category) or []) if u and u not in used]
+        audit = {a.get("url"): a for a in ((report or {}).get("photo_audit") or []) if a.get("url")}
+        for u, a in audit.items():                     # 2026-12-02: the turns found at selection time, also after a restart (they live in the job's report)
+            if a.get("turn"):
+                _PHOTO_TURN[u] = a["turn"]
+        urls = [u for u in (((report or {}).get("candidate_urls") or {}).get(category) or [])
+                if u and u not in used and not (audit.get(u) or {}).get("excluded")]   # 2026-12-02: an excluded photo (portrait, watermark, duplicate...) is never an alternative
         if not urls:
             return {"photo": None, "reason": "no other photo of this room", "considered": 0}
         by = _categorize_and_rank_photos([{"url": u, "category": category} for u in urls], [category])
@@ -3160,7 +3184,9 @@ def _categorize_and_rank_photos(photos: list, categories: list) -> dict:
     for p in photos:
         cat = p.get("category")
         url = p.get("url")
-        if cat in by_category and url not in seen_urls and not p.get("duplicate_of"):   # 2026-11-06: an identical picture is never a second candidate
+        # 2026-11-06: an identical picture is never a second candidate. 2026-12-02 (review, block 140): ANY excluded photo (duplicate, watermark/logo,
+        # portrait, poor quality) is never a candidate: before, only duplicates were skipped here, so a photo listed as "watermark o logo" could still be chosen (job 0ad424d8)
+        if cat in by_category and url not in seen_urls and photo_exclusion(p) is None:
             by_category[cat].append(p)
             seen_urls.add(url)
 
