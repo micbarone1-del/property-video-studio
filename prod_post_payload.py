@@ -88,6 +88,7 @@ def main(argv):
 def until_release(requests, auth, jid, ext, hooks, status):
     """After in_review: wait for the operator's release, then check what the partner gets. Read only on the job; nothing deleted."""
     import hashlib, kpi_stats
+    from relinx_pilot_check import partner_release_over
     bad = []
 
     def check(name, ok, detail=""):
@@ -102,7 +103,7 @@ def until_release(requests, auth, jid, ext, hooks, status):
             g = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
         except Exception:
             g = {}
-        if g.get("status") in ("completed", "failed"):
+        if partner_release_over(g.get("status")):
             break
         time.sleep(30)
     time.sleep(10)

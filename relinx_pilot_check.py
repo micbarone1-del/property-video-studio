@@ -21,6 +21,11 @@ def partner_wait_over(partner_status) -> bool:
     return partner_status in ("in_review", "completed", "failed")
 
 
+def partner_release_over(partner_status) -> bool:
+    """2026-12-02: shared by the test tools that wait AFTER in_review for the operator's release (prod_post_payload --until-release): True when final."""
+    return partner_status in ("completed", "failed")
+
+
 def _full_visible_text(page: str, desc: str) -> str:
     # relinx.it caps the structured-data description at 500 characters; the full text is in the visible page (2026-11-11)
     base = " ".join(desc.split())

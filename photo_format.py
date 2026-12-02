@@ -15,29 +15,35 @@ BORDER_STEP_MIN = 8.0
 BORDER_MAX_FRAC = 0.25
 
 
-def _edge_trim(lines, cap: int) -> int:
-    """How many lines (rows or columns, counted from the edge: lines[0] is the outermost) belong to a white padding border. 0 = none."""
+def _edge_trim(lines, cap: int, soft: int = 0) -> int:
+    """How many lines (rows or columns, counted from the edge: lines[0] is the outermost) belong to a white padding border. 0 = none.
+    soft (2026-12-02, orientation check only): up to `soft` lines blurred by the JPEG compression may sit between the white border and the content;
+    the step is then measured from the last white line to the first of those lines that is clearly different, and the blurred lines go with the border."""
     k = 0
     n = len(lines)
     while k < min(cap, n) and lines[k].mean() >= BORDER_WHITE_MIN and lines[k].std() <= BORDER_STD_MAX:
         k += 1
     if k < BORDER_MIN_PX or k >= n:
         return 0
-    if abs(lines[k] - lines[k - 1]).mean() < BORDER_STEP_MIN:
-        return 0
-    return k
+    for m in range(k, min(k + soft, n - 1) + 1):
+        if abs(lines[m] - lines[k - 1]).mean() >= BORDER_STEP_MIN:
+            return m
+    return 0
 
 
-def border_box(img) -> tuple:
-    """(left, top, right, bottom) of the photo without its white padding border; the whole image when there is none."""
+def border_box(img, max_frac: float = None, soft: int = 0) -> tuple:
+    """(left, top, right, bottom) of the photo without its white padding border; the whole image when there is none.
+    max_frac (2026-12-02): a larger limit for ONE caller, the orientation check (a PORTRAIT photo padded to a landscape frame has about 34 % bars per side);
+    every other caller keeps BORDER_MAX_FRAC. soft: see _edge_trim (0 = the behaviour every other caller has always had)."""
     import numpy as np
     gray = np.asarray(img.convert("L"), dtype=float)
     h, w = gray.shape
-    capv, caph = int(h * BORDER_MAX_FRAC), int(w * BORDER_MAX_FRAC)
-    top = _edge_trim(gray, capv)
-    bottom = _edge_trim(gray[::-1], capv)
-    left = _edge_trim(gray.T, caph)
-    right = _edge_trim(gray.T[::-1], caph)
+    frac = BORDER_MAX_FRAC if max_frac is None else max_frac
+    capv, caph = int(h * frac), int(w * frac)
+    top = _edge_trim(gray, capv, soft)
+    bottom = _edge_trim(gray[::-1], capv, soft)
+    left = _edge_trim(gray.T, caph, soft)
+    right = _edge_trim(gray.T[::-1], caph, soft)
     return (left, top, w - right, h - bottom)
 
 

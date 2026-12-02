@@ -33,7 +33,7 @@ def wait_calls(code):
     return sum(isinstance(n, ast.Call) and "partner_wait_over" in (getattr(n.func, "id", None), getattr(n.func, "attr", None)) for n in ast.walk(ast.parse(code)))
 def own_waits(code):    # `x in ("failed", "completed", ...)` written anywhere except inside the shared wait
     tree = ast.parse(code)
-    skip = {id(n) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "partner_wait_over" for n in ast.walk(f)}
+    skip = {id(n) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name in ("partner_wait_over", "partner_release_over") for n in ast.walk(f)}
     return sum(isinstance(n, ast.Compare) and id(n) not in skip and any(isinstance(c, (ast.Tuple, ast.List, ast.Set)) and {"failed", "completed"} <= {getattr(e, "value", None) for e in c.elts} for c in n.comparators) for n in ast.walk(tree))
 for f in ("relinx_pilot_check.py", "prod_post_payload.py", "prod_dryrun.py"):
     s = Path(f).read_text()

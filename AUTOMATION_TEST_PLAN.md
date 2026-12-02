@@ -1072,3 +1072,10 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: PROPOSED row, no score: the delivery time promised to Relinx (2 working days) is not measured (detection: step_times on every released job; read with `python3 kpi_stats.py JOBS_DIR`). No other row changed.
 - Control plan: test_kpi_stats.py before any merge that touches `release_job`, `_auto_release_tick`, `_save_job` or status_log.py.
 - LIMITS: times are save times; jobs before 2026-11-24 have no log and jobs released before this change have no release time (incomplete, never estimated); a log longer than 40 entries is incomplete.
+
+## 2026-12-02 (DOC-2026-12-02d) - portrait photos out, turned photos turned back; excluded photos never selected (NOT merged, NOT deployed)
+- Change: check_photo_orientation runs FIRST in the URL and partner selection; selection and rework alternatives skip every flagged photo (fixes a live defect: job 0ad424d8 used a photo excluded for a watermark). Register blocks 139-140.
+- Tests: test_photo_orientation O1-O28 PASS; all unit tests exit 0 except test_data_dir (known); fake e2e/T3/add-remove/rework-stop/partial-clips PASS. NOT RUN: the real model in production (measured offline only, block 139: 90/90 turned, 30/30 upright).
+- FMEA: PROPOSED rows, no score: (a) a portrait or sideways photo reaches Luma (detection: orientation check, audit "foto verticale"/turn); (b) a confident wrong answer rejects or turns a good photo (detection: log line per decision, `classification.orientation` in the selection report; watch the first real jobs); (c) an excluded photo is selected (detection: test O19, O27).
+- Control plan: test_photo_orientation.py before any merge touching listing_scraper selection, photo_exclusion, fetch_photo_bytes or photo_format.border_box.
+- LIMITS: a portrait photo whose frame edge is not white-uniform is kept (as today); photos beyond 60 are not checked; `_PHOTO_TURN` is per URL in memory, restored from the report only for rework alternatives.

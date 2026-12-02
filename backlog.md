@@ -1665,3 +1665,10 @@ Decisions and open items:
 - WATCH, no change: watermark false alarms. On 2026-12-02 the judge was right on 18 of 18 photos (the 3 doubted photos have a faint mark).
 - OPEN, decision for Michele: the partner limit per agency in production is 20 a day (raised for the pilot); the value agreed with Relinx is 2.
 - OPEN, existed before: test_editjob_race.js and test_preview_proxy fail on main; the operator page in "light" mode does not update links and the "Automatico" column until the panel is closed (by design).
+
+## 2026-12-02 (DOC-2026-12-02d) - after the orientation work
+- OPEN, MEDIUM (Michele): portrait handling (framing and camera moves for portrait photos/videos). Today portrait photos are discarded in the selection.
+- OPEN, low: the manual workflow still uses the old orientation word (method A, 56/90) in `selection_feedback`; switch it to `photo_turn` (method B) if wanted.
+- OPEN, low: the video cut (`photo_format.border_box` default) does not tolerate a JPEG-blurred frame edge; the orientation check does (`soft`). Decide whether the cut should too (it would change Relinx padding trims: measure first).
+- OPEN, decision with Relinx: `unsupported_format` (job-level portrait vote, still in place) reaches Relinx as `generation_failed`; mapping it to `input_not_suitable` needs Relinx's agreement.
+- OPEN, cleanup: `DELETE /jobs/{id}/scenes/{scene_id}` is broken and unused; `test_luma.py` is a paid tool, not a test; server address and emails in public files; test_data_dir D3.
