@@ -15,7 +15,7 @@ async function run(path, delays) {
     const scenesCont = {replaceChildren(){}}; const qcSec = {style:{}};
     const el = () => ({style:{}, value:"", textContent:"", innerHTML:"", scrollIntoView(){}});
     const document = {getElementById: () => el()};
-    function renderScenes(){ RENDERED.push(files.length); } function closeJobPreview(){} function updateCostEstimate(){} function showError(){} function showQcReview(){}
+    function renderScenes(){ RENDERED.push(files.length); } function closeJobPreview(){} function hideJobOutputs(){} function saveSceneData(){} function startPolling(){} let pollTimer = null, pollEpoch = 0; /* 2026-12-02: stubs for what editJob calls since October */ function updateCostEstimate(){} function showError(){} function showQcReview(){}
     const RENDERED = [];
     async function authFetch(url){
       const m = url.match(/^\\/jobs\\/([^/?]+)(\\/image\\/(\\d+))?/);

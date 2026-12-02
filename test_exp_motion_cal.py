@@ -10,7 +10,7 @@ def check(n, c, info=""):
     fails += 0 if c else 1
 lab = mc.load_labels(Path(__file__).resolve().parent / "motion_labels.json")
 runs = {r for r, c, k in lab}
-check("M1 labels: three runs, three classes, codes are 3 letters", runs == {"1104_144423", "1104_175835", "1104_190922"} and {k for r, c, k in lab} == {"bad", "part", "ok"} and all(len(c) == 3 for r, c, k in lab))
+check("M1 labels: four runs (the 4th added 2026-11-08), three classes, codes are 3 letters", runs == {"1104_144423", "1104_175835", "1104_190922", "1105_093032"} and {k for r, c, k in lab} == {"bad", "part", "ok"} and all(len(c) == 3 for r, c, k in lab))
 check("M2 labelled bad clips of round 4 are there", ("1104_190922", "ley", "bad") in lab and ("1104_190922", "uvp", "ok") in lab)
 t = mc.best_threshold([5, 6, 9], [1, 2, 3, 4, 7])
 check("M3 best threshold separates as well as it can", t == (5, 1.0, 0.2), t)

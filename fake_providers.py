@@ -512,7 +512,19 @@ class FakeSMTP:
         return {}
 
     def sendmail(self, from_addr, to_addrs, msg, *a, **kw):
-        outbox("email", to=str(to_addrs), subject=str(msg)[:200])
+        # 2026-12-02: record the DECODED subject and the start of the text (before: the first 200 raw characters, so tests could not read the subject)
+        subject, body = str(msg)[:200], ""
+        try:
+            import email as _email
+            from email.header import decode_header, make_header
+            m = _email.message_from_string(msg if isinstance(msg, str) else msg.decode("utf-8", "replace"))
+            subject = str(make_header(decode_header(m.get("Subject", ""))))
+            for part in m.walk():
+                if part.get_content_maintype() == "text":
+                    body += (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", "replace")
+        except Exception:
+            pass
+        outbox("email", to=str(to_addrs), subject=subject, body=body[:2000])
         return {}
 
 

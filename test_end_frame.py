@@ -66,13 +66,13 @@ rc = ex.cmd_run("jobX", 0, "pair", True, fake_gen)
 check("E13 with --go: generates once, end_frame passed True, spend recorded", rc == 0 and len(calls) == 1 and calls[0]["end_frame"] is True and calls[0]["model_tier"] == "luma" and abs(ex.spent() - 1.10) < 0.02, (rc, calls, ex.spent()))
 ex.cmd_run("jobX", 0, "base", True, fake_gen)
 check("E14 base variant: no end frame", calls[-1]["end_frame"] is False)
-# fill up to the cap: 9 runs is 9.9, the 10th must be refused
-for _ in range(7):
+# fill up to the cap (2026-12-02: the cap is ex.CAP_EUR, 12.2 since 2026-10-29 with Michele's ok; the test used to assume 10)
+while ex.spent() + ex.est_eur() <= ex.CAP_EUR + 1e-9:
     ex.cmd_run("jobX", 0, "base", True, fake_gen)
 n = len(calls)
-check("E15 spent ~9.9 after 9 runs", abs(ex.spent() - 9.9) < 0.05, ex.spent())
+check("E15 spent stays within the cap, the next run would pass it", ex.spent() <= ex.CAP_EUR and ex.spent() + ex.est_eur() > ex.CAP_EUR, (ex.spent(), ex.CAP_EUR))
 rc = ex.cmd_run("jobX", 0, "base", True, fake_gen)
-check("E16 the run that would pass EUR 10 is REFUSED and does not call the generator", rc == 3 and len(calls) == n and ex.spent() < 10.0, (rc, ex.spent()))
+check("E16 the run that would pass the cap is REFUSED and does not call the generator", rc == 3 and len(calls) == n and ex.spent() <= ex.CAP_EUR, (rc, ex.spent(), ex.CAP_EUR))
 def failing(img, dur, outp, **kw): return False
 ex2 = ex.SPEND.read_text(); before = ex.spent()
 check("E17b straight variant exists, no end frame, adds the no-rotation text", "straight" in ex.VARIANTS and "no pivoting" in ex.STRAIGHT_ADD and ex.cmd_run("jobX", 0, "straight", False, fake_gen) in (0, 3))

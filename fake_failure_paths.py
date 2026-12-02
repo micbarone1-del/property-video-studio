@@ -199,10 +199,19 @@ def main(argv):
         if jid:
             start_when_draft(jid)
             m = wait_final(jid)
-            g, h = common("T1", jid, name, m, "generation_failed")
-            msg = str(g.get("failure_message", "")).lower()
-            check("T1f partner message has no technical text (http, luma, error, 400)", not any(w in msg for w in ("http", "luma", "error", "400")), msg)
-            check("T1g operator told exactly once", len(mails(name, "fallito")) == 1, len(mails(name, "fallito")))
+            # 2026-12-02 (register block 138): aligned with Michele's decision of 2026-11-20 ("Lascia com'e'"): when every clip fails the job is
+            # NOT failed, it waits for the operator (awaiting_approval); the partner sees in_review and gets no webhook; the operator gets the
+            # two mails of the same problem ("Clip mancanti" and "Rework incompleto", decision 5 of 2026-11-20). Before: expected failed + webhook.
+            h = [x for x in hooks if x.get("id") == jid]
+            g = partner_view(jid)
+            check("T1a job not lost, kept waiting for the operator (awaiting_approval)", m.get("status") == "awaiting_approval", m.get("status"))
+            check("T1b partner API shows in_review, no failure fields, no video_url",
+                  g.get("status") == "in_review" and not g.get("failure_code") and not g.get("failure_message") and "video_url" not in g, g)
+            check("T1c no webhook for this job", not h, h)
+            check("T1e job folder kept with its files", len(list((JOBS / jid).glob("*"))) >= 2, len(list((JOBS / jid).glob("*"))))
+            subj = [str(x.get("subject")) for x in mails(name) if "Nuovo job" not in str(x.get("subject"))]
+            check("T1g operator told: one 'Clip mancanti' and one 'Rework incompleto' mail, nothing else",
+                  sorted(x.split(":")[0] for x in subj) == ["Clip mancanti", "Rework incompleto"], subj)
             info("T1 Luma create calls made: %d (a runaway retry loop would show here)" % (len([o for o in outbox() if o.get("kind") == "luma_create"]) - n0))
         set_faults({})
 
