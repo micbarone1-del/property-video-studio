@@ -213,9 +213,9 @@ EXCLUSION_REASONS = {"vision_illustration": "illustrazioni o render", "vision_ae
                      "vision_refine": "esterni non confermati", "vision_label_mismatch": "etichetta del partner non corrisponde alla foto", "vision_quality": "scarsa qualit\u00e0", "duplicate": "foto duplicata", "partner_floorplan": "planimetria", "vision_banner": "banner o scritta sulla foto (es. venduto)", "overlay": "watermark o logo sulla foto", "portrait": "foto verticale"}
 
 
-def photo_exclusion(p: dict):
-    """The reason (Italian) why a photo is NOT usable, or None when it is. THE definition of "usable photo": the acceptance rule, the scene
-    category order, the selection and the dashboard audit all read it (2026-11-06: before, the acceptance counted photos the selection threw away)."""
+def flagged_exclusion(p: dict):
+    """2026-12-02: the reason a photo was FLAGGED out (duplicate, portrait, watermark/logo, poor quality), or None. Part of photo_exclusion; the selection uses
+    only this part, because a photo in a category outside CATEGORIES (premium: laundry, office, garage) is usable there."""
     if p.get("duplicate_of"):
         return EXCLUSION_REASONS["duplicate"]
     if p.get("portrait_rejected"):          # 2026-12-02 (Michele): landscape only; a portrait photo, also one saved sideways, is out (check_photo_orientation)
@@ -224,6 +224,15 @@ def photo_exclusion(p: dict):
         return EXCLUSION_REASONS["overlay"]
     if p.get("quality_rejected"):
         return EXCLUSION_REASONS["vision_quality"]
+    return None
+
+
+def photo_exclusion(p: dict):
+    """The reason (Italian) why a photo is NOT usable, or None when it is. THE definition of "usable photo": the acceptance rule, the scene
+    category order, the selection and the dashboard audit all read it (2026-11-06: before, the acceptance counted photos the selection threw away)."""
+    flagged = flagged_exclusion(p)
+    if flagged:
+        return flagged
     cat = p.get("category")
     if cat in CATEGORIES:
         return None
@@ -945,7 +954,10 @@ def check_photo_orientation(photos: list) -> dict:
             W = up.size[0]
             l, t, rr, b = photo_format.border_box(up, soft=ORIENTATION_SOFT_EDGE_PX)    # the usual white border (25 %)
             wl, wt, wr, wb = photo_format.border_box(up, max_frac=ORIENTATION_BORDER_FRAC, soft=ORIENTATION_SOFT_EDGE_PX)
-            if wl > 0 and W - wr > 0 and abs(wl - (W - wr)) <= 0.05 * W:               # a wider frame counts only as padding: white bars on BOTH sides, equal
+            H = up.size[1]
+            sides = wl > 0 and W - wr > 0 and abs(wl - (W - wr)) <= 0.05 * W           # a wider frame counts only as padding: equal white bars on BOTH sides
+            topbottom = wt > 0 and H - wb > 0 and abs(wt - (H - wb)) <= 0.05 * H      # ... or equal bars above AND below (a landscape photo in a tall frame)
+            if sides or topbottom:
                 l, t, rr, b = wl, wt, wr, wb
             w, h = rr - l, b - t
         except Exception as e:
@@ -3186,7 +3198,7 @@ def _categorize_and_rank_photos(photos: list, categories: list) -> dict:
         url = p.get("url")
         # 2026-11-06: an identical picture is never a second candidate. 2026-12-02 (review, block 140): ANY excluded photo (duplicate, watermark/logo,
         # portrait, poor quality) is never a candidate: before, only duplicates were skipped here, so a photo listed as "watermark o logo" could still be chosen (job 0ad424d8)
-        if cat in by_category and url not in seen_urls and photo_exclusion(p) is None:
+        if cat in by_category and url not in seen_urls and flagged_exclusion(p) is None:
             by_category[cat].append(p)
             seen_urls.add(url)
 

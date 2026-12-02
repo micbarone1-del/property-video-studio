@@ -154,4 +154,16 @@ ph = [{"url": "v%d" % i, "category": "living", "portrait_rejected": True} for i 
 acc = ls.check_listing_acceptance(ph)
 check("O25 refused with FEW portrait photos: insufficient_photos as before, the reasons list 'foto verticale'", not acc["ok"] and acc["code"] == "insufficient_photos" and "2 foto verticale" in acc["message"], acc.get("message"))
 check("O26 api_server's job-level vote uses the same text", "_msg = scraper.PORTRAIT_REFUSAL_MESSAGE" in api)
+
+_o = (ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views)
+ls.rank_photos_by_quality = lambda cat, lst: lst
+ls.filter_missing_feature_candidates = ls.filter_poor_quality_candidates = ls.order_distinct_views = lambda by: None
+by = ls._categorize_and_rank_photos([{"url": "l1", "category": "laundry"}, {"url": "g1", "category": "garage"}, {"url": "g2", "category": "garage", "portrait_rejected": True}],
+                                    ["laundry", "garage"])
+check("O27 premium extra rooms (laundry, garage) stay candidates; only flagged photos leave", [x["url"] for x in by["laundry"]] == ["l1"] and [x["url"] for x in by["garage"]] == ["g1"], by)
+ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views = _o
+tall = Image.new("RGB", (900, 1200), (255, 255, 255)); tall.paste(upright(900, 506), (0, 347))   # a 16:9 landscape photo in a 3:4 portrait frame (bars of ~29 % above and below)
+FILES["http://x/tall.jpg"] = jpeg(tall); ph = [{"url": "http://x/tall.jpg", "category": "living"}]
+ls.check_photo_orientation(ph)
+check("O28 a landscape photo inside a tall white frame (equal bars above and below) is landscape: kept", not ph[0].get("portrait_rejected"))
 print("FAILS", FAILS); sys.exit(1 if FAILS else 0)
