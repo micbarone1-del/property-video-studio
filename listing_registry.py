@@ -62,7 +62,8 @@ def resolution_of(job_dir: Path, meta: dict, in_test: bool = False) -> tuple:
     if side:
         return res_class(side), "measured"
     if meta.get("luma_resolution"):
-        return str(meta["luma_resolution"]), "field"
+        # 2026-12-03 (block 156): a job chosen at "720p" is delivered at 1080p (its clips are upscaled)
+        return ("1080p" if str(meta["luma_resolution"]) == "720p" else str(meta["luma_resolution"])), "field"
     created = str(meta.get("created_at") or "")
     return ("360p" if created >= LOW_RES_FROM else "1080p"), "estimated"
 

@@ -2,6 +2,7 @@
 The resolution is chosen per job (360p / 720p upscaled to 1080p / 1080p), sent by the page at creation and at the start of a draft, kept for every
 rework, priced by it. No network, no cost. Run: venv/bin/python test_job_resolution.py"""
 import asyncio, os, sys, tempfile, types
+from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     import fastapi  # noqa
@@ -42,7 +43,18 @@ try:
 except HTTPException as e:
     r5 = e
 chk("R5 a generated job cannot change resolution (a video never mixes resolutions)", r5 is not None and "luma_resolution" not in A.JOBS["d2"], r5)
+A.JOBS["d3"] = {"status": "draft", "scenes_config": []}
+try:
+    asyncio.run(A.start_generation_for_draft("d3", BackgroundTasks())); r10 = None
+except HTTPException as e:
+    r10 = e
+except Exception:
+    r10 = None
+chk("R10 (review of block 156) a direct Python call with 2 arguments (as the auto-start did) is not refused: the Form default object counts as 'no choice'",
+    r10 is None and A.JOBS["d3"]["status"] != "draft" and "luma_resolution" not in A.JOBS["d3"], (r10, A.JOBS["d3"]))
 src = open("api_server.py").read()
+chk("R11 the auto-start passes no choice (instance default) and its duplicate check uses the job's resolution",
+    "await start_generation_for_draft(jid, bt, luma_resolution=None)" in src and "same_listing_done(jid, None, job_resolution(JOBS[jid]))" in src)
 chk("R6 the pipeline stamps the job's own choice and passes it to every clip; the actual cost is priced at it",
     'JOBS[job_id]["luma_resolution"] = job_resolution(JOBS[job_id])' in src and 'resolution=JOBS[job_id]["luma_resolution"],' in src
     and 'resolution=job_resolution(JOBS[job_id]),' in src)
@@ -51,8 +63,12 @@ chk("R7 a rework generates and prices at the job's resolution", sr.count("resolu
 ui = open("ui.html").read()
 chk("R8 page: the select with the 3 choices, sent at creation (draft and direct) and at the start of a draft, read-only once generated",
     'id="luma-resolution"' in ui and ui.count("fd.append('luma_resolution'") + ui.count('fd.append(\'luma_resolution\',   ') >= 2
-    and "_sfd.append('luma_resolution', chosenResolution())" in ui and "_rs.disabled = (job.status || 'draft') !== 'draft'" in ui)
+    and "_sfd.append('luma_resolution', chosenResolution())" in ui and "_rs.disabled = (job.status || 'draft') !== 'draft'" in ui
+    and '<option value="" selected>Predefinita del server</option>' in ui and "_rs.value = job.luma_resolution || '';" in ui)
 r = A.infra_cost_per_job_endpoint()
 chk("R9 /cost/infra gives the rate of each resolution (720p < 1080p, upscale included) and the server default",
     set(r["luma_eur_per_sec_by_res"]) == {"360p", "720p", "1080p"} and r["luma_eur_per_sec_by_res"]["720p"] < r["luma_eur_per_sec_by_res"]["1080p"] and r["default_resolution"] in A.JOB_RESOLUTIONS, r)
+import listing_registry as LR
+chk("R12 the registry: a job chosen at 720p whose clips cannot be measured counts as 1080p (its clips were upscaled)",
+    LR.resolution_of(Path(tempfile.mkdtemp()), {"luma_resolution": "720p"})[0] == "1080p")
 print("FAILS", F); sys.exit(1 if F else 0)

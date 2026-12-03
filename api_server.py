@@ -1321,7 +1321,9 @@ async def create_job(
 
 def _chosen_resolution(value):
     """2026-12-03 (block 156): a resolution chosen on the page: one of JOB_RESOLUTIONS, None when not given; anything else -> 400."""
-    v = str(value or "").strip()
+    if not isinstance(value, str):   # review of block 156: a direct Python call (auto-start) passes the Form(None) default object, not None
+        return None
+    v = value.strip()
     if not v:
         return None
     if v not in JOB_RESOLUTIONS:
@@ -1354,7 +1356,18 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
 
 
     _clear_old_stop(job_id)
-    if _chosen_res:
+    if _chosen_res and _chosen_res != job_resolution(job):
+        job["luma_resolution"] = _chosen_res
+        try:   # review of block 156: the estimate made at draft time was for another resolution
+            from cost_tracker import estimate_job_cost, format_cost_display
+            job["cost_estimate"] = format_cost_display(estimate_job_cost(
+                job.get("scenes_config") or [], do_upscale=job.get("upscale_images", True), do_video_upscale=job.get("do_video_upscale", True),
+                do_vision_qc=job.get("enable_vision_qc", True), model_tier=job.get("model_tier", "standard"),
+                actual_monthly_jobs=_get_rolling_monthly_job_count(), claude_cost_eur=(job.get("claude_usage") or {}).get("cost_eur", 0.0),
+                narration_chars=len(job.get("narration_text") or ""), resolution=_chosen_res))
+        except Exception as e:
+            log.warning(f"[Job {job_id}] estimate not recomputed for {_chosen_res}: {e}")
+    elif _chosen_res:
         job["luma_resolution"] = _chosen_res
     job["status"]  = "queued"
     job["message"] = "Generazione avviata"
@@ -2862,7 +2875,7 @@ def get_job(job_id: str):
     # read from the per-clip sidecars; read-only, no job state is changed.
     try:
         import clip_provenance
-        job["fal_usage"] = clip_provenance.summarize(JOBS_DIR / job_id, job.get("scenes_config") or [])
+        job["fal_usage"] = clip_provenance.summarize(JOBS_DIR / job_id, job.get("scenes_config") or [], resolution=job_resolution(job))
     except Exception as e:
         log.warning(f"[Job {job_id}] fal_usage summary failed (non-fatal): {e}")
         job["fal_usage"] = None
@@ -3546,7 +3559,7 @@ async def _auto_start_tick():
         res = list(_AUTO_START_CHECKED[jid])
         try:   # the SAME duplicate rule as gial_start.py (about 17 EUR were lost to regenerated listings on 2026-11-05)
             import gial_start
-            dup = gial_start.same_listing_done(jid, None, luma_resolution())
+            dup = gial_start.same_listing_done(jid, None, job_resolution(JOBS[jid]))   # 2026-12-03 (block 156): the job's resolution
             if dup:
                 res.append(("FAIL", "DUP", f"the same listing already has a finished video ({', '.join(dup)})"))
         except Exception as e:
@@ -3590,7 +3603,7 @@ async def _auto_start_tick():
             _save_job(jid)
             try:
                 bt = BackgroundTasks()
-                await start_generation_for_draft(jid, bt)     # the SAME path as the "Genera Video" button / gial_start
+                await start_generation_for_draft(jid, bt, luma_resolution=None)     # the SAME path as the "Genera Video" button / gial_start; instance default resolution
                 asyncio.create_task(bt())
                 log.info(f"[Job {jid}] auto-started ({a['reason']})")
             except Exception as e:

@@ -1263,6 +1263,8 @@ def generate_video_single(
             os.makedirs(_tmp_dir, exist_ok=True)
             raw_path = os.path.join(_tmp_dir, os.path.basename(output_path).replace(".mp4", "_720p.mp4"))
             if not download_video(video_url, raw_path):
+                try: os.remove(raw_path)   # review of block 156: no partial file left behind
+                except OSError: pass
                 return False
             ok = _upscale_video(raw_path, output_path)
             if not ok:
@@ -1272,6 +1274,8 @@ def generate_video_single(
             else:
                 try: os.remove(raw_path)
                 except: pass
+            try: os.rmdir(_tmp_dir)   # only when empty (another scene may be using it)
+            except OSError: pass
         else:
             if not download_video(video_url, output_path):
                 return False
