@@ -132,11 +132,14 @@ function rwBlock(j) {
   if (!j.rework_events || !j.rework_events.length) return '';
   return '<div class="mute" style="margin-top:8px"><b>Rework non riusciti (log interno)</b><br>' + j.rework_events.map(e => esc((e.at || '').slice(0, 19).replace('T', ' ') + ' UTC - ' + e.kind + (e.scenes && e.scenes.length ? ' - scene ' + e.scenes.join(', ') : '') + (e.detail ? ' - ' + e.detail : ''))).join('<br>') + '</div>';
 }
+// 2026-12-03 (block 159): price of one redone scene at the job's resolution, from the server (/operator/status redo_scene_eur); 1.1 (1080p) only if missing
+function redoRate(j) { return (j && typeof j.redo_scene_eur === 'number' && j.redo_scene_eur > 0) ? j.redo_scene_eur : 1.1; }
+function redoEur(id) { const j = LAST && LAST.jobs.find(x => x.job_id === id); return redoRate(j).toFixed(2).replace('.', ','); }
 const KIND = { rejected: 'rifiutata', flagged: 'segnalata', failed: 'clip non generato' };
 function sceneBlock(id, s, withChoice) {
   const vid = '<video controls preload="none" data-media="/jobs/' + id + '/clip/' + s.scene + '/preview"></video>';
   const sug = s.kind === 'flagged' ? 'approve' : 'redo';
-  const choice = withChoice ? '<div class="choice"><label><input type="radio" name="c-' + id + '-' + s.scene + '" value="approve"' + (sug === 'approve' ? ' checked' : '') + '> Approva</label><label><input type="radio" name="c-' + id + '-' + s.scene + '" value="redo"' + (sug === 'redo' ? ' checked' : '') + '> Rifai (circa 1,1 EUR)</label></div>' : '';
+  const choice = withChoice ? '<div class="choice"><label><input type="radio" name="c-' + id + '-' + s.scene + '" value="approve"' + (sug === 'approve' ? ' checked' : '') + '> Approva</label><label><input type="radio" name="c-' + id + '-' + s.scene + '" value="redo"' + (sug === 'redo' ? ' checked' : '') + '> Rifai (circa ' + redoEur(id) + ' EUR)</label></div>' : '';
   return '<div class="scene">' + (s.kind === 'failed' ? '' : vid) + '<div class="txt"><b>Scena ' + (s.scene + 1) + '</b> - ' + esc(KIND[s.kind] || 'approvata dal sistema') + (s.severity && s.severity !== 'none' ? ' (' + esc(s.severity) + ')' : '') + '<div class="mute">' + esc((s.issues || []).join(' | ') || (s.kind ? 'nessun motivo registrato per questo verdetto' : '')) + '</div>' + choice + '</div></div>';
 }
 let OPEN = {}, LAST = null, INPUT = {};
@@ -180,7 +183,7 @@ async function confirmApproval(id) {
   const j = LAST.jobs.find(x => x.job_id === id); if (!j) return;
   const approved = [], redo = [];
   j.stops_detail.forEach(s => { const v = document.querySelector('input[name="c-' + id + '-' + s.scene + '"]:checked'); (v && v.value === 'redo' ? redo : approved).push(s.scene); });
-  if (redo.length && !confirm('Rifare ' + redo.length + ' scena/e: costo circa ' + (redo.length * 1.1).toFixed(1) + ' EUR. Confermi?')) return;
+  if (redo.length && !confirm('Rifare ' + redo.length + ' scena/e: costo circa ' + (redo.length * redoRate(j)).toFixed(1).replace('.', ',') + ' EUR. Confermi?')) return;
   const fd = new FormData(); fd.append('approval', JSON.stringify({ approved_scenes: approved, redo_scenes: redo }));
   try {
     const r = await fetch('/jobs/' + id + '/approve', { method: 'POST', headers: { 'X-Access-Key': getKey() }, body: fd });
