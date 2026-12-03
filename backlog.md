@@ -1701,3 +1701,9 @@ Decisions and open items:
 - NEW, plan (Michele + Relinx): one video per pilot agency, to show to the agencies.
 - NEW, feature (Michele + Relinx): the agency proposes the pronunciation of its own name (today the operator validates it in the dashboard). Anything Relinx sees: agree the field/flow with Relinx first.
 - NEW, PRIORITY (Michele: "il problema piu grosso è il costo"): reduce the cost per video (~9-10 EUR). Levers, to measure: 720p clips (Luma price to be measured; ~4x cheaper by Luma's list, quality lower), 720p + upscale to 1080p, a volume price from Luma, the infrastructure share falling with volume, the Claude calls (0.51).
+
+## 2026-12-03 (sera) - aggiunte
+- `scraper_site_requests.json` e' scritto dal server ("sito non supportato") ma e' tracciato nel repo: una richiesta blocca `pvs-deploy` (successo il 2026-12-03, blocco 161). Proposta: toglierlo dal repo (.gitignore) lasciando il file in produzione.
+- Quota server (note Opus PR 29, decisione di Michele): (1) il job prezzato conta se stesso (N video = N parti; oggi 1,74 / 34,79 / 17,40 EUR con 0 / 1 / 2 altri video); (2) escludere i video di prova (simulatore, agenzia PVS DRYRUN) dal conteggio.
+- 720p + ingrandimento Topaz: video intero fatto (9da3088e, blocco 160), differenza "leggerissima" per Michele, mandato a Relinx per parere. Predefinito resta 1080p. Eventuale prova di un ingrandimento meno aggressivo (altri modelli Topaz / ingrandimento semplice) su una clip nuova, circa 0,40 USD, solo con ok.
+- Simulatore Relinx: per video da mostrare usare DRYRUN_AGENCY_NAME con il nome vero (e DRYRUN_AGENCY_EXT diverso, per non rinominare l'agenzia di prova).
