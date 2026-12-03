@@ -147,7 +147,7 @@ check("A4 the temporary file is removed", not [f for f in os.listdir(tmpdir) if 
 def _boom(content, label=""): raise RuntimeError("feedback down")
 fake_ls.selection_feedback = _boom
 res = asyncio.run(ns["analyse_image"](Up(jpg(800, 600))))
-check("A5 the feedback fails: the room analysis still works, feedback empty, never blocks", res.get("v7_space_type") == "small" and res["feedback"] == {"issues": [], "block": False}, res)
+check("A5 the feedback fails: the room analysis still works, feedback empty, never blocks", res.get("v7_space_type") == "small" and res["feedback"] == {"issues": [], "block": False, "category": None, "shape": None}, res)
 res = asyncio.run(ns["analyse_image"](Up(b"\x89not an image at all"))) if False else None
 sys.modules["listing_scraper"] = real_ls
 print("FAILURES:", F); sys.exit(1 if F else 0)

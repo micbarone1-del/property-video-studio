@@ -1115,7 +1115,7 @@ async def analyse_image(image: UploadFile = File(...)):
                 return await asyncio.to_thread(selection_feedback, content, image.filename or "upload")
             except Exception as e:
                 log.warning(f"[analyse-image] selection feedback failed: {e}")
-                return {"issues": [], "block": False}
+                return {"issues": [], "block": False, "category": None, "shape": None}
         result, feedback = await asyncio.gather(asyncio.to_thread(analyse_input, tmp_path), _feedback())
         result["feedback"] = feedback
         return result
@@ -3074,6 +3074,9 @@ def _keep_scene_fields(old_cfg, new_cfg):
             # (the narration needs the room; the existing room classifier works on listing URLs only). Nothing else is inherited.
             s = dict(s)
             _rep = by_id.get(s.pop("replaces"))
+            from listing_scraper import CATEGORIES as _CATS
+            if s.get("category") not in _CATS:   # 2026-12-03 (review of block 152): only one of the 6 rooms is taken from the page (a direct call too)
+                s.pop("category", None)
             if _rep and _rep.get("category") and not s.get("category") and s.get("scene_id") not in by_id:
                 s["category"] = _rep["category"]
         old = by_id.get(s.get("scene_id")) if isinstance(s, dict) else None

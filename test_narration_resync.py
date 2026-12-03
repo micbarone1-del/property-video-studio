@@ -282,6 +282,20 @@ check("N24 a portrait photo on a PORTRAIT video: accepted; no room read -> the o
       job["scenes_config"][0].get("category") == "exterior" and job["scenes_config"][0]["scene_id"] not in IDS, job["scenes_config"][0])
 ui = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html"), encoding="utf-8").read()
 check("N25 page: the replaced card sends the room read by the analysis; rework checks new photos (same feedback as a new job)",
-      "category: replacedRoom(+card.dataset.index)" in ui and "if (newlyAddedSceneIndices.size && !confirmPhotoFeedback()) return;" in ui)
+      "category: replacedRoom(+card.dataset.index)" in ui and "if (newlyAddedSceneIndices.size && !confirmPhotoFeedback(newlyAddedSceneIndices)) return;" in ui
+      and "currentJobFormat = jd.output_format" in ui and "index = files.indexOf(file);" in ui)
+merged = A._keep_scene_fields(make_job("n26")[0]["scenes_config"], [{"scene_id": None, "replaces": "sc_kit", "category": "dining"}])
+check("N26 a room outside the 6 sent for a replaced photo (direct call) is not taken: the old room is kept", merged[0].get("category") == "kitchen", merged)
+reset_log(); job, d = make_job("n27")
+cfg = page_list(job, IDS); cfg[1] = {"scene_id": None, "caption": "", "replaces": "sc_liv"}; cfg[4] = {"scene_id": None, "caption": "", "replaces": "sc_bath"}
+before = sorted(p.name for p in (d / "images").iterdir())
+try:
+    asyncio.run(A.redo_scenes_batch("n27", BackgroundTasks(), scenes_config=json.dumps(cfg), redo_scene_ids="[]", new_images=[Up(jpg(1600, 900)), Up(jpg(900, 1600))],
+                                    new_image_indices=["1", "4"], transition_style=None, force_rework=None)); r27 = None
+except HTTPException as e:
+    r27 = e
+check("N27 two new photos, the SECOND portrait: refused (scene 5 named) and the first, landscape one is NOT saved either",
+      r27 is not None and r27.status_code == 409 and "scena 5" in str(r27.detail) and sorted(p.name for p in (d / "images").iterdir()) == before, r27)
+A._release_job_lock("n27")
 print("%d/%d PASS" % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)
