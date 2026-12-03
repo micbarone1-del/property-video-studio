@@ -7,7 +7,7 @@ Anything else: refused (operator told once, job stays draft) or waiting (re-eval
 import os
 from datetime import datetime, timedelta
 
-EST_VIDEO_EUR = 8.7          # measured average per video (video 6.62 + Claude + infrastructure)
+EST_VIDEO_EUR = 8.7          # measured average per video at 1080p (video 6.62 + Claude + infrastructure): ONLY when a job has no estimate of its own (block 159)
 DEFAULT_CAP_EUR = 30.0
 DEFAULT_MAX_ACTIVE = 2
 
@@ -43,8 +43,28 @@ def job_cost_eur(job):
     return None
 
 
+def _without_server_share(c):
+    """grand_total_eur of a formatted cost minus its server share (rent, paid anyway: with few videos a month it would be most of the
+    total and block the cap); None when the cost carries no number. Old costs without infra_eur count whole."""
+    if isinstance(c, dict) and isinstance(c.get("grand_total_eur"), (int, float)):
+        infra = c.get("infra_eur") if isinstance(c.get("infra_eur"), (int, float)) else 0.0
+        return max(0.0, float(c["grand_total_eur"]) - float(infra))
+    return None
+
+
+def job_estimate_eur(job, default=EST_VIDEO_EUR):
+    """2026-12-03 (block 159): the money the job will SPEND by its OWN estimate (its resolution), server share left out; the fixed average only when missing."""
+    v = _without_server_share(job.get("cost_estimate"))
+    return v if v is not None and v > 0 else default
+
+
+def spent_cost_eur(job):
+    """2026-12-03 (block 159): the money the job really SPENT (real cost, server share left out); None when not known yet."""
+    return _without_server_share(job.get("cost_actual"))
+
+
 def spent_24h(jobs, now, est=EST_VIDEO_EUR):
-    """Money committed in the last 24 h: the real cost where known, the estimate for generating jobs without one. Drafts, failed and
+    """Money committed in the last 24 h (server share left out, block 159): the real cost where known, the estimate for generating jobs without one. Drafts, failed and
     interrupted jobs count only what they really cost."""
     cutoff = now - timedelta(hours=24)
     total = 0.0
@@ -55,13 +75,13 @@ def spent_24h(jobs, now, est=EST_VIDEO_EUR):
             continue
         if created < cutoff:
             continue
-        real = job_cost_eur(j)
+        real = spent_cost_eur(j)
         if real is not None:
             total += real
         elif j.get("status") in ("running", "queued") and (j.get("auto_start") or {}).get("state") == "started":
-            total += est
+            total += job_estimate_eur(j, est)
         elif j.get("status") in ("running", "queued", "awaiting_approval", "done"):
-            total += est
+            total += job_estimate_eur(j, est)
     return total
 
 
@@ -99,10 +119,11 @@ def decide(jobs, now, check, cap=None, max_act=None, est=EST_VIDEO_EUR):
         if active >= max_act:
             out.append({"job_id": jid, "action": "wait", "reason": f"{active} jobs already generating (limit {max_act})"})
             continue
-        if spent + est > cap:
-            out.append({"job_id": jid, "action": "wait", "reason": f"daily cap: {spent:.1f} EUR committed + {est:.1f} > {cap:.0f} EUR"})
+        mine = job_estimate_eur(j, est)
+        if spent + mine > cap:
+            out.append({"job_id": jid, "action": "wait", "reason": f"daily cap: {spent:.1f} EUR committed + {mine:.1f} > {cap:.0f} EUR"})
             continue
         out.append({"job_id": jid, "action": "start", "reason": "draft ok, within limits"})
         active += 1
-        spent += est
+        spent += mine
     return out

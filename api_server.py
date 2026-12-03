@@ -3637,6 +3637,15 @@ async def _auto_start_boot():
     asyncio.create_task(_auto_start_loop())      # one loop: the automatic start (if on) and the automatic release (if the mode is auto)
 
 
+def _redo_scene_eur(j):
+    """2026-12-03 (block 159): price of redoing ONE scene of this job, at the job's resolution (the page showed a fixed 1.1 EUR = 1080p). None if unknown."""
+    try:
+        from cost_tracker import one_scene_rework_eur
+        return round(one_scene_rework_eur(j.get("model_tier") or "luma", job_resolution(j)), 2)
+    except Exception:
+        return None
+
+
 def _listing_number(j, jid):
     """2026-11-08: the Relinx listing number (T-<n>-...) shown on the operator page, read by the ONE reader gial_consolidate.listing_ref; None when the job has none."""
     import gial_consolidate as _gc
@@ -3670,7 +3679,7 @@ async def operator_status(q: str = ""):
                 det.append({"scene": i, "kind": kind, "severity": qcr.get("severity"), "issues": [str(x)[:220] for x in (qcr.get("issues") or [])][:3]})
         rows.append({"job_id": jid, "name": j.get("property_name"), "source": j.get("source"), "status": j.get("status"),
                      "progress": j.get("progress"), "message": str(j.get("message") or "")[:140], "created_at": j.get("created_at"),
-                     "cost_eur": auto_start.job_cost_eur(j), "auto_start": j.get("auto_start"),
+                     "cost_eur": auto_start.job_cost_eur(j), "auto_start": j.get("auto_start"), "redo_scene_eur": _redo_scene_eur(j),
                      "auto_reworked": len(j.get("auto_reworked") or []), "auto_approved": j.get("auto_approved") or [],
                      "rework_events": (j.get("rework_events") or [])[-8:], "failure_code": j.get("failure_code"), "operator_note": j.get("operator_note"),
                      "rework_failed": sum(1 for x in (j.get("rework_events") or []) if x.get("kind") != "retry"),
@@ -5151,6 +5160,7 @@ def _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
         model_tier=model_tier, claude_cost_eur=claude_cost_eur,
         used_models=used_models,
         resolution=job_resolution(JOBS[job_id]),   # 2026-12-03 (block 156): priced at the job's resolution, not the current switch
+        actual_monthly_jobs=_get_rolling_monthly_job_count(),   # 2026-12-03 (block 159): the same server share as the estimate
     )
     JOBS[job_id]["cost_actual_raw"] = actual
     JOBS[job_id]["cost_actual"] = format_cost_display(actual, previous_reworks=JOBS[job_id].get("reworks", []))

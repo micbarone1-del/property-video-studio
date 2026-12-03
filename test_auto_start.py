@@ -64,6 +64,22 @@ chk("S23 auto release never touches a job that needs the operator or has stops (
     "release_rule.releasable(j)" in src and _rr.releasable(_okj) and not _rr.releasable(dict(_okj, needs_operator={"x": 1}))
     and not _rr.releasable(dict(_okj, awaiting_scenes={"rejected": [2], "flagged": [], "failed": []})))
 chk("S24 page: release switch and per-job release button with confirmation", "setRelease(" in html and "releaseJob(" in html and "Consegna all" in html)
+# 2026-12-03 (block 159): the cap counts each job's OWN estimate (its resolution) WITHOUT the server share, 8.7 only when missing
+_e = lambda v, i=0.0: {"cost_estimate": {"grand_total_eur": v, "infra_eur": i}}
+jobs = drafts("a"); jobs["a"].update(_e(4.6, 1.0))
+jobs["r1"] = dict({"source": "relinx", "status": "running", "created_at": iso(1)}, **_e(4.6, 1.0))
+jobs["d1"] = {"source": "relinx", "status": "done", "created_at": iso(3), "cost_actual": {"grand_total_eur": 21.0, "infra_eur": 1.0}}
+chk("S25 cap with own estimates minus server share: 20 + 3.6 running + 3.6 candidate <= 30 -> start (with 8.7 fixed it would wait)",
+    au.decide(jobs, now, ok, cap=30, max_act=5)[0]["action"] == "start" and abs(au.spent_24h(jobs, now) - 23.6) < 1e-9)
+jobs["a"].update(_e(9.0))
+a = au.decide(jobs, now, ok, cap=30, max_act=5)
+chk("S26 the candidate's own estimate is in the reason", a[0]["action"] == "wait" and "+ 9.0 >" in a[0]["reason"])
+chk("S27 no estimate / zero / text -> the fixed average 8.7", au.job_estimate_eur({}) == 8.7 and au.job_estimate_eur(_e(0)) == 8.7 and au.job_estimate_eur({"cost_estimate": {"grand_total_eur": "x"}}) == 8.7)
+lone = {"a": dict(drafts("a")["a"], **_e(37.2, 34.79))}
+chk("S29 review: one video in 30 days (server share 34.79) does NOT block the cap", au.decide(lone, now, ok, cap=30, max_act=2)[0]["action"] == "start")
+chk("S30 old real cost without infra_eur counts whole", au.spent_cost_eur({"cost_actual": {"grand_total_eur": 8.99}}) == 8.99)
+chk("S28 page: redo price from the server, 1.1 only as fallback", "redoRate(j)" in html and "redo_scene_eur" in html and "redo.length * 1.1" not in html
+    and '"redo_scene_eur": _redo_scene_eur(j)' in src)
 import py_compile; py_compile.compile("api_server.py", doraise=True)
 chk("S18 api_server compiles", True)
 print("FAILS", F)

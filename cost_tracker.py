@@ -62,8 +62,6 @@ def get_infra_cost_per_job(actual_monthly_jobs: int = None) -> float:
     job_count = actual_monthly_jobs if actual_monthly_jobs and actual_monthly_jobs > 0 else MONTHLY_JOBS_DEFAULT
     return VPS_MONTHLY_EUR / max(job_count, 1)
 
-# Static fallback for any code path not yet passing actual_monthly_jobs
-INFRA_COST_PER_JOB = get_infra_cost_per_job()
 
 
 # 2026-10-27: ONE voiceover rate per TTS provider (was a hard-coded ElevenLabs rate in 3 places here and in ui.html).
@@ -290,6 +288,7 @@ def calculate_actual_cost(
     claude_cost_eur:  float = 0.0,
     used_models:      list = None,
     resolution:       str  = None,   # 2026-12-03 (block 156)
+    actual_monthly_jobs: int = None, # 2026-12-03 (block 159): same rolling count as the estimate (was a fixed 34.79/20 = 1.74 EUR)
 ) -> dict:
     """Calculates the actual cost after generation completes.
     used_models: per scene, the model that really made the clip (None where unknown) - 2026-10-26.
@@ -327,7 +326,7 @@ def calculate_actual_cost(
     tts_cost     = total_chars * tts_cost_per_char()
     vision_calls = n if do_vision_qc else 0
     vision_cost  = 0.0     # Patch X: the clip QC is billed by Claude and its REAL usage is inside claude_cost_eur (adding an estimate here would count it twice)
-    infra_cost   = INFRA_COST_PER_JOB
+    infra_cost   = get_infra_cost_per_job(actual_monthly_jobs)
     total = video_cost + upscale_cost + tts_cost + vision_cost + infra_cost + claude_cost_eur
 
     return {
@@ -351,6 +350,11 @@ def calculate_actual_cost(
 
 
 # ── Rework incremental cost ────────────────────────────────────────────────────
+
+def one_scene_rework_eur(model_tier: str, resolution: str = None) -> float:
+    """2026-12-03 (block 159): price of redoing ONE 5 s scene, by the SAME function that prices a real rework (shown by the operator page)."""
+    return calculate_rework_cost([{"duration": 5}], [model_tier], model_tier=model_tier, resolution=resolution)["total_eur"]
+
 
 def calculate_rework_cost(
     scenes_redone:  list,
@@ -473,6 +477,7 @@ def format_cost_display(cost: dict, previous_reworks: list = None) -> dict:
         "lines":       lines,
         "total":       f"€{grand_total:.2f}",
         "grand_total_eur": round(grand_total, 3),
+        "infra_eur":   round(float(cost.get("infra_eur") or 0.0), 4),   # 2026-12-03 (block 159): the server share inside the total (the daily cap leaves it out)
         "is_estimate": cost.get("type") == "estimate",
     }
 
