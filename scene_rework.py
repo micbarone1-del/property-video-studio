@@ -24,6 +24,15 @@ import camera_plan
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 
+
+def _job_resolution(job):
+    """2026-12-03 (block 156): the job's Luma resolution (video_generation.job_resolution, the ONE rule); None (instance default) if it cannot be read."""
+    try:
+        from video_generation import job_resolution
+        return job_resolution(job)
+    except Exception:
+        return (job or {}).get("luma_resolution") or None
+
 # First-generation clip length rule (api_server job pipeline, Stage 2):
 # clip = spoken audio + 2 s buffer, snapped to an even number of seconds,
 # minimum 6, maximum 20. ONE definition: first generation and every rework use it.
@@ -148,6 +157,7 @@ def record_rework_cost(job, redone, model_tier, redo_video, job_dir=None, claude
         model_tier=model_tier,
         used_models=used_models,
         claude_eur=claude_eur,
+        resolution=_job_resolution(job),   # 2026-12-03 (block 156)
     )
     job.setdefault("reworks", []).append(rework_cost)
     original_raw = job.get("cost_actual_raw")
@@ -294,6 +304,7 @@ async def redo_scenes(job, job_dir, scene_ids, deps, *, video=True, strict=False
             model_tier=tier,
             output_format=job.get("output_format", "landscape"),
             do_video_upscale=job.get("do_video_upscale", True),
+            resolution=_job_resolution(job),   # 2026-12-03 (block 156): a rework uses the job's resolution (a video never mixes resolutions)
             qc_feedback=_director_feedback(job, scene_idx, scene_id),   # 2026-11-02: movement director: what the clip QC found last time (rework used to reuse the same prompt)
             **camera_plan.intent_kwargs(scene),   # 2026-10-27: the scene's own anchor (same as the first generation); {} when off
         )

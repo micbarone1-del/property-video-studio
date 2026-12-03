@@ -769,7 +769,7 @@ def _snap_luma_direct_duration(duration: int) -> str | None:
     return "5s" if duration <= 6 else None
 
 
-def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_ratio: str = "16:9", end_frame_url: str = None) -> str | None:
+def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_ratio: str = "16:9", end_frame_url: str = None, resolution: str = None) -> str | None:
     """Submits to Luma Ray 3.2 via Luma's AGENTS API (agents.lumalabs.ai) --
     confirmed via live testing (Oct 2026) that this account's key only
     authenticates on this host, not the classic Dream Machine API. SDR
@@ -805,7 +805,7 @@ def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_rat
                 "prompt": prompt,
                 "aspect_ratio": aspect_ratio,
                 "video": {
-                    "resolution": luma_resolution(),   # 2026-11-04: ONLY the cheap 360p volume tests set it (exp_volume.py); production never does
+                    "resolution": resolution or luma_resolution(),   # 2026-12-03 (block 156): the job's own resolution when given, else the instance default
                     "duration": luma_dur,
                     "start_frame": {"url": image_url},
                     **({"end_frame": {"url": end_frame_url}} if end_frame_url else {}),   # 2026-10-27: a crop of the photo (the first frame is its twin crop), see end_frame.py
@@ -910,20 +910,28 @@ def _generate_lyra(image_url: str, prompt: str, duration: int,
 # ── Topaz video upscale (Eco tier only) ───────────────────────────────────────
 
 def _clip_short_side(video_path: str):
-    """Short side in pixels of a clip (ffprobe), None if unreadable."""
+    """Short side in pixels of a clip, None if unreadable: the ONE measure, listing_registry.short_side_of (review of block 155: no second copy)."""
     try:
-        import subprocess
-        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", video_path],
-                             capture_output=True, text=True, timeout=30).stdout.strip().split(",")
-        return min(int(out[0]), int(out[1]))
+        from listing_registry import short_side_of
+        return short_side_of(video_path)
     except Exception:
         return None
 
 
-def luma_upscaled_to_1080() -> bool:
+JOB_RESOLUTIONS = ("360p", "720p", "1080p")   # 2026-12-03 (block 156, Michele): the 3 choices per job; 720p = 720p clip upscaled to 1080p
+
+
+def job_resolution(job) -> str:
+    """2026-12-03 (block 156): the Luma resolution of ONE job: the one chosen for it (job["luma_resolution"]), else the instance default
+    (PVS_LUMA_RESOLUTION). Reworks use it too, so a video never mixes resolutions."""
+    r = str((job or {}).get("luma_resolution") or "").strip()
+    return r if r in JOB_RESOLUTIONS else luma_resolution()
+
+
+def luma_upscaled_to_1080(resolution: str = None) -> bool:
     """2026-12-03 (register block 155, Michele): Luma clips made at 720p are upscaled to 1080p by Topaz (about a third of the 1080p price, quality
     approved by Michele on a test clip). The ONE rule, read by the clip generation and by the cost (cost_tracker)."""
-    return luma_resolution() == "720p"
+    return (resolution or luma_resolution()) == "720p"
 
 
 def _upscale_video(video_path: str, output_path: str) -> bool:
@@ -1016,6 +1024,7 @@ def generate_video_single(
     depth:          str  = "",
     qc_feedback:    str  = "",             # 2026-11-02: rework only: what the clip QC found on the previous attempt (movement_director)
     end_frame:      bool = None,           # 2026-10-27: Luma DIRECT only: first+last frame = two equal crops of the photo. None -> env PVS_END_FRAME (default off)
+    resolution:     str  = None,           # 2026-12-03 (block 156): the job's Luma resolution (job_resolution); None -> the instance default
 ) -> bool:
     """
     Generates a single POV immersive video clip from a property photo.
@@ -1160,7 +1169,7 @@ def generate_video_single(
             _LUMA_STATE.lost_generation = None
             clip_provenance.clear_lost(output_path)   # an older attempt's note must not be read as this one's
             if LUMA_DIRECT:
-                video_url  = _generate_luma_direct(image_url, final_prompt, duration, aspect_ratio=luma_aspect_ratio, end_frame_url=end_frame_url)
+                video_url  = _generate_luma_direct(image_url, final_prompt, duration, aspect_ratio=luma_aspect_ratio, end_frame_url=end_frame_url, resolution=resolution)
                 used_model = "luma-ray-3.2-direct"
                 if getattr(_LUMA_STATE, "lost_generation", None):
                     clip_provenance.write_lost(output_path, _LUMA_STATE.lost_generation, duration)   # P2: a billed call with no clip is counted in the cost
@@ -1245,10 +1254,14 @@ def generate_video_single(
             return False
 
         # ── Download generated clip ────────────────────────────────────────
-        # 2026-12-03 (block 155): Luma at 720p is upscaled to 1080p like the eco clips (same code, same fallback to the 720p clip on error)
-        if do_video_upscale and (model_tier == "eco" or (model_tier == "luma" and used_model == "luma-ray-3.2-direct" and luma_upscaled_to_1080())):
-            # Download to temp path then Topaz upscale
-            raw_path = output_path.replace(".mp4", "_720p.mp4")
+        # 2026-12-03 (blocks 155-156): Luma at 720p is upscaled to 1080p like the eco clips (same code, same fallback to the 720p clip on error).
+        # For Luma the choice "720p" IS "720p upscaled to 1080p" (Michele): do_video_upscale (an old eco-only checkbox, off by default on the page) is not read.
+        _luma_up = model_tier == "luma" and used_model == "luma-ray-3.2-direct" and luma_upscaled_to_1080(resolution)
+        if _luma_up or (model_tier == "eco" and do_video_upscale):
+            # Download to a temp path OUTSIDE clips/ (review of block 155: nothing that lists clips/*.mp4 may see the 720p file), then Topaz upscale
+            _tmp_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(output_path))), "_upscale_tmp")
+            os.makedirs(_tmp_dir, exist_ok=True)
+            raw_path = os.path.join(_tmp_dir, os.path.basename(output_path).replace(".mp4", "_720p.mp4"))
             if not download_video(video_url, raw_path):
                 return False
             ok = _upscale_video(raw_path, output_path)

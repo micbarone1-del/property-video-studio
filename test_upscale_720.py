@@ -39,7 +39,15 @@ os.environ["PVS_LUMA_RESOLUTION"] = "1080p"; chk("U5 1080p instance -> no upscal
 os.environ["PVS_LUMA_RESOLUTION"] = "360p"; chk("U6 360p test instance -> no upscale (cheap tests stay cheap)", vg.luma_upscaled_to_1080() is False)
 os.environ.pop("PVS_LUMA_RESOLUTION", None)
 src_txt = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "video_generation.py"), encoding="utf-8").read()
-chk("U7 the download step upscales eco AND Luma direct at 720p, only with do_video_upscale; the fal Luma fallback (1080p) is not upscaled",
-    'if do_video_upscale and (model_tier == "eco" or (model_tier == "luma" and used_model == "luma-ray-3.2-direct" and luma_upscaled_to_1080())):' in src_txt)
+chk("U7 the download step upscales Luma DIRECT at the job's 720p (the choice itself, whatever the old eco checkbox says) and eco with do_video_upscale; the fal Luma fallback (1080p) is not",
+    '_luma_up = model_tier == "luma" and used_model == "luma-ray-3.2-direct" and luma_upscaled_to_1080(resolution)' in src_txt
+    and 'if _luma_up or (model_tier == "eco" and do_video_upscale):' in src_txt and '"_upscale_tmp"' in src_txt)
+chk("U9 (block 156) job_resolution: the job's own choice wins, an unknown value falls back to the instance default",
+    vg.job_resolution({"luma_resolution": "360p"}) == "360p" and vg.job_resolution({"luma_resolution": "999p"}) == vg.luma_resolution() and vg.job_resolution({}) == vg.luma_resolution())
+chk("U10 the upscale rule follows the JOB's resolution, not the instance", vg.luma_upscaled_to_1080("720p") and not vg.luma_upscaled_to_1080("1080p"))
+import cost_tracker as ct
+chk("U11 cost by the JOB's resolution: 720p clip 0.40 USD (0.30 + Topaz 0.10), 1080p 1.20, whatever the switch says; the eco Topaz is EUR-converted from the one USD price",
+    abs(ct.clip_price_usd("luma-ray-3.2-direct", 5, "720p") - 0.40) < 1e-9 and ct.clip_price_usd("luma-ray-3.2-direct", 5, "1080p") == 1.2
+    and abs(ct.video_cost_for_clip("luma", 5, "luma-ray-3.2-direct", "720p") - 0.40 * ct.USD_TO_EUR) < 1e-9 and not hasattr(ct, "TOPAZ_1080_USD_PER_SEC"))
 chk("U8 a failed upscale keeps the 720p clip (the release check then blocks the video)", 'log.warning("[VideoGen] Topaz failed — using 720p clip")' in src_txt)
 print("FAILS", F); sys.exit(1 if F else 0)
