@@ -1507,7 +1507,7 @@ function confirmPhotoFeedback(only) {
   const { blocks, warns } = photoFeedbackLines(only);
   if (blocks.length) { alert('Non posso proseguire con queste foto:\n\n' + blocks.join('\n') + '\n\nCorreggi o togli la scena, poi riprova.'); return false; }
   const pending = files.map((f, i) => (!(only && !only.has(i)) && sceneAnalysis[i] && sceneAnalysis[i].analysing) ? i + 1 : 0).filter(Boolean);
-  if (pending.length) warns.push(`Analisi delle foto ancora in corso (scene ${pending.join(', ')}): i controlli non sono completi.`);
+  if (pending.length) warns.push(`Analisi delle foto ancora in corso (scene ${pending.join(', ')}): i controlli non sono completi.` + (only ? ' Una foto sostituita ancora in analisi terrà la stanza della scena vecchia (la narrazione parlerà di quella stanza).' : ''));   // Opus PR 26 note 1
   if (warns.length) return confirm(warns.join('\n') + '\n\nContinuare comunque?');
   return true;
 }
