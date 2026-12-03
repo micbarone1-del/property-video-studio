@@ -1690,6 +1690,63 @@ async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTas
 
 
 
+async def _rewrite_anchored_narration(job_id: str) -> str | None:
+    """2026-12-03 (block 146, Michele): a generated ANCHORED job whose scenes were reordered or whose photo was replaced gets its narration written
+    again for the new order of rooms, by THE narration entry (generate_narration_and_derive_scenes: same rules, same 3-block planner, real voice
+    timing, new clip speeds). Only a 6-target anchored result is accepted. On success narration.mp3, text and timeline are swapped and the cost
+    (voice + Claude) is recorded as an audio rework. Returns None on success, else the reason (nothing of the job is changed)."""
+    job = JOBS[job_id]
+    job_dir = JOBS_DIR / job_id
+    import listing_scraper as scraper
+    cfg = job.get("scenes_config") or []
+    cats = [(sc or {}).get("category") for sc in cfg]
+    if len(cats) != scraper.STANDARD_SCENES or not all(cats):
+        return f"categoria delle stanze mancante o scene diverse da {scraper.STANDARD_SCENES} ({cats})"
+    if not (job.get("source_description") or "").strip():
+        return "testo dell'annuncio non salvato nel job"
+    agency_name = None
+    if job.get("agency_id"):
+        _ag = cost_model.get_agency(job["agency_id"])
+        agency_name = (_ag or {}).get("name")
+    facts = job.get("scene_facts")
+    # 2026-12-03 (review): the SAME inputs as the first narration. Jobs made before narration_inputs was saved: the intake's own rule
+    # (Relinx: the property name as address, no price; link: the listing address and price); the category order is then unknown (None).
+    ni = job.get("narration_inputs")
+    if not isinstance(ni, dict):
+        if job.get("source") == "relinx":
+            _pn = (job.get("property_name") or "").strip()
+            ni = {"address": None if _pn in ("", "Property") else _pn, "price": None, "category_order": None}
+        else:
+            ni = {"address": job.get("source_address"), "price": job.get("source_price"), "category_order": None}
+    before = scraper.get_claude_cost().get("cost_eur", 0.0)
+    res = await asyncio.to_thread(
+        scraper.generate_narration_and_derive_scenes,
+        job.get("source_description"), ni.get("address"), ni.get("price"), job.get("voice_id") or None,
+        False, agency_name, ni.get("category_order"), cats, None, facts if isinstance(facts, list) else None,
+    )
+    claude_eur = max(0.0, float(scraper.get_claude_cost().get("cost_eur", 0.0)) - float(before or 0.0))
+    tl = (res or {}).get("timeline") or {}
+    if not (res or {}).get("ok") or res.get("narration_mode") != "anchored" or tl.get("mode") != "anchored" or len(tl.get("targets") or []) != len(cfg):
+        why = (res or {}).get("error") or (res or {}).get("timeline_fallback_reason") or "risultato non allineato alle 6 scene"
+        if claude_eur > 0:   # the text attempts were paid even if the result is not used
+            _sr.record_rework_cost(job, [{"duration": 0, "had_voiceover": False, "voiceover_chars": 0}], job.get("model_tier", "premium"),
+                                   redo_video=False, claude_eur=claude_eur)
+            _save_job(job_id)
+        return f"narrazione non riscritta: {why}"
+    narration_path = str(job_dir / "narration.mp3")
+    shutil.copy2(res["audio_path"], narration_path)
+    text = res.get("narration_text") or ""
+    job.update({"narration_text": text, "narration_path": narration_path, "narration_duration_secs": res.get("speech_duration_secs"),
+                "narration_sync": res.get("sync"), "narration_mode": "anchored", "timeline": tl,
+                "narration_rejections": res.get("narration_rejections"), "narration_rewritten_at": datetime.utcnow().isoformat()})
+    job.pop("narration_stale", None)
+    _sr.record_rework_cost(job, [{"duration": 0, "had_voiceover": True, "voiceover_chars": len(text) * max(1, int(res.get("tts_calls_used") or 1))}],
+                           job.get("model_tier", "premium"), redo_video=False, claude_eur=claude_eur)
+    _save_job(job_id)
+    log.info(f"[Job {job_id}] narration rewritten for the new scene order {cats}: targets {tl.get('targets')}, Claude {claude_eur:.4f} EUR")
+    return None
+
+
 async def run_revoice_anchored(job_id: str):
     """2026-11-17 (Michele, job fd52a881): records the narration of an ANCHORED job again from its stored text, aligned to the clips
     (listing_scraper.revoice_blocks = the first generation's planner, no model), swaps narration.mp3 + timeline, then the ONE reassembly.
@@ -1697,6 +1754,10 @@ async def run_revoice_anchored(job_id: str):
     job = JOBS[job_id]
     job_dir = JOBS_DIR / job_id
     try:
+        if job.get("narration_stale"):
+            # 2026-12-03 (block 146): the scenes changed since the text was written: the text is written again (run_reassemble_only does it)
+            await run_reassemble_only(job_id)
+            return
         import listing_scraper as scraper
         text = job.get("narration_text") or ""
         n = len(job.get("scenes_config", []))
@@ -2052,6 +2113,7 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
         "narration_duration_secs": narration["speech_duration_secs"],   # 2026-10-15: was the VIDEO length, mislabelled
         "narration_sync": narration.get("sync"),
         "narration_mode": narration.get("narration_mode"),   # 2026-10-22 (Patch B): per_scene | single_text
+        "narration_inputs": {"address": extraction["address"], "price": extraction["price"], "category_order": scene_category_order},   # 2026-12-03 (block 147): a rewrite after a reorder uses the SAME inputs
         "narration_script_fallback": narration.get("script_fallback_reason"), "narration_rejections": narration.get("narration_rejections"),   # 2026-11-25 (learning loop phase 2)
         "scene_facts": narration.get("scene_facts"),   # 2026-10-28: what the photos plainly showed, for review
         "scene_facts_error": narration.get("scene_facts_error"),
@@ -2563,6 +2625,8 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             "narration_duration_secs": narration["speech_duration_secs"],   # 2026-10-15: was the VIDEO length, mislabelled
             "narration_sync": narration.get("sync"),
             "narration_mode": narration.get("narration_mode"),   # 2026-10-22 (Patch B): per_scene | single_text
+            "narration_inputs": {"address": (None if (payload.property_name or "").strip() in ("", "Property") else payload.property_name.strip()),
+                                 "price": None, "category_order": scene_category_order},   # 2026-12-03 (block 147): a rewrite after a reorder uses the SAME inputs
             "narration_script_fallback": narration.get("script_fallback_reason"), "narration_rejections": narration.get("narration_rejections"),   # 2026-11-25 (learning loop phase 2)
             "scene_facts": narration.get("scene_facts"),   # 2026-10-28: what the photos plainly showed, for review
             "scene_facts_error": narration.get("scene_facts_error"),
@@ -2933,6 +2997,13 @@ def _keep_scene_fields(old_cfg, new_cfg):
     by_id = {s.get("scene_id"): s for s in (old_cfg or []) if isinstance(s, dict) and s.get("scene_id")}
     out = []
     for s in new_cfg or []:
+        if isinstance(s, dict) and "replaces" in s:
+            # 2026-12-03 (block 146): "Sostituisci foto" = a NEW scene of the SAME room: it inherits only the room category of the scene it replaces
+            # (the narration needs the room; the existing room classifier works on listing URLs only). Nothing else is inherited.
+            s = dict(s)
+            _rep = by_id.get(s.pop("replaces"))
+            if _rep and _rep.get("category") and not s.get("category") and s.get("scene_id") not in by_id:
+                s["category"] = _rep["category"]
         old = by_id.get(s.get("scene_id")) if isinstance(s, dict) else None
         if not old:
             out.append(s)
@@ -2944,6 +3015,31 @@ def _keep_scene_fields(old_cfg, new_cfg):
             merged.pop("learn_prev_move", None)
         out.append(merged)
     return out
+
+
+def _anchored_list_change(job, new_cfg, new_photo_ids) -> str:
+    """2026-12-03 (block 146, Michele: "the narration must change and stay in sync"). What a new scene list means for the ANCHORED narration of a
+    generated job: "none" (job not anchored, or same ids in the same order and no new photo), "rewrite" (order changed or a photo replaced: the text
+    must be written again for the new order of rooms), "count" (the number of scenes changed: the anchored narration needs its 6 scenes)."""
+    if (job or {}).get("narration_mode") != "anchored":
+        return "none"
+    old_ids = [(sc or {}).get("scene_id") for sc in (job.get("scenes_config") or [])]
+    new_ids = [(sc or {}).get("scene_id") for sc in (new_cfg or [])]
+    if len(new_ids) != len(old_ids):
+        return "count"
+    if new_ids != old_ids or any(i in set(new_ids) for i in (new_photo_ids or [])):
+        return "rewrite"
+    return "none"
+
+
+def _facts_by_ids(job, new_cfg) -> list | None:
+    """The job's scene_facts (one per position of the OLD list) carried to the new list through scene_id; a new scene gets "". None when the facts
+    do not line up with the old list (then the rewrite runs without facts, as a listing with PVS_SCENE_FACTS off)."""
+    facts, old_cfg = job.get("scene_facts"), job.get("scenes_config") or []
+    if not isinstance(facts, list) or len(facts) != len(old_cfg):
+        return None
+    by_id = {(sc or {}).get("scene_id"): f for sc, f in zip(old_cfg, facts)}
+    return [by_id.get((sc or {}).get("scene_id"), "") or "" for sc in (new_cfg or [])]
 
 
 def _review_list_by_ids(awaiting, old_cfg: list, new_cfg: list) -> dict:
@@ -3664,6 +3760,11 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+class _NarrationNotRewritten(Exception):
+    """2026-12-03 (review): the narration could not be written for the new scene order. The job never becomes failed for this (no partner
+    webhook): it goes back to the operator with the previous video, if any."""
+
+
 class _MissingClips(Exception):
     """2026-10-28 (P1): the assembly was asked to run while some scenes have no clip.
     A video is never assembled with scenes silently left out: the job stops in review."""
@@ -3988,7 +4089,7 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
     try:
         job = JOBS[job_id]
         job_dir = JOBS_DIR / job_id
-        if policy:
+        if policy and scene_ids:   # 2026-12-03 (Michele): nothing to redo (a reassembly after a list change) is not a rework round
             if video:
                 _rwp.count(job, scene_ids)
             _rwp.begin(job, scene_ids, "video" if video else "audio")
@@ -4381,6 +4482,7 @@ async def run_reassemble_only(job_id: str):
         update("running", 85, "Riassemblaggio video finale…")
 
 
+
         clip_paths  = []
         audio_paths = []
         missing_clips = []
@@ -4426,6 +4528,16 @@ async def run_reassemble_only(job_id: str):
             raise _MissingClips(missing_clips)
         if not clip_paths:
             raise RuntimeError("Nessuna clip disponibile per l'assemblaggio")
+
+        if job.get("narration_stale"):
+            # 2026-12-03 (block 146): scenes reordered / photo replaced on an anchored job: the voice follows the new order BEFORE the assembly (after the clip check:
+            # nothing is spent when a clip is missing).
+            # A failure goes to the existing "reassembly failed" path below: the previous video stays, the operator is told, the mark stays.
+            update("running", 85, "Riscrivo la narrazione per il nuovo ordine delle scene…")
+            _why = await _rewrite_anchored_narration(job_id)
+            if _why:
+                raise _NarrationNotRewritten(_why)
+            update("running", 88, "Riassemblaggio video finale…")
 
 
         # 2026-10-23 (Patch J, backlog 82): anchor-driven timeline. Only when the job carries one, every scene has its clip
@@ -4490,6 +4602,24 @@ async def run_reassemble_only(job_id: str):
         # 2026-10-02: webhook "completed" spostato su /jobs/{id}/release
 
 
+    except _NarrationNotRewritten as nn:
+        # 2026-12-03 (review of the narration re-sync): never "failed" and never a partner webhook for this; the mark stays for a retry
+        _job = JOBS[job_id]
+        try:
+            _had_video = bool(_job.get("output_path")) and Path(_job["output_path"]).exists()
+        except Exception:
+            _had_video = False
+        _msg = f"Narrazione non riscritta per il nuovo ordine ({str(nn)[:150]}): " + ("resta il video precedente" if _had_video else "video non montato")
+        log.warning(f"[Job {job_id}] {_msg}")
+        _log_rework_event(_job, "reassembly_failed", [], _msg)
+        _job.update({"status": "done" if _had_video else "awaiting_approval", "message": _msg})
+        _rwp.flag(_job, _msg, "narration_not_rewritten")
+        _save_job(job_id)
+        try:
+            await _notify_operator(job_id, "Narration not rewritten", subject=f"Narrazione non riscritta: {_job.get('property_name') or job_id}",
+                                   body_html=f"<p>{_msg}.</p><p>Job {job_id}. Riprova con «Rigenera solo audio».</p>", push_message=_msg, tags=["warning"])
+        except Exception as e2:
+            log.warning(f"[Job {job_id}] narration-not-rewritten notification failed (non-fatal): {e2}")
     except _MissingClips as mc:
         job = JOBS[job_id]
         job["awaiting_scenes"] = _awaiting_payload([], [], mc.scenes)
@@ -4716,10 +4846,15 @@ async def redo_scenes_batch(
 
     try:
         new_scenes_config = _ensure_scene_ids(new_scenes_config)
+        if _anchored_list_change(job, new_scenes_config, []) == "count":
+            raise HTTPException(status_code=409, detail=(
+                "Questo video ha la narrazione allineata a 6 scene: non si possono togliere o aggiungere scene. "
+                "Per cambiare una foto usa «Sostituisci foto»."))
 
         job_dir = JOBS_DIR / job_id
         img_dir = job_dir / "images"
         img_dir.mkdir(parents=True, exist_ok=True)
+        _photo_ids = []   # 2026-12-03 (block 146): scenes that received a new photo
 
         for upload, idx_str in zip(new_images, new_image_indices):
             try:
@@ -4745,6 +4880,7 @@ async def redo_scenes_batch(
                 dest = img_dir / f"{new_scene_id}{ext}"
                 with open(dest, "wb") as f:
                     f.write(content)
+                _photo_ids.append(new_scene_id)
                 if new_scene_id not in redo_ids:
                     redo_ids.append(new_scene_id)
             except Exception as e:
@@ -4752,7 +4888,12 @@ async def redo_scenes_batch(
 
         valid_ids = {s.get("scene_id") for s in new_scenes_config}
         redo_ids = [rid for rid in redo_ids if rid in valid_ids]
-        await _rework_gate(job_id, redo_ids, force=str(force_rework or "").strip().lower() in ("1", "true", "yes"))
+        if not redo_ids and job.get("status") == "awaiting_approval":
+            # 2026-12-03 (review): a list change alone would assemble scenes the operator has not approved yet (and, on a first generation,
+            # with no previous video to fall back to)
+            raise HTTPException(status_code=409, detail="Il video aspetta la revisione delle scene: approva o rifai prima le scene segnalate, poi sposta le scene.")
+        if redo_ids:   # 2026-12-03 (Michele): a list change with no clip to make (reassembly only) is not a rework: no budget check
+            await _rework_gate(job_id, redo_ids, force=str(force_rework or "").strip().lower() in ("1", "true", "yes"))
 
         if transition_style:
             job["transition_style"] = transition_style
@@ -4761,6 +4902,10 @@ async def redo_scenes_batch(
         _cp.freeze_ids(job_dir, job.get("scenes_config", []))   # 2026-11-30: bind OLD scenes to their clips BEFORE the new list replaces it
         job["awaiting_scenes"] = _review_list_by_ids(job.get("awaiting_scenes"), job.get("scenes_config"), new_scenes_config)
         new_scenes_config = _keep_scene_fields(job.get("scenes_config"), new_scenes_config)   # 2026-12-02: what the page does not send is not erased
+        if _anchored_list_change(job, new_scenes_config, _photo_ids) == "rewrite":
+            # 2026-12-03 (block 146): the voice must follow the new order of rooms: run_reassemble_only writes it again before assembling
+            job["scene_facts"] = _facts_by_ids(job, new_scenes_config)
+            job["narration_stale"] = True
         job["scenes_config"] = new_scenes_config
         job["total_scenes"]  = len(new_scenes_config)
         _clear_old_stop(job_id)

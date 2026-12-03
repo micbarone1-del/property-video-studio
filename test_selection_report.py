@@ -172,7 +172,7 @@ check("S7 premium pseudo-categories map back to outdoor", rep2["categories_used"
 
 # --- api_server wiring (static) ---
 src = open("api_server.py", encoding="utf-8").read()
-check("W1 URL job stores selection_report and source_description", src.count('"selection_report": selection_report') == 2 and src.count('"source_description"') == 2)
+check("W1 URL job stores selection_report and source_description", src.count('"selection_report": selection_report') == 2 and src.count('"source_description":') == 2)
 check("W2 both workflows call build_selection_report", src.count("scraper.build_selection_report(") == 2)
 check("W3 no direct requests.get on photo URLs left in listing_scraper outside the shared fetch",
       __import__("re").findall(r"=\s*requests\.get\(", open("listing_scraper.py", encoding="utf-8").read()).__len__() == 1)

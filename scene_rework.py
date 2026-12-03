@@ -128,7 +128,7 @@ def lost_generations(job_dir, failed_scene_ids, scenes_config=None):
     return out
 
 
-def record_rework_cost(job, redone, model_tier, redo_video, job_dir=None):
+def record_rework_cost(job, redone, model_tier, redo_video, job_dir=None, claude_eur=0.0):
     """Prices one rework round and folds it into job["cost_actual"].
     redone = list of {"duration", "had_voiceover", "voiceover_chars"}.
     Returns the rework record (or None if nothing was redone)."""
@@ -147,6 +147,7 @@ def record_rework_cost(job, redone, model_tier, redo_video, job_dir=None):
         audio_chars=sum(r.get("voiceover_chars", 0) for r in redone),
         model_tier=model_tier,
         used_models=used_models,
+        claude_eur=claude_eur,
     )
     job.setdefault("reworks", []).append(rework_cost)
     original_raw = job.get("cost_actual_raw")

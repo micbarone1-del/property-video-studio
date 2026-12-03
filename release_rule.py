@@ -12,7 +12,8 @@ def _stops(j) -> bool:
 
 def releasable(j) -> bool:
     return bool(j.get("source") == "relinx" and j.get("status") == "done" and not j.get("released")
-                and not j.get("needs_operator") and not j.get("delivery_blocked") and not _stops(j))
+                and not j.get("needs_operator") and not j.get("delivery_blocked") and not _stops(j)
+                and not j.get("narration_stale"))   # 2026-12-03 (Opus, PR 24): scenes moved but the voice not yet rewritten = not finished
 
 
 def new_notices(jobs: dict, notified: set, baseline: bool) -> list:

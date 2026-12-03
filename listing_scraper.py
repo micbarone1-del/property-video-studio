@@ -2700,13 +2700,19 @@ def drop_unlisted_facts(facts: list, description: str) -> list:
 def generate_narration_and_derive_scenes(
     description: str, address: str = None, price: str = None, voice_id: str = None,
     premium: bool = False, agency_name: str = None, scene_category_order: list = None,
-    scene_sequence: list = None, scene_photos: list = None,
+    scene_sequence: list = None, scene_photos: list = None, scene_facts: list = None,
 ) -> dict:
     # the ONE entry point of both workflows. With PVS_SCENE_FACTS on (standard 6-scene video only) the plainly visible facts of the scene
     # photos are appended to the listing text, then the unchanged narration core runs. Any failure leaves the listing text as it was.
+    # 2026-12-03 (block 146): scene_facts = facts already found for these scenes (a generated video whose scenes were reordered): used as they are,
+    # no new vision call. None = as before.
     facts, facts_error = None, None
     _tok = _nl.begin()   # 2026-11-25 (learning loop phase 2): passive record of the rejection reasons
-    if (scene_photos and scene_facts_enabled() and (not premium) and scene_sequence
+    if (scene_facts is not None and scene_facts_enabled() and (not premium) and scene_sequence
+            and len(scene_sequence) == STANDARD_SCENES and len(scene_facts) == STANDARD_SCENES):
+        facts = drop_unlisted_facts([str(x or "") for x in scene_facts], description)
+        description = (description or "") + "\n\n" + scene_facts_block(facts, scene_sequence)
+    elif (scene_photos and scene_facts_enabled() and (not premium) and scene_sequence
             and len(scene_sequence) == STANDARD_SCENES and len(scene_photos) == STANDARD_SCENES):
         info = describe_scenes_for_narration([dict(ph, label=CATEGORY_ITALIAN_LABELS.get(c, c)) for ph, c in zip(scene_photos, scene_sequence)])
         if info["ok"]:
