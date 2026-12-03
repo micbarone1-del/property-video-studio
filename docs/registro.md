@@ -660,3 +660,17 @@ Revisione: regola 3 (costi e stato dei job): sotto-agente nuovo e Opus. Punto di
 - Rilascio: `sudo /usr/local/bin/pvs-deploy` -> "OK: deployed b14cdfb -> a645de9 (return point b14cdfb)", health ok, fake_providers false, nuovi traceback 0. Punto di ritorno: b14cdfb.
 - All'avvio la regola di sync ha creato la copia per i 5 job Relinx gia' rilasciati (log: "delivery state of <job>: copy of the delivered video kept" per c032532b, 12940f6f, 0ad424d8, fc30cc6b, 748be538); `delivered_count` 1 su tutti. 748be538 e' in awaiting_approval con un video gia' consegnato: Relinx vede "completed" col video consegnato.
 - Modalita' di rilascio in produzione: manuale (invariata).
+
+### Blocco 152 - 2026-12-03 - LETTURA: stanza riconosciuta per la foto sostituita; foto verticali nelle modifiche manuali
+Richiesta di Michele: "la foto che hai messo prende la stanza della scena che sostituisce --> da correggere"; "mettere lo stesso flusso della selezione anche su modifiche manuali (no portrait)". Prova in produzione su 8d16bad9: una foto verticale data con «Sostituisci foto» e' stata accettata, tagliata in orizzontale, con il solo avviso di risoluzione bassa.
+Cercato (nome nudo, frontend e backend, flusso manuale e URL/partner):
+- `_keep_scene_fields` (api_server): con `replaces` la scena nuova eredita la `category` della scena sostituita SOLO se la pagina non ne manda una (`not s.get("category")`). Il server rispetta gia' una categoria mandata dalla pagina.
+- `selection_feedback` (listing_scraper): l'analisi del flusso manuale, chiamata da `POST /analyse-image` per OGNI foto caricata, anche per «Sostituisci foto» (ui `replaceScenePhoto` -> `analyseImage`). Fa gia' la domanda unica `_describe_photo_bytes`, che restituisce la stanza (`what`): oggi la stanza viene solo scritta nel log, non restituita. Nessuna chiamata in piu' serve per riconoscere la stanza.
+- `photo_format.trimmed_size`: la misura unica (foto dritta, bordo bianco tolto) usata dal voto orizzontale/verticale del job (`_decide_job_format_from_bytes` via `_trimmed_dimensions`). `check_photo_orientation` (selezione URL/partner) scarta le verticali con la stessa idea (`portrait_rejected`).
+- ui `confirmPhotoFeedback`: blocca/chiede conferma prima della generazione di un job NUOVO o bozza; NON e' chiamata da `submitRework` (modifiche a un video generato): per questo la foto verticale e' passata.
+- `redo_scenes_batch`: le foto nuove sono adattate al formato del job (`_normalize_photo_to_format`), senza controllo della forma.
+Cosa estendo (nessun modulo, interruttore o costante nuovi):
+1. `selection_feedback` restituisce anche `category` (la stanza letta, solo se e' una delle CATEGORIES, altrimenti nessuna) e `shape` ("portrait"/"landscape" da `photo_format.trimmed_size`).
+2. ui: per una scena con foto sostituita la pagina manda la `category` letta dall'analisi; senza analisi o stanza non chiara resta l'eredita' di oggi. `submitRework` chiama `confirmPhotoFeedback` quando ci sono foto nuove, e su un video generato una foto di forma diversa dal formato del video (verticale in un video orizzontale) BLOCCA, come la selezione automatica. Nei job nuovi manuali non cambia nulla (il formato si decide a maggioranza: un video verticale resta possibile).
+3. `redo_scenes_batch`: lo stesso controllo lato server, prima di salvare qualunque foto: una foto nuova di forma diversa dal formato del job -> 409 (una chiamata diretta non passa).
+Rischio: tocca la stanza che guida la narrazione allineata (revisione sotto-agente + Opus). Nessun costo nuovo: la domanda vision c'era gia'.
