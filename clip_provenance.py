@@ -146,7 +146,7 @@ def clip_file_for_scene(job_dir, scene_index, scene_id=None):
     return p if p.exists() else None
 
 
-def summarize(job_dir, scenes_config):
+def summarize(job_dir, scenes_config, resolution=None):   # resolution: the job's (2026-12-03, block 156); None = instance
     """Read-only summary for the API / UI. Clips without a sidecar (made
     before this patch) are simply not counted."""
     out = {"clips": [], "fal_clips": 0, "level": "none",
@@ -154,7 +154,7 @@ def summarize(job_dir, scenes_config):
     try:
         from cost_tracker import clip_price_usd, luma_direct_usd_per_clip
     except Exception:
-        clip_price_usd, luma_direct_usd_per_clip = (lambda m, d=5: None), (lambda: None)
+        clip_price_usd, luma_direct_usd_per_clip = (lambda m, d=5: None), (lambda r=None: None)
     for i, sc in enumerate(scenes_config or []):
         sid = (sc or {}).get("scene_id")
         f = clip_file_for_scene(job_dir, i, sid)
@@ -173,8 +173,8 @@ def summarize(job_dir, scenes_config):
         out["fal_clips"] += 1
         if price:
             out["est_usd_on_fal"] += price
-        if luma_direct_usd_per_clip():
-            out["est_usd_if_direct"] += luma_direct_usd_per_clip()
+        if luma_direct_usd_per_clip(resolution):
+            out["est_usd_if_direct"] += luma_direct_usd_per_clip(resolution)
         if str(model).startswith("veo") or model == "ltx-emergency":
             out["level"] = "high"
         elif out["level"] != "high":

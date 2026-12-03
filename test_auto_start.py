@@ -47,7 +47,7 @@ chk("S14b drafts older than PVS_AUTO_START_NOT_BEFORE are ignored", [x["job_id"]
 os.environ.pop("PVS_AUTO_START_NOT_BEFORE")
 src = open("api_server.py").read()
 chk("S15 wiring: tick reuses the button's path and the draft_check + duplicate rules",
-    "await start_generation_for_draft(jid, bt)" in src and "draft_check.check_job(jid" in src and "gial_start.same_listing_done(jid" in src)
+    "await start_generation_for_draft(jid, bt, luma_resolution=None)" in src and "draft_check.check_job(jid" in src and "gial_start.same_listing_done(jid" in src)
 chk("S16 wiring: startup only when the switch is on; page exempt from the key (data needs the key)",
     "if auto_start.enabled():" in src and '"/operator-page"' in src and '@app.get("/operator/status")' in src)
 html = open("operator_page.html", encoding="utf-8").read()
@@ -67,3 +67,4 @@ chk("S24 page: release switch and per-job release button with confirmation", "se
 import py_compile; py_compile.compile("api_server.py", doraise=True)
 chk("S18 api_server compiles", True)
 print("FAILS", F)
+import sys; sys.exit(1 if F else 0)   # Opus PR 27 note 2: a FAIL must fail the run

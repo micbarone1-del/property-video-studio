@@ -37,7 +37,8 @@ LYRA_COST_241_FRAMES = 0.125   # ~15s clip
 LTX_COST_PER_CLIP = 0.020
 
 # Topaz video upscaling — per second of video
-TOPAZ_COST_PER_SEC     = 0.02   # 720p → 1080p tier
+USD_TO_EUR = 0.92  # matches the rate already used for VPS_MONTHLY_EUR
+TOPAZ_COST_PER_SEC     = 0.02   # USD per second of OUTPUT 720p-1080p (fal page, checked 2026-12-03: 0.01 up to 720p, 0.08 above 1080p). The ONE Topaz price (block 156)
 UPSCALE_COST_PER_IMAGE = 0.030  # fal-ai/aura-sr image upscale per image
 
 # Florence-2 vision analysis — per call
@@ -96,7 +97,7 @@ _FRAME_COST = {
 # tier not in VIDEO_COST_PER_SEC_EUR below (e.g. "standard"/Kling, which
 # is dead code per status.md, not worth pricing precisely).
 TIER_COST_PER_CLIP = {
-    "eco":      LYRA_COST_81_FRAMES + (8 * TOPAZ_COST_PER_SEC),  # Lyra + Topaz
+    "eco":      LYRA_COST_81_FRAMES + (8 * TOPAZ_COST_PER_SEC * USD_TO_EUR),  # Lyra + Topaz
     "standard": 0.56,   # Kling 2.5 Turbo Pro (kept for backward compat)
     "luma":     0.46,   # Luma Ray 2 — SUPERSEDED, see VIDEO_COST_PER_SEC_EUR below
     "premium":  0.80,   # Veo 3.1 Fast — SUPERSEDED, see VIDEO_COST_PER_SEC_EUR below
@@ -114,7 +115,7 @@ TIER_COST_PER_CLIP = {
 #   Veo 3.1 Fast / Standard: NO resolution multiplier (confirmed same
 #     price at 720p or 1080p) -- old flat rates were already correct for
 #     an exact 8s clip, just didn't scale down for the valid 4s/6s options.
-USD_TO_EUR = 0.92  # matches the rate already used for VPS_MONTHLY_EUR
+# USD_TO_EUR is defined once near the top (moved 2026-12-03, block 156: the eco Topaz price above needs it)
 
 # USD price points, defined ONCE (2026-10-15): VIDEO_COST_PER_SEC_EUR and
 # clip_price_usd() below both read these, so the two can never drift apart.
@@ -122,7 +123,8 @@ LUMA_RAY2_FAL_USD_PER_CLIP = 2.00   # fal.ai Luma Ray 2, 1080p, one 5 s clip (4 
 # 2026-11-12: Luma direct price per 5 s clip BY RESOLUTION, the ONE table (estimate, actual cost, rework, provenance and the page all read it).
 # Measured on the Luma billing page: 360p 0.06, 1080p 1.20. Other resolutions are NOT measured: they are priced like 1080p (conservative) and
 # luma_price_is_measured() says so, so the cost detail can flag them.
-LUMA_DIRECT_USD_PER_CLIP_BY_RES = {"360p": 0.06, "1080p": 1.20}
+LUMA_DIRECT_USD_PER_CLIP_BY_RES = {"360p": 0.06, "720p": 0.30, "1080p": 1.20}   # 720p measured 2026-12-02 (register block 143: 100 credits = 0.30 USD)
+# 2026-12-03 (register block 155): a 720p Luma clip is upscaled to 1080p (video_generation.luma_upscaled_to_1080): its price includes Topaz (TOPAZ_COST_PER_SEC).
 LUMA_DIRECT_USD_PER_CLIP   = LUMA_DIRECT_USD_PER_CLIP_BY_RES["1080p"]   # Luma direct API Ray 3.2 1080p SDR, one 5 s clip
                                     # (Luma billing page, 7 Oct 2026: -1.20 per ray-3.2 usage line)
 VEO_FAST_USD_PER_SEC       = 0.10   # Veo 3.1 Fast, no audio
@@ -152,22 +154,28 @@ def luma_price_is_measured(resolution=None):
 
 
 def luma_direct_usd_per_clip(resolution=None):
-    """USD of one 5 s Luma direct clip at `resolution` (default: the current switch). Unmeasured resolution -> the 1080p price."""
-    return LUMA_DIRECT_USD_PER_CLIP_BY_RES.get(resolution or luma_resolution_now(), LUMA_DIRECT_USD_PER_CLIP)
+    """USD of one 5 s Luma direct clip at `resolution` (default: the current switch). Unmeasured resolution -> the 1080p price.
+    2026-12-03 (block 155): at 720p the clip is upscaled to 1080p, so its price includes Topaz (5 s x 0.02 = 0.10 USD): 0.40 USD in all.
+    If the upscale fails the clip stays 720p and this over-counts 0.10 USD (conservative)."""
+    res = resolution or luma_resolution_now()
+    usd = LUMA_DIRECT_USD_PER_CLIP_BY_RES.get(res, LUMA_DIRECT_USD_PER_CLIP)
+    if res == "720p":
+        usd += TOPAZ_COST_PER_SEC * LUMA_CLIP_SECS
+    return usd
 
 
 def luma_eur_per_sec(resolution=None):
     return (luma_direct_usd_per_clip(resolution) / 5) * USD_TO_EUR
 
 
-def clip_price_usd(used_model, duration_secs=5):
+def clip_price_usd(used_model, duration_secs=5, resolution=None):
     """USD price of ONE clip made by the model that actually produced it
     (the `used_model` name from video_generation). None if unknown. Used to
     tell the operator what a fal.ai fallback really costs, and (2026-10-26)
     it is also what video_cost_for_clip(used_model=...) uses for the luma tier."""
     m = used_model or ""
     if m == "luma-ray-3.2-direct":
-        return luma_direct_usd_per_clip()
+        return luma_direct_usd_per_clip(resolution)   # 2026-12-03 (block 156): the JOB's resolution when given (a switch change never reprices old clips)
     if m in ("luma-ray-2", "luma-ray-2-fallback"):
         return LUMA_RAY2_FAL_USD_PER_CLIP
     if m == "veo-3.1-standard":
@@ -185,7 +193,7 @@ def clip_price_usd(used_model, duration_secs=5):
 LUMA_CLIP_SECS = 5
 
 
-def video_cost_for_clip(model_tier: str, duration_secs, used_model=None) -> float:
+def video_cost_for_clip(model_tier: str, duration_secs, used_model=None, resolution=None) -> float:
     """
     Real per-clip video cost, scaled by actual clip duration -- replaces
     the flat TIER_COST_PER_CLIP lookup for tiers fal.ai genuinely bills
@@ -197,11 +205,11 @@ def video_cost_for_clip(model_tier: str, duration_secs, used_model=None) -> floa
     if model_tier == "luma":
         duration_secs = LUMA_CLIP_SECS
     if model_tier == "luma" and used_model:
-        usd = clip_price_usd(used_model, duration_secs)
+        usd = clip_price_usd(used_model, duration_secs, resolution)
         if usd is not None:
             return (usd / 5.0) * float(duration_secs) * USD_TO_EUR
     if model_tier == "luma":
-        return duration_secs * luma_eur_per_sec()
+        return duration_secs * luma_eur_per_sec(resolution)
     if model_tier in VIDEO_COST_PER_SEC_EUR:
         return duration_secs * VIDEO_COST_PER_SEC_EUR[model_tier]
     return TIER_COST_PER_CLIP.get(model_tier, TIER_COST_PER_CLIP["premium"])
@@ -216,6 +224,7 @@ def estimate_job_cost(
     actual_monthly_jobs: int  = None,
     claude_cost_eur:     float = 0.0,
     narration_chars:     int   = 0,
+    resolution:          str   = None,   # 2026-12-03 (block 156): the job's Luma resolution; None = instance default
 ) -> dict:
     """Estimates the total cost of a job before generation starts.
     narration_chars: length of the continuous narration text (URL / partner jobs keep it outside the per-scene voiceover fields).
@@ -234,14 +243,14 @@ def estimate_job_cost(
     # Video generation cost — tier-aware, duration-aware for Luma/Veo
     # (2026-07-20 fix: was a flat per-clip rate, ignoring both actual
     # per-scene duration and Luma's real resolution-based cost multiplier)
-    video_cost = sum(video_cost_for_clip(model_tier, int(s.get("duration", 8))) for s in scenes)
+    video_cost = sum(video_cost_for_clip(model_tier, int(s.get("duration", 8)), resolution=resolution) for s in scenes)
 
     # Topaz upscale only applies to eco tier
     video_upscale_cost = 0.0
     if model_tier == "eco" and do_video_upscale:
         for scene in scenes:
             duration = int(scene.get("duration", 8))
-            video_upscale_cost += duration * TOPAZ_COST_PER_SEC
+            video_upscale_cost += duration * TOPAZ_COST_PER_SEC * USD_TO_EUR
 
     upscale_cost = (UPSCALE_COST_PER_IMAGE * n) if do_upscale else 0.0
     total_chars  = sum(len(s.get("voiceover", "")) for s in scenes) + narration_chars
@@ -280,6 +289,7 @@ def calculate_actual_cost(
     model_tier:       str  = "premium",
     claude_cost_eur:  float = 0.0,
     used_models:      list = None,
+    resolution:       str  = None,   # 2026-12-03 (block 156)
 ) -> dict:
     """Calculates the actual cost after generation completes.
     used_models: per scene, the model that really made the clip (None where unknown) - 2026-10-26.
@@ -305,11 +315,11 @@ def calculate_actual_cost(
             frames      = _DURATION_TO_FRAMES.get(duration, 81)
             video_cost += _FRAME_COST.get(frames, LYRA_COST_81_FRAMES)
             # Add Topaz upscale cost for eco tier
-            video_cost += duration * TOPAZ_COST_PER_SEC
+            video_cost += duration * TOPAZ_COST_PER_SEC * USD_TO_EUR
             lyra_clips += 1
         else:
             # Veo or Luma — real per-second billing (2026-07-20 fix)
-            video_cost += video_cost_for_clip(model_tier, duration, (used_models[i] if used_models and i < len(used_models) else None))
+            video_cost += video_cost_for_clip(model_tier, duration, (used_models[i] if used_models and i < len(used_models) else None), resolution)
             veo_clips  += 1
 
     upscale_cost = (UPSCALE_COST_PER_IMAGE * n) if do_upscale else 0.0
@@ -351,6 +361,7 @@ def calculate_rework_cost(
     model_tier:     str  = "premium",
     used_models:    list = None,
     claude_eur:     float = 0.0,
+    resolution:     str  = None,   # 2026-12-03 (block 156)
 ) -> dict:
     """
     Calculates the incremental cost of a rework run.
@@ -374,9 +385,9 @@ def calculate_rework_cost(
             elif "lyra" in str(model) or model_tier == "eco":
                 frames      = _DURATION_TO_FRAMES.get(duration, 81)
                 video_cost += _FRAME_COST.get(frames, LYRA_COST_81_FRAMES)
-                video_cost += duration * TOPAZ_COST_PER_SEC
+                video_cost += duration * TOPAZ_COST_PER_SEC * USD_TO_EUR
             else:
-                video_cost += video_cost_for_clip(model_tier, duration, (used_models[i] if used_models and i < len(used_models) else None))
+                video_cost += video_cost_for_clip(model_tier, duration, (used_models[i] if used_models and i < len(used_models) else None), resolution)
 
     tts_cost    = (audio_chars * tts_cost_per_char()) if redo_audio else 0.0
     vision_cost = n * CLIP_QC_EST_EUR_PER_CLIP   # output QC only (estimate; Claude since Patch X)

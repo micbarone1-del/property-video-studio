@@ -34,7 +34,7 @@ check("K10 record_rework_cost uses the sidecar model (direct 1.20)", abs(rc["vid
 rc2 = sr.record_rework_cost(job, [{"scene_id": "sc_zz", "duration": 5}], "luma", True, job_dir=d)
 check("K11 no sidecar -> tier rate", abs(rc2["video_eur"] - 1.2 * E) < 1e-3)
 ui = open("ui.html").read()
-m = re.search(r"VIDEO_COST_PER_SEC_EUR = \{ luma: lumaEurPerSec \|\| ([\d.]+)", ui)
+m = re.search(r"VIDEO_COST_PER_SEC_EUR = \{ luma: lumaRateFor\(chosenResolution\(\)\) \|\| ([\d.]+)", ui)   # 2026-12-03 (block 156): the rate of the job's resolution
 check("K12 UI: Luma rate comes from the server (/cost/infra); the only literal left is the 1080p value used before it loads, equal to the backend", m and abs(float(m.group(1)) - ct.luma_eur_per_sec("1080p")) < 1e-3 and "lumaEurPerSec = ci.luma_eur_per_sec" in ui and "luma_eur_per_sec" in open("api_server.py").read(), m and m.group(1))
 api = open("api_server.py").read()
 check("K13 api passes used_models to the actual-cost calculation; rework passes job_dir", "used_models=used_models" in api and "job_dir=job_dir" in api)
@@ -62,7 +62,10 @@ check("K18 360p: estimate = actual = rework price of one clip (same table)", abs
 check("K19 360p: known direct clip = 0.06, fal fallback still 2.00", ct.clip_price_usd("luma-ray-3.2-direct") == 0.06 and ct.clip_price_usd("luma-ray-2-fallback") == 2.0)
 check("K20 360p is a measured price", ct.luma_price_is_measured())
 _os.environ["PVS_LUMA_RESOLUTION"] = "720p"
-check("K21 unmeasured resolution is priced like 1080p and flagged", ct.luma_direct_usd_per_clip() == 1.2 and not ct.luma_price_is_measured())
+check("K21 (block 155) 720p is measured (0.30) and its clip includes the Topaz upscale to 1080p (5 s x 0.02): 0.40 USD", abs(ct.luma_direct_usd_per_clip() - 0.40) < 1e-9 and ct.luma_price_is_measured()
+      and abs(ct.clip_price_usd("luma-ray-3.2-direct") - 0.40) < 1e-9 and ct.clip_price_usd("luma-ray-2-fallback") == 2.0)
+_os.environ["PVS_LUMA_RESOLUTION"] = "540p"
+check("K21b an unmeasured resolution is still priced like 1080p and flagged", ct.luma_direct_usd_per_clip() == 1.2 and not ct.luma_price_is_measured())
 _os.environ.pop("PVS_LUMA_RESOLUTION", None)
 check("K22 default (no switch) = 1080p 1.20", ct.luma_direct_usd_per_clip() == 1.2 and ct.luma_price_is_measured())
 check("K23 explicit resolution argument wins over the switch", ct.luma_direct_usd_per_clip("360p") == 0.06 and ct.luma_direct_usd_per_clip("1080p") == 1.2)

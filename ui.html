@@ -451,6 +451,16 @@
             <option value="portrait">Portrait (9:16)</option>
           </select>
         </div>
+        <div>
+          <label>Risoluzione video</label>
+          <!-- 2026-12-03 (block 156, Michele): chosen per job before the first generation; default = the server's (PVS_LUMA_RESOLUTION) -->
+          <select id="luma-resolution" autocomplete="off" onchange="updateCostEstimate()">
+            <option value="" selected>Predefinita del server</option>   <!-- review of block 156: nothing is sent until the operator chooses; the server uses its default -->
+            <option value="720p">720p ingrandito a 1080p (consigliato)</option>
+            <option value="1080p">1080p nativo</option>
+            <option value="360p">360p (solo prove)</option>
+          </select>
+        </div>
       </div>
       <div class="row2" style="margin-top:12px">
         <div>
@@ -675,6 +685,7 @@ async function generateNarration(extraSecsNeeded = 0) {
       fd.append('lighting', document.getElementById('lighting').value);
       fd.append('intensity', document.getElementById('intensity').value);
       fd.append('output_format', document.getElementById('output-format')?.value || '');
+      fd.append('luma_resolution', chosenResolution());   // 2026-12-03 (block 156)
       fd.append('start_generation', 'false');  // draft mode — no cost yet
 
 
@@ -1307,6 +1318,8 @@ async function editJob(jobId, baseJobId) {
     currentJobStatus = job.status || null;
     currentJobAnchored = job.narration_mode === 'anchored';   // 2026-12-03 (block 146)
     currentJobFormat = job.output_format || 'landscape';       // 2026-12-03 (block 152)
+    { const _rs = document.getElementById('luma-resolution');   // 2026-12-03 (block 156): the job's resolution; fixed once generated (a video never mixes resolutions)
+      if (_rs) { _rs.value = job.luma_resolution || ''; _rs.disabled = (job.status || 'draft') !== 'draft'; } }
     currentNarrationStale = !!job.narration_stale;
     const loadedFiles = [];
     const loadedUserData = {};
@@ -1453,6 +1466,11 @@ checkGenerationPauseStatus();
 // 2026-10-08: voice menu + language architecture. Source of truth is voice_generation.TTS_LANGUAGES (via /tts/voices).
 // The language selector stays hidden until more than one language exists.
 let ttsCatalog = null;
+let lumaRateByRes = null, defaultResolution = null;   // 2026-12-03 (block 156): rate per resolution and the server default, from /cost/infra
+// the resolution chosen for this job (the select); an empty value lets the server use its default
+function chosenResolution() { const s = document.getElementById('luma-resolution'); return (s && s.value) || ''; }
+// EUR per second of Luma for a resolution (720p includes the upscale); null until /cost/infra has answered
+function lumaRateFor(res) { return (lumaRateByRes && lumaRateByRes[res || defaultResolution]) || lumaEurPerSec; }
 let lumaEurPerSec = null;   // EUR per second of Luma video at the current resolution, from /cost/infra (cost_tracker.luma_eur_per_sec)
 let standardVideo = null;     // {min_scenes, max_scenes, min_secs, max_secs} from /standard-video (the existing listing_scraper range): the page keeps no copy of the numbers
 let infraCostPerJob = null;   // EUR per video, from /cost/infra (monthly VPS cost / done jobs of the last 30 days; no copy of the numbers here)
@@ -1470,6 +1488,10 @@ async function loadInfraCost() {
     const ci = await res.json();
     infraCostPerJob = ci.infra_cost_per_job_eur;
     lumaEurPerSec = ci.luma_eur_per_sec;
+    lumaRateByRes = ci.luma_eur_per_sec_by_res || null;   // 2026-12-03 (block 156)
+    defaultResolution = ci.default_resolution || null;
+    const _sel = document.getElementById('luma-resolution');   // the empty choice says which resolution the server will use
+    if (_sel && defaultResolution && _sel.options[0] && _sel.options[0].value === '') _sel.options[0].textContent = `Predefinita del server (${defaultResolution === '720p' ? '720p ingrandito a 1080p' : defaultResolution})`;
     try { updateCostEstimate(); } catch (e) {}
   } catch (e) {}
 }
@@ -3004,7 +3026,7 @@ async function updateCostEstimate() {
   // of pricing logic living only in the frontend, never touched when the
   // backend was fixed.
   const ECO_CLIP_COST          = 0.05;  // eco tier keeps its own separate flat approximation
-  const VIDEO_COST_PER_SEC_EUR = { luma: lumaEurPerSec || 0.2208, premium: 0.092, premium_veo: 0.184 };   // luma: from the server (/cost/infra), 0.2208 = 1080p only while the page has not loaded it yet
+  const VIDEO_COST_PER_SEC_EUR = { luma: lumaRateFor(chosenResolution()) || 0.2208, premium: 0.092, premium_veo: 0.184 };   // 2026-12-03 (block 156): rate of the chosen resolution   // luma: from the server (/cost/infra), 0.2208 = 1080p only while the page has not loaded it yet
   const UPSCALE      = 0.030;
   const VIDEO_UP_PER_SEC = 0.02;
   // voiceover rate: from the server (/tts/voices, cost_tracker.tts_cost_per_char), see ttsCostPerChar
@@ -3148,7 +3170,8 @@ genBtn.addEventListener('click', async () => {
       hideJobOutputs();
       updateProgress(0, 'Avvio generazione video…');
       try {
-        const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/start-generation`, { method: 'POST' });
+        const _sfd = new FormData(); _sfd.append('luma_resolution', chosenResolution());   // 2026-12-03 (block 156): the choice made on the draft
+        const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/start-generation`, { method: 'POST', body: _sfd });
         if (!res.ok) {
           let detail = `Errore ${res.status}`;
           try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
@@ -3239,6 +3262,7 @@ genBtn.addEventListener('click', async () => {
   fd.append('lighting',          document.getElementById('lighting').value);
   fd.append('intensity',         document.getElementById('intensity').value);
   fd.append('output_format',     document.getElementById('output-format')?.value || '');
+  fd.append('luma_resolution',   chosenResolution());   // 2026-12-03 (block 156)
 
 
   try {
@@ -3277,7 +3301,7 @@ async function submitRework(reworkScenes) {
   // the confirmation covers the clips to generate; automatic retries of the same run can add to it (Opus finding 4).
   // 2026-12-03 (block 146): an aligned narration is written again when the order changes or a photo is replaced (text + voice).
   const _renarr = currentJobAnchored && (sceneListChanged || currentNarrationStale);
-  const _eur = reworkScenes.length * 1.1 + (_renarr ? 0.3 : 0);
+  const _eur = reworkScenes.length * 5 * (lumaRateFor(chosenResolution()) || 0.2208) + (_renarr ? 0.3 : 0);   // 2026-12-03 (block 156): 5 s clip at the job's resolution
   const _what = [reworkScenes.length ? `generare ${reworkScenes.length} scena/e` : '', _renarr ? 'riscrivere la narrazione per il nuovo ordine' : ''].filter(Boolean).join(' e ');
   if (_eur > 0 && !confirm(`Stai per ${_what}: costo circa ${_eur.toFixed(1).replace('.', ',')} EUR (più eventuali riprove automatiche). Confermi?`)) return;
   genBtn.disabled    = true;

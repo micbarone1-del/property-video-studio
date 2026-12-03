@@ -330,7 +330,7 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
 
 
 
-from video_generation import DEFAULT_INTENSITY, luma_resolution
+from video_generation import DEFAULT_INTENSITY, luma_resolution, job_resolution, JOB_RESOLUTIONS
 
 app = FastAPI(title="Real Estate Video Generator", version="3.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -826,7 +826,9 @@ def infra_cost_per_job_endpoint():
     n = _get_rolling_monthly_job_count()
     from cost_tracker import luma_eur_per_sec, luma_price_is_measured
     return {"infra_cost_per_job_eur": get_infra_cost_per_job(n), "monthly_jobs": n,
-            "luma_eur_per_sec": luma_eur_per_sec(), "luma_price_measured": luma_price_is_measured()}   # 2026-11-12: the page reads the Luma rate for the CURRENT resolution here
+            "luma_eur_per_sec": luma_eur_per_sec(), "luma_price_measured": luma_price_is_measured(),
+            # 2026-12-03 (block 156): the per-job choice: the rate of each resolution (720p includes the upscale to 1080p) and the instance default
+            "luma_eur_per_sec_by_res": {r: luma_eur_per_sec(r) for r in JOB_RESOLUTIONS}, "default_resolution": luma_resolution()}   # 2026-11-12: the page reads the Luma rate for the CURRENT resolution here
 
 
 @app.get("/standard-video")
@@ -1152,7 +1154,9 @@ async def create_job(
     start_generation: bool = Form(True),      # False = draft mode, no video cost yet
     output_format: str = Form(None),          # 2026-07-17: "landscape"/"portrait" override, or None to auto-detect
     agency_id: str = Form(None),              # 2026-07-22: client this job belongs to (backlog item 39), optional
+    luma_resolution: str = Form(None),        # 2026-12-03 (block 156): "360p" / "720p" (upscaled to 1080p) / "1080p"; empty = instance default
 ):
+    _chosen_res = _chosen_resolution(luma_resolution)
     # Rate limit check
     client_ip = request.client.host if request.client else "unknown"
     if not _check_rate_limit(client_ip):
@@ -1239,6 +1243,7 @@ async def create_job(
         do_vision_qc=enable_vision_qc,
         model_tier=model_tier,
         actual_monthly_jobs=rolling_jobs,
+        resolution=_chosen_res,   # 2026-12-03 (block 156)
     )
 
 
@@ -1268,6 +1273,7 @@ async def create_job(
         "transition_style": transition_style,
         "enable_vision_qc": enable_vision_qc,
         "do_video_upscale": do_video_upscale,
+        **({"luma_resolution": _chosen_res} if _chosen_res else {}),   # 2026-12-03 (block 156)
         "model_tier":       model_tier,
         "lighting":         lighting,
         "intensity":        intensity,
@@ -1313,8 +1319,20 @@ async def create_job(
 
 
 
+def _chosen_resolution(value):
+    """2026-12-03 (block 156): a resolution chosen on the page: one of JOB_RESOLUTIONS, None when not given; anything else -> 400."""
+    if not isinstance(value, str):   # review of block 156: a direct Python call (auto-start) passes the Form(None) default object, not None
+        return None
+    v = value.strip()
+    if not v:
+        return None
+    if v not in JOB_RESOLUTIONS:
+        raise HTTPException(status_code=400, detail=f"Risoluzione non valida: {v} (ammesse: {', '.join(JOB_RESOLUTIONS)})")
+    return v
+
+
 @app.post("/jobs/{job_id}/start-generation")
-async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTasks):
+async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTasks, luma_resolution: str = Form(None)):
     """
     Triggers actual video generation for a job that was created in draft
     mode (start_generation=False) — the second half of the narration-first
@@ -1329,6 +1347,7 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
     job = JOBS[job_id]
     if job.get("status") != "draft":
         raise HTTPException(status_code=400, detail=f"Job is not in draft state (status: {job.get('status')})")
+    _chosen_res = _chosen_resolution(luma_resolution)   # 2026-12-03 (block 156): the page's choice, before anything is generated
 
 
     if not _acquire_job_lock(job_id, "start generation"):
@@ -1337,6 +1356,19 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
 
 
     _clear_old_stop(job_id)
+    if _chosen_res and _chosen_res != job_resolution(job):
+        job["luma_resolution"] = _chosen_res
+        try:   # review of block 156: the estimate made at draft time was for another resolution
+            from cost_tracker import estimate_job_cost, format_cost_display
+            job["cost_estimate"] = format_cost_display(estimate_job_cost(
+                job.get("scenes_config") or [], do_upscale=job.get("upscale_images", True), do_video_upscale=job.get("do_video_upscale", True),
+                do_vision_qc=job.get("enable_vision_qc", True), model_tier=job.get("model_tier", "standard"),
+                actual_monthly_jobs=_get_rolling_monthly_job_count(), claude_cost_eur=(job.get("claude_usage") or {}).get("cost_eur", 0.0),
+                narration_chars=len(job.get("narration_text") or ""), resolution=_chosen_res))
+        except Exception as e:
+            log.warning(f"[Job {job_id}] estimate not recomputed for {_chosen_res}: {e}")
+    elif _chosen_res:
+        job["luma_resolution"] = _chosen_res
     job["status"]  = "queued"
     job["message"] = "Generazione avviata"
     _save_job(job_id)
@@ -1462,6 +1494,7 @@ async def resync_draft(
         do_vision_qc=job.get("enable_vision_qc", True),
         model_tier=job.get("model_tier", "standard"),
         actual_monthly_jobs=rolling_jobs,
+        resolution=job_resolution(job),   # 2026-12-03 (block 156)
     )
 
     scenes_config = _keep_scene_fields(job.get("scenes_config"), scenes_config)   # 2026-12-02: what the page does not send is not erased
@@ -2842,7 +2875,7 @@ def get_job(job_id: str):
     # read from the per-clip sidecars; read-only, no job state is changed.
     try:
         import clip_provenance
-        job["fal_usage"] = clip_provenance.summarize(JOBS_DIR / job_id, job.get("scenes_config") or [])
+        job["fal_usage"] = clip_provenance.summarize(JOBS_DIR / job_id, job.get("scenes_config") or [], resolution=job_resolution(job))
     except Exception as e:
         log.warning(f"[Job {job_id}] fal_usage summary failed (non-fatal): {e}")
         job["fal_usage"] = None
@@ -3526,7 +3559,7 @@ async def _auto_start_tick():
         res = list(_AUTO_START_CHECKED[jid])
         try:   # the SAME duplicate rule as gial_start.py (about 17 EUR were lost to regenerated listings on 2026-11-05)
             import gial_start
-            dup = gial_start.same_listing_done(jid, None, luma_resolution())
+            dup = gial_start.same_listing_done(jid, None, job_resolution(JOBS[jid]))   # 2026-12-03 (block 156): the job's resolution
             if dup:
                 res.append(("FAIL", "DUP", f"the same listing already has a finished video ({', '.join(dup)})"))
         except Exception as e:
@@ -3570,7 +3603,7 @@ async def _auto_start_tick():
             _save_job(jid)
             try:
                 bt = BackgroundTasks()
-                await start_generation_for_draft(jid, bt)     # the SAME path as the "Genera Video" button / gial_start
+                await start_generation_for_draft(jid, bt, luma_resolution=None)     # the SAME path as the "Genera Video" button / gial_start; instance default resolution
                 asyncio.create_task(bt())
                 log.info(f"[Job {jid}] auto-started ({a['reason']})")
             except Exception as e:
@@ -4558,6 +4591,8 @@ async def run_reassemble_only(job_id: str):
         job = JOBS[job_id]
         job_dir = JOBS_DIR / job_id
         scenes_config = job.get("scenes_config", [])
+        if job.pop("delivery_blocked", None):   # Opus PR 27 note 1: a new assembly (e.g. after the low-resolution scenes were redone) is checked again at release
+            log.info(f"[Job {job_id}] delivery block cleared: the video is assembled again and will be checked at the next release")
         try:   # 2026-12-03 (block 149): a partner video released before delivered copies existed: keep what was delivered BEFORE it is overwritten
             if _sync_delivery_state(job_id, job):
                 _save_job(job_id)
@@ -4757,10 +4792,32 @@ async def run_reassemble_only(job_id: str):
 
 
 def _delivery_block_reason(job_id: str, job: dict):
-    """2026-11-11 (Michele): on an instance set to 1080p (production) a video that is not 1080p never reaches the partner. None = may be released."""
-    if luma_resolution() != "1080p":
+    """2026-11-11 (Michele): on a production instance a video that is not 1080p never reaches the partner. None = may be released.
+    2026-12-03 (blocks 155-156): the resolution is chosen per job (360p / 720p upscaled to 1080p / 1080p). EVERY clip of the current scenes is measured
+    (before, only the first file of clips/, which could be an old clip of a replaced scene): one clip under 1080p (a failed upscale, a 360p job) blocks.
+    No clip measurable -> the old rule (the job's field, else the date). The 360p test instance is never blocked; manual / link jobs (no partner) are
+    never blocked: their resolution is the operator's own choice."""
+    if luma_resolution() == "360p" or job.get("source") != "relinx":
         return None
     import listing_registry as _lr
+    import clip_provenance
+    low, measured, unknown = [], 0, []
+    for i, sc in enumerate(job.get("scenes_config") or []):
+        p = clip_provenance.clip_file_for_scene(JOBS_DIR / job_id, i, (sc or {}).get("scene_id"))
+        side = _lr.short_side_of(p) if p else None
+        if side:
+            measured += 1
+            if _lr.rank(_lr.res_class(side)) < _lr.rank("1080p"):
+                low.append(f"{i + 1} ({_lr.res_class(side)})")
+        else:
+            unknown.append(str(i + 1))
+    if measured and unknown:   # review of block 155: a clip that cannot be measured is never taken as 1080p
+        low += [f"{n} (non misurabile)" for n in unknown]
+    if low:
+        return ("Clip non a 1080p nelle scene " + ", ".join(low) + ": il video non viene consegnato al partner. "
+                "Se era un ingrandimento non riuscito, rifai quelle scene.")
+    if measured:
+        return None
     res, _src = _lr.resolution_of(JOBS_DIR / job_id, job)
     if _lr.rank(res) >= _lr.rank("1080p"):
         return None
@@ -5093,6 +5150,7 @@ def _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
         do_upscale=do_upscale, do_vision_qc=enable_vision_qc,
         model_tier=model_tier, claude_cost_eur=claude_cost_eur,
         used_models=used_models,
+        resolution=job_resolution(JOBS[job_id]),   # 2026-12-03 (block 156): priced at the job's resolution, not the current switch
     )
     JOBS[job_id]["cost_actual_raw"] = actual
     JOBS[job_id]["cost_actual"] = format_cost_display(actual, previous_reworks=JOBS[job_id].get("reworks", []))
@@ -5123,7 +5181,7 @@ async def run_pipeline(
 
     # Store scenes_config for approval step
     JOBS[job_id]["scenes_config"] = scenes_config
-    JOBS[job_id]["luma_resolution"] = luma_resolution()   # 2026-11-10: explicit flag (360p test videos must never be mistaken for 1080p deliveries); the registry reads it
+    JOBS[job_id]["luma_resolution"] = job_resolution(JOBS[job_id])   # 2026-11-10: explicit flag (360p test videos must never be mistaken for 1080p deliveries); the registry reads it. 2026-12-03 (block 156): the job's own choice wins over the instance default
 
 
     try:
@@ -5330,6 +5388,7 @@ async def run_pipeline(
                     model_tier=model_tier,
                     output_format=output_format,  # 2026-07-27 URGENT FIX: use the local parameter, not a nonexistent job dict
                     do_video_upscale=do_video_upscale,
+                    resolution=JOBS[job_id]["luma_resolution"],   # 2026-12-03 (block 156)
                     **camera_plan.intent_kwargs(scene),   # 2026-10-27: {} unless PVS_ANCHOR=1 and the scene has a safe anchor
                 )
 
