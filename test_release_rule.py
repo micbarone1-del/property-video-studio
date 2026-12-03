@@ -14,6 +14,8 @@ check("RR1 a finished clean Relinx job is releasable", rr.releasable(OK))
 check("RR2 not done -> no", not rr.releasable(dict(OK, status="running")))
 check("RR3 already released -> no", not rr.releasable(dict(OK, released=True)))
 check("RR4 other source -> no", not rr.releasable(dict(OK, source="web")))
+check("RR4b scenes moved and the narration not yet rewritten (e.g. a restart during the rewrite) -> no: the old video is never released by itself",
+      not rr.releasable(dict(OK, narration_stale=True)))
 check("RR5 needs the operator -> no", not rr.releasable(dict(OK, needs_operator={"why": "x"})))
 check("RR6 delivery blocked -> no", not rr.releasable(dict(OK, delivery_blocked=True)))
 check("RR7 a rejected scene left (dict form) -> no", not rr.releasable(dict(OK, awaiting_scenes={"rejected": [3], "flagged": [], "failed": []})))
