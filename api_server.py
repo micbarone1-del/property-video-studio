@@ -643,6 +643,13 @@ _RECOVERED_ORPHANS = []   # filled by the startup hook below, NOT at import time
 @app.on_event("startup")
 async def _notify_recovered_orphans():
     _RECOVERED_ORPHANS[:] = _recover_orphans(JOBS, JOBS_DIR, _save_job)
+    for _jid, _j in list(JOBS.items()):   # 2026-12-03 (block 149): delivered copies for videos released before, and versions cut by a restart
+        try:
+            if _sync_delivery_state(_jid, _j):
+                _save_job(_jid)
+                log.info(f"[Jobs] delivery state of {_jid}: " + ("copy of the delivered video kept" if _j.get("released") else "final video differs from the delivered copy: new version to release"))
+        except Exception as e:
+            log.warning(f"[Jobs] delivery state of {_jid} not checked (non-fatal): {e}")
     if not _RECOVERED_ORPHANS:
         return
     log.warning(f"[Jobs] Recovered {len(_RECOVERED_ORPHANS)} orphaned job(s) after restart: "
@@ -2248,14 +2255,78 @@ def _partner_failure_fields(job: dict) -> dict:
     return partner_messages.public_failure(job)
 
 
+def _has_delivered_copy(job: dict) -> bool:
+    """2026-12-03 (register block 149, Michele): a partner video already delivered keeps a copy (delivered.mp4) that the partner sees and
+    downloads until a NEW version is released, whatever the job does meanwhile (rework, reassembly, a failure)."""
+    p = (job or {}).get("delivered_path")
+    return bool(p) and Path(p).is_file()
+
+
+def _deliver_copy(job_id: str, job: dict) -> bool:
+    """Copies the current final video to the job's delivered.mp4 (atomic replace). Partner jobs only. True when the copy is in place."""
+    if job.get("source") != "relinx":
+        return False
+    out = job.get("output_path")
+    if not out or not Path(out).is_file():
+        return False
+    dest = JOBS_DIR / job_id / "delivered.mp4"
+    tmp = JOBS_DIR / job_id / "delivered.tmp.mp4"
+    try:
+        shutil.copy2(out, tmp)   # copy2 keeps the modification time: _sync_delivery_state compares it with the final video's
+        os.replace(tmp, dest)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    job["delivered_path"] = str(dest)
+    job["delivered_at"] = datetime.utcnow().isoformat()
+    job["delivered_count"] = int(job.get("delivered_count") or 0) + 1
+    return True
+
+
+def _sync_delivery_state(job_id: str, job: dict) -> bool:
+    """2026-12-03 (review of block 149): the ONE rule that keeps a released partner job consistent with its delivered copy. Released before
+    copies existed -> the copy is made now (delivered_at = its release time). Released, but the final video differs from the delivered copy
+    (a reassembly, or one ended by a crash or an error after writing the file) -> not released any more: the new version waits for a release.
+    Returns True when the job changed (the caller saves)."""
+    if job.get("source") != "relinx" or not job.get("released"):
+        return False
+    if not _has_delivered_copy(job):
+        if _deliver_copy(job_id, job):
+            job["delivered_at"] = job.get("released_at") or job["delivered_at"]
+            return True
+        return False
+    try:
+        differs = Path(job["output_path"]).stat().st_mtime != Path(job["delivered_path"]).stat().st_mtime
+    except Exception:
+        differs = False
+    if differs:
+        job["released"] = False
+        _RELEASE_NOTIFIED.discard(job_id)   # manual release mode: the operator is told again that this NEW version is ready
+        return True
+    return False
+
+
+def _partner_view_status(job: dict) -> str:
+    """The ONE partner-facing status: a delivered copy means "completed" (the partner keeps its video while a new version is being made)."""
+    if _has_delivered_copy(job):
+        return "completed"
+    return _map_internal_status_to_partner_status(job.get("status"), job.get("released", False))
+
+
 def _partner_status_payload(public_id: str, job: dict, download_id: str) -> dict:
     """Body of the partner status responses (by id and by external_ref)."""
     released = job.get("released", False)
     result = {
         "id": public_id,
         "external_ref": job.get("external_ref"),
-        "status": _map_internal_status_to_partner_status(job.get("status"), released),
+        "status": _partner_view_status(job),
     }
+    if _has_delivered_copy(job):
+        result["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{download_id}/download"
+        return result   # 2026-12-03: what was delivered stays valid; no failure fields from a later rework
     if job.get("status") == "done" and released:
         result["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{download_id}/download"
     result.update(_partner_failure_fields(job))
@@ -2318,12 +2389,12 @@ async def create_video_from_partner(
         ((jid, j) for jid, j in JOBS.items()
          if j.get("partner_id") == partner["partner_id"]
          and j.get("external_ref") == payload.external_ref
-         and j.get("status") != "failed"),
+         and (j.get("status") != "failed" or _has_delivered_copy(j))),   # 2026-12-03: a delivered video stays THE answer for its external_ref
         (None, None),
     )
     if existing:
-        return {"id": existing_id, "status": _map_internal_status_to_partner_status(existing["status"], existing.get("released", False)),
-                **_partner_failure_fields(existing)}
+        return {"id": existing_id, "status": _partner_view_status(existing),
+                **({} if _has_delivered_copy(existing) else _partner_failure_fields(existing))}
 
     # 2026-10-01 (backlog item 48): prefer the partner's own external
     # agency id when given -- name-only matching risks merging two real,
@@ -2719,7 +2790,8 @@ async def download_video_for_partner(job_id: str, partner: dict = Depends(get_cu
     # 2026-12-01 (Michele): only after the release, with the same rule that gives the link (done AND released); no internal state in the answer
     if "video_url" not in _partner_status_payload(job_id, job, job_id):
         raise HTTPException(status_code=400, detail="Video not ready")
-    output_path = job.get("output_path")
+    # 2026-12-03 (block 149): the partner downloads the DELIVERED version, never a newer one that was not released yet
+    output_path = job.get("delivered_path") if _has_delivered_copy(job) else job.get("output_path")
     if not output_path or not Path(output_path).exists():
         raise HTTPException(status_code=500, detail="Output file missing")
     filename = f"{job.get('property_name','property').replace(' ','_')}_video.mp4"
@@ -2968,7 +3040,7 @@ async def stop_job(job_id: str):
 
 def _released_partner_job(job: dict) -> bool:
     """2026-12-02: a partner video already released. Its rework is never stopped (Relinx would see in_review instead of completed): v1/v2 first."""
-    return job.get("source") == "relinx" and bool(job.get("released"))
+    return job.get("source") == "relinx" and bool(job.get("released")) and not _has_delivered_copy(job)   # 2026-12-03: with a delivered copy the partner sees nothing of the rework
 
 
 def _rework_should_stop(job_id: str) -> bool:
@@ -3552,7 +3624,8 @@ async def operator_status(q: str = ""):
         if ql:   # search: ANY job, any age (job id, listing number or name)
             if ql not in jid.lower() and ql not in str(_listing_number(j, jid) or "").lower() and ql not in str(j.get("property_name") or "").lower():
                 continue
-        elif now - created > timedelta(hours=72) and j.get("status") == "done" and not j.get("review_pending"):
+        elif (now - created > timedelta(hours=72) and j.get("status") == "done" and not j.get("review_pending")
+              and not (j.get("source") == "relinx" and not j.get("released"))):   # 2026-12-03: a partner video waiting for a release always shows
             continue
         det, aw = [], (j.get("awaiting_scenes") if isinstance(j.get("awaiting_scenes"), dict) else {})
         for kind in ("rejected", "flagged", "failed"):
@@ -3565,7 +3638,7 @@ async def operator_status(q: str = ""):
                      "auto_reworked": len(j.get("auto_reworked") or []), "auto_approved": j.get("auto_approved") or [],
                      "rework_events": (j.get("rework_events") or [])[-8:], "failure_code": j.get("failure_code"), "operator_note": j.get("operator_note"),
                      "rework_failed": sum(1 for x in (j.get("rework_events") or []) if x.get("kind") != "retry"),
-                     "review_pending": bool(j.get("review_pending")), "released": bool(j.get("released")), "stops": len(det), "stops_detail": det,
+                     "review_pending": bool(j.get("review_pending")), "released": bool(j.get("released")), "delivered_count": int(j.get("delivered_count") or 0), "stops": len(det), "stops_detail": det,
                      "auto_approved_scenes": [a.get("scene") for a in (j.get("auto_approved") or [])],
                      "needs_operator": bool(j.get("needs_operator")), "listing": _listing_number(j, jid),
                      "missing_rooms": _missing_rooms_italian(j, 1), "agency_pending": j.get("agency_id") in _ag_pending})
@@ -4210,6 +4283,8 @@ def _partner_webhook_payload(job_id: str, job: dict, event: str) -> dict:
     }
     if event == "completed":
         payload["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{job_id}/download"
+        if int(job.get("delivered_count") or 0) > 1:   # 2026-12-03 (block 149, Michele): a NEW version of a video already delivered
+            payload["updated_at"] = job.get("delivered_at")
     if event == "failed":
         payload.update(_partner_failure_fields({**job, "status": "failed"}))
     return payload
@@ -4298,6 +4373,9 @@ async def _send_partner_webhook(job_id: str, event: str):
     """
     job = JOBS.get(job_id)
     if not job or not job.get("callback_url"):
+        return
+    if event == "failed" and _has_delivered_copy(job):
+        log.info(f"[Job {job_id}] 'failed' webhook not sent: the partner keeps the video already delivered")   # 2026-12-03 (block 149)
         return
     try:
         state = partner_webhook.new_state(event)
@@ -4477,6 +4555,11 @@ async def run_reassemble_only(job_id: str):
         job = JOBS[job_id]
         job_dir = JOBS_DIR / job_id
         scenes_config = job.get("scenes_config", [])
+        try:   # 2026-12-03 (block 149): a partner video released before delivered copies existed: keep what was delivered BEFORE it is overwritten
+            if _sync_delivery_state(job_id, job):
+                _save_job(job_id)
+        except Exception as e:
+            log.warning(f"[Job {job_id}] delivered copy of the released video failed (non-fatal): {e}")
 
 
         update("running", 85, "Riassemblaggio video finale…")
@@ -4596,6 +4679,11 @@ async def run_reassemble_only(job_id: str):
 
 
         job["output_path"] = output_path
+        if _has_delivered_copy(job) and job.get("released"):
+            # 2026-12-03 (block 149): a new version of a delivered video waits for a release; the partner keeps the old one. Said here directly
+            # (a fresh assembly IS a new version); _sync_delivery_state covers the paths where the file may have been rewritten without this line.
+            job["released"] = False
+            _RELEASE_NOTIFIED.discard(job_id)   # manual release mode: the operator is told again that this NEW version is ready
         job["awaiting_scenes"] = []  # 2026-10-08: clear QC-wait data once the job is finished (was never cleared, left stale on done jobs)
         update("done", 100, "Video pronto per il download")
         _warm_previews(job_id, include_final=True)   # 2026-10-27: light copies ready before anybody opens them
@@ -4644,6 +4732,10 @@ async def run_reassemble_only(job_id: str):
         if _had_video:
             # 2026-11-16 (Michele): a reassembly that fails when a final video already exists (after a rework) leaves the job as it was
             _msg = f"Riassemblaggio non riuscito ({str(e)[:120]}): resta il video precedente"
+            try:
+                _sync_delivery_state(job_id, _job)   # 2026-12-03: the file may have been rewritten before the error: then it waits for a release
+            except Exception:
+                pass
             _log_rework_event(_job, "reassembly_failed", [], repr(e))
             _job.update({"status": "done", "message": _msg})
             _rwp.flag(_job, _msg, "reassembly_failed")
@@ -4679,7 +4771,7 @@ async def reject_job(job_id: str, note: str = Form("")):
     job = JOBS.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    if job.get("released"):
+    if job.get("released") or _has_delivered_copy(job):   # 2026-12-03: an update of a delivered video is not rejected: the delivered one stays valid
         raise HTTPException(status_code=400, detail="Job already released: it cannot be rejected any more")
     if job.get("status") not in ("done", "awaiting_approval"):
         raise HTTPException(status_code=400, detail=f"Job not ready to reject (status: {job.get('status')})")
@@ -4723,8 +4815,26 @@ async def release_job(job_id: str, force: bool = False):
             except Exception as e:
                 log.warning(f"[Job {job_id}] delivery-block notification failed (non-fatal): {e}")
         raise HTTPException(status_code=409, detail=_why + " Per consegnarlo comunque: release?force=1.")
+    if job.get("source") == "relinx":
+        # 2026-12-03 (block 149): what the partner sees and downloads from now on, until the next release. Under the job lock (the release
+        # button and the automatic release must not copy at the same time, nor a reassembly start meanwhile), in a thread (a large file).
+        if not _acquire_job_lock(job_id, "release"):
+            raise HTTPException(status_code=409, detail=f"Job is busy ({_job_lock_status(job_id).get('operation')})")
+        try:
+            if job.get("released") or job.get("status") != "done":
+                raise HTTPException(status_code=400, detail="Job already released or not ready")
+            if not await asyncio.to_thread(_deliver_copy, job_id, job):
+                raise RuntimeError("final video missing")
+        except HTTPException:
+            raise
+        except Exception as e:
+            log.error(f"[Job {job_id}] delivered copy failed: {e}")
+            raise HTTPException(status_code=500, detail=f"Copia del video da consegnare non riuscita ({type(e).__name__}): nulla e' stato consegnato.")
+        finally:
+            _release_job_lock(job_id)
     job["released"] = True
-    job["released_at"] = datetime.utcnow().isoformat()   # 2026-12-02 (block 132): the release leaves no status change; kpi_stats.step_times reads it
+    if not job.get("released_at"):   # 2026-12-03: the FIRST release stays the delivery time (kpi_stats); a later version has delivered_at
+        job["released_at"] = datetime.utcnow().isoformat()   # 2026-12-02 (block 132): the release leaves no status change; kpi_stats.step_times reads it
     _save_job(job_id)
     if job.get("source") == "relinx":
         await _send_partner_webhook(job_id, "completed")

@@ -13,7 +13,7 @@ def check(n, ok, info=""):
     if not ok: fails.append(n)
 
 src = Path("api_server.py").read_text()
-WANT = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_resolve_real_relinx_job",
+WANT = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status", "_resolve_real_relinx_job",
         "get_video_status_for_partner", "download_video_for_partner"}
 parts = [n for n in ast.parse(src).body if getattr(n, "name", None) in WANT]
 if {n.name for n in parts} != WANT:
@@ -129,7 +129,9 @@ for force in (False, True):
     disk, told = {}, []
     async def send(jid, event):
         told.append((jid, event, disk.get(jid)))
-    R = {"app": FastAPI(), "JOBS": {"r": job("done")}, "HTTPException": HTTPException, "_delivery_block_reason": lambda *a: None, "_send_partner_webhook": send, "datetime": __import__("datetime").datetime}
+    R = {"app": FastAPI(), "JOBS": {"r": job("done")}, "HTTPException": HTTPException, "_delivery_block_reason": lambda *a: None, "_send_partner_webhook": send, "datetime": __import__("datetime").datetime,
+         "_acquire_job_lock": lambda *a: True, "_release_job_lock": lambda *a: None, "_job_lock_status": lambda *a: {}, "asyncio": asyncio,
+         "_deliver_copy": lambda jid, j: True, "log": __import__("logging").getLogger("t")}   # 2026-12-03: the delivered copy (test_versioned_delivery covers it)
     R["_save_job"] = lambda jid: disk.update({jid: R["JOBS"][jid].get("released")})
     exec(ast.get_source_segment(src, rel), R)
     asyncio.run(R["release_job"]("r", force=force))

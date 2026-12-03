@@ -50,7 +50,8 @@ async def _notify_operator(job_id, event, subject, body_html, push_message, prio
     calls["notify"].append((job_id, event, body_html))
 def _save_job(job_id): calls["saves"] += 1
 ns = {"asyncio": asyncio, "os": os, "log": logging.getLogger("t"), "JOBS": JOBS, "partner_webhook": pw, "_save_job": _save_job,
-      "_notify_operator": _notify_operator, "_partner_failure_fields": lambda j: {"failure_code": "generation_failed"}}
+      "_notify_operator": _notify_operator, "_partner_failure_fields": lambda j: {"failure_code": "generation_failed"},
+      "_has_delivered_copy": lambda j: False}   # 2026-12-03: no delivered copy in these jobs
 exec(compile(seg, "api_server_segment", "exec"), ns)
 pw.RETRY_DELAYS = (0.01, 0.01, 0.01)   # the glue reads partner_webhook.RETRY_DELAYS through retry_delay / record_attempt
 
