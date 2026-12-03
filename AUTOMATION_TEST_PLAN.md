@@ -1120,3 +1120,10 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: PROPOSED rows, no score: (a) auto-start blocked by the server share at low volume (S29); (b) cap under-counting a job whose draft was estimated at a lower resolution than it runs at (no test: the estimate is made at the instance default the job will run at; it is wrong only if PVS_LUMA_RESOLUTION changes between draft and start); (c) wrong redo price shown to the operator (I9, I10).
 - Control plan: run test_infra_cost.py and test_auto_start.py before any merge touching cost_tracker infra/rework pricing, auto_start or /operator/status.
 - LIMITS: with few videos a month the recorded real cost carries a large server share (34.79 EUR with one video): requested behaviour, shown to Michele. Real 720p video measured on job 9da3088e (block 160).
+
+## 2026-12-03 (DOC-2026-12-03f) - the video being priced counts itself in the server share (NOT merged, NOT deployed)
+- Change (register block 162, Michele "1 si"): server share = monthly VPS cost / (other videos finished in the last 30 days + this one); test/simulator videos stay in the count (Michele "2 no"). `_record_actual_cost` excludes the job itself from the count.
+- Tests: test_infra_cost.py I4, I5, I6, I8, I11-I13 (13/13); test_auto_start.py, test_cost_real_model.py, test_scene_rework.py, test_clip_qc.py: 0 failures. Full regression: register block 162.
+- FMEA: PROPOSED row, no score: a video counted twice in its own share (detection I11, I13).
+- Control plan: run test_infra_cost.py before any merge touching get_infra_cost_per_job or _get_rolling_monthly_job_count.
+- LIMITS: estimate and actual can differ when other videos finish in between (by design).

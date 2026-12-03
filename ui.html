@@ -1473,7 +1473,7 @@ function chosenResolution() { const s = document.getElementById('luma-resolution
 function lumaRateFor(res) { return (lumaRateByRes && lumaRateByRes[res || defaultResolution]) || lumaEurPerSec; }
 let lumaEurPerSec = null;   // EUR per second of Luma video at the current resolution, from /cost/infra (cost_tracker.luma_eur_per_sec)
 let standardVideo = null;     // {min_scenes, max_scenes, min_secs, max_secs} from /standard-video (the existing listing_scraper range): the page keeps no copy of the numbers
-let infraCostPerJob = null;   // EUR per video, from /cost/infra (monthly VPS cost / done jobs of the last 30 days; no copy of the numbers here)
+let infraCostPerJob = null;   // EUR per video, from /cost/infra (monthly VPS cost / (done jobs of the last 30 days + this one); no copy of the numbers here)
 let ttsCostPerChar = null;   // EUR per character of the ACTIVE TTS provider, read from /tts/voices (no second copy of the rate here)
 function onTtsLanguageChange(code) {
   const sel = document.getElementById('voice-id');
