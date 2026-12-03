@@ -83,8 +83,9 @@ check("RW5 voice-only rework without a stop: unchanged", len(out["redone"]) == 3
 class HTTPException(Exception):
     def __init__(self, status_code, detail=""): self.status_code, self.detail = status_code, detail
 saved = []
-ns = {"HTTPException": HTTPException, "_save_job": lambda i: saved.append(i)}
-for name in ("_awaiting_payload", "_released_partner_job", "_rework_should_stop", "_clear_old_stop", "_review_list_by_ids", "stop_job"):
+from pathlib import Path as _P
+ns = {"HTTPException": HTTPException, "_save_job": lambda i: saved.append(i), "Path": _P}
+for name in ("_has_delivered_copy", "_awaiting_payload", "_released_partner_job", "_rework_should_stop", "_clear_old_stop", "_review_list_by_ids", "stop_job"):
     code = seg(name)
     check(f"RW0 {name} exists in api_server.py", code is not None)
     if code:
@@ -176,7 +177,7 @@ def run_redo_world(job, *, stop_on_clip=None, fail=(), gate_stops=False, gate_re
          "HTTPException": HTTPException}
     import clip_provenance
     n["clip_provenance"] = clip_provenance
-    for name in ("_released_partner_job", "_rework_should_stop", "_awaiting_payload", "_missing_clip_scenes", "_stop_review_payload", "_clear_old_stop",
+    for name in ("_has_delivered_copy", "_released_partner_job", "_rework_should_stop", "_awaiting_payload", "_missing_clip_scenes", "_stop_review_payload", "_clear_old_stop",
                  "_log_rework_event", "_park_after_rework_crash", "_park_after_rework_stop", "_run_redo"):
         exec(seg(name), n)
     asyncio.run(n["_run_redo"]("j", list(scene_ids or IDS), video=video, strict=strict, policy=policy, label="Rework"))

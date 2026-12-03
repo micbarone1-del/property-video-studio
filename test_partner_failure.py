@@ -18,7 +18,7 @@ def check(name, cond, extra=""):
 
 src = open("api_server.py").read()
 tree = ast.parse(src)
-want_funcs = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload"}
+want_funcs = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status"}   # 2026-12-03
 parts = []
 for node in tree.body:
     if isinstance(node, ast.FunctionDef) and node.name in want_funcs:
@@ -26,7 +26,8 @@ for node in tree.body:
     if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "PARTNER_FAILURE_GENERIC" for t in node.targets):
         parts.append(ast.get_source_segment(src, node))
 import partner_messages
-ns = {"partner_messages": partner_messages}
+from pathlib import Path as _P
+ns = {"partner_messages": partner_messages, "Path": _P}
 exec("\n\n".join(parts), ns)
 fields, payload = ns["_partner_failure_fields"], ns["_partner_status_payload"]
 
@@ -52,8 +53,9 @@ check("P8 draft: in_review without failure", payload("a", {"status": "draft"}, "
 # P9-P14 wiring (source level: one builder, used everywhere)
 check("P9 GET by id uses the shared builder", "return _partner_status_payload(job_id, job, real_id)" in src)
 check("P10 GET by external_ref uses the shared builder", "return _partner_status_payload(jid, job, jid)" in src)
-check("P11 no leftover hand-built status dict in the two GETs", src.count('"status": _map_internal_status_to_partner_status(job.get("status"), released)') == 1)
-check("P11b duplicate POST of a failed job also returns the reason", "**_partner_failure_fields(existing)" in src)
+check("P11 no leftover hand-built status dict in the two GETs (2026-12-03: the ONE partner status is _partner_view_status)",
+      src.count('_map_internal_status_to_partner_status(job.get("status"), job.get("released", False))') == 1 and src.count('"status": _partner_view_status(job)') == 1)
+check("P11b duplicate POST of a failed job also returns the reason (unless a delivered video stands)", "else _partner_failure_fields(existing))" in src)
 check("P12 failed webhook carries the fields", 'if event == "failed":' in src and "_partner_failure_fields(" in src.split('if event == "failed":')[1][:200])
 for name, needle in (("P13a photo gaps", '"insufficient_photo_quality" if scraper.QUALITY_GAP_MARKER in gap_desc'), ("P13b narration", '"failure_code": "narration_failed"'),
                      ("P13c internal error", '"failure_code": "internal_error"'), ("P13d scope rejection", '"failure_public_message": acceptance["message"]')):

@@ -49,9 +49,10 @@ async def _notify_operator(*a, **kw): calls["notify"] += 1
 async def _send_partner_webhook(*a, **kw): pass
 ns = dict(os=os, shutil=shutil, asyncio=asyncio, json=json, Path=Path, log=Log(), JOBS=JOBS, JOBS_DIR=tmp,
           HTTPException=HTTPException, _notify_operator=_notify_operator, _send_partner_webhook=_send_partner_webhook,
+          _RELEASE_NOTIFIED=set(), datetime=__import__("datetime").datetime,
           _save_job=lambda j: None, _warm_previews=lambda *a, **kw: None, _release_job_lock=lambda j: None,
           _overlay_narration_audio=lambda *a, **kw: None, cost_model=types.SimpleNamespace(get_agency=lambda x: None))
-exec(cut("_NarrationNotRewritten", "_MissingClips", "_awaiting_payload", "_missing_clip_scenes", "run_reassemble_only"), ns)
+exec(cut("_has_delivered_copy", "_deliver_copy", "_sync_delivery_state", "_NarrationNotRewritten", "_MissingClips", "_awaiting_payload", "_missing_clip_scenes", "run_reassemble_only"), ns)
 
 # --- F1 helper shapes
 check("F1 awaiting payload always has the three lists", ns["_awaiting_payload"]([1], [2], [3]) == {"rejected": [1], "flagged": [2], "failed": [3]})

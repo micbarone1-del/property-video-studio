@@ -9,9 +9,9 @@ def check(n, ok, info=""):
     if not ok: fails.append(n)
 
 src = Path("api_server.py").read_text()
-want = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload"}
+want = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status"}   # 2026-12-03: delivered copies
 import partner_messages
-ns = {"partner_messages": partner_messages}
+ns = {"partner_messages": partner_messages, "Path": Path}
 exec("\n\n".join(ast.get_source_segment(src, n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in want), ns)
 m, payload = ns["_map_internal_status_to_partner_status"], ns["_partner_status_payload"]
 
@@ -40,6 +40,6 @@ for f in ("relinx_pilot_check.py", "prod_post_payload.py", "prod_dryrun.py"):
     check(f"PS5 {f} calls the shared wait and has no wait of its own", wait_calls(s) == 1 and own_waits(s) == 0, (wait_calls(s), own_waits(s)))
 calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_map_internal_status_to_partner_status"]
 one_arg = [n for n in calls if len(n.args) + len(n.keywords) < 2]
-check("PS6 the three answers use the one mapping, and only the creation answer ('queued') leaves out released",
-      len(calls) == 3 and len(one_arg) == 1 and getattr(one_arg[0].args[0], "value", None) == "queued", (len(calls), len(one_arg)))
+check("PS6 the answers use the one mapping (2026-12-03: through _partner_view_status), and only the creation answer ('queued') leaves out released",
+      len(calls) == 2 and len(one_arg) == 1 and getattr(one_arg[0].args[0], "value", None) == "queued", (len(calls), len(one_arg)))
 print("\nFAILS", len(fails)); sys.exit(1 if fails else 0)

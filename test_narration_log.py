@@ -62,7 +62,8 @@ chk("N12 enabled() off for fake providers unchanged", True)
 import ast
 _tree = ast.parse(src("api_server.py"))
 _fn = [n for n in _tree.body if isinstance(n, ast.FunctionDef) and n.name == "_partner_status_payload"][0]
-_ns = {"_map_internal_status_to_partner_status": lambda st, rel: st, "_partner_failure_fields": lambda j: {}}
+_ns = {"_map_internal_status_to_partner_status": lambda st, rel: st, "_partner_failure_fields": lambda j: {},
+       "_partner_view_status": lambda j: j.get("status"), "_has_delivered_copy": lambda j: False}   # 2026-12-03
 exec(compile(ast.Module([_fn], []), "api_server_fn", "exec"), _ns)   # the real function body, without importing fastapi
 job = {"status": "done", "released": True, "external_ref": "r", "narration_rejections": [{"x": 1}], "narration_script_fallback": "z"}
 pl = _ns["_partner_status_payload"]("pid", job, "did")
