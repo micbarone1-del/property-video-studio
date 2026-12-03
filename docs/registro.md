@@ -687,3 +687,19 @@ Rischio: tocca la stanza che guida la narrazione allineata (revisione sotto-agen
 - Costi stimati per video (Luma 720p misurato 0,30 USD/clip il 2026-12-02): 1080p ~7,6 EUR + quota server; 720p ~2,3; 720p + Topaz ~2,9. Quota server = costo mensile / video finiti negli ultimi 30 giorni (`_get_rolling_monthly_job_count`): 1,74 oggi; con 500-1000 annunci/anno ~1,25-0,63.
 - Prezzo Topaz (pagina fal.ai, 2026-12-03): 0,01 USD/s fino a 720p, 0,02 USD/s 720p-1080p, 0,08 USD/s sopra 1080p. Trovato: `video_generation._upscale_video` usa parametri vecchi ("scale": 2.0, model "Standard V2"): uscita 1440p (0,08 USD/s) e modello non piu' nell'elenco. Non usato nel flusso Luma (solo tier eco).
 - Prova (ok di Michele "Vai", ~0,10 USD): `exp_topaz.py` lanciato da Michele come root, una chiamata fal-ai/topaz/upscale/video, Proteus, upscale_factor 1.5, H264. Output: "OK in 26 s"; 720p 1280x720 5,04 s -> 1920x1080 5,04 s, 10,5 MB; riferimento 1080p copiato. Costo reale: da leggere sulla pagina fal.ai. Giudizio di Michele: "versione upscale va bene!".
+
+### Blocco 155 - 2026-12-03 - LETTURA: clip Luma a 720p ingrandite a 1080p (Topaz) per ridurre il costo
+Richiesta di Michele: "versione upscale va bene!"; "sviluppa la modifica comunque, male non fa" (Relinx non ha ancora risposto sulla prova).
+Cercato (nome nudo, server e pagina, primo giro e rifacimenti, manuale e partner):
+- `video_generation.luma_resolution()`: l'UNICO lettore di PVS_LUMA_RESOLUTION (oggi 1080p in produzione, 360p solo per prove). Passato a Luma direct (`"resolution": luma_resolution()`).
+- `video_generation._upscale_video`: Topaz su fal, oggi solo nel ramo `model_tier == "eco"` (Lyra) di `generate_video_clip`, scaricamento su `_720p.mp4`, ingrandimento, in caso di errore resta la clip 720p. Parametri VECCHI: `"scale": 2.0` (uscita 1440p, 0,08 USD/s) e model "Standard V2" (non piu' nell'elenco fal). Parametri attuali (pagina fal 2026-12-03): `upscale_factor`, `model` (Proteus default), `H264_output`.
+- `do_video_upscale`: campo gia' presente in ogni job (True per URL e partner) e passato a `generate_video_clip` sia al primo giro (api_server `run_pipeline`) sia nei rifacimenti (`scene_rework`). Oggi ignorato per Luma.
+- Costi: `cost_tracker.LUMA_DIRECT_USD_PER_CLIP_BY_RES` (360p 0,06, 1080p 1,20 misurati; 720p 0,30 misurato il 2026-12-02, blocco 143, NON ancora in tabella: oggi prezzato come 1080p). `clip_price_usd("luma-ray-3.2-direct")` usa la risoluzione corrente; `TOPAZ_COST_PER_SEC` = 0,02 (USD, usato solo per eco).
+- Consegna: `_delivery_block_reason` blocca un video non 1080p SOLO se l'istanza e' a 1080p. `listing_registry.resolution_of` misura la risoluzione dalle clip (ffprobe).
+- `fake_providers`: Topaz gia' simulato (chiave "topaz").
+Cosa estendo (nessun modulo, interruttore o costante nuovi salvo i prezzi misurati):
+1. `_upscale_video(video_path, output_path)`: parametri attuali; fattore calcolato dal lato corto della clip per arrivare a 1080 (720 -> 1,5); uscita H264. Vale anche per eco.
+2. `generate_video_clip`, ramo di scaricamento: oltre a eco, anche `model_tier == "luma"` quando `luma_resolution() == "720p"` e `do_video_upscale`: stessa logica (scarica, ingrandisce; errore -> clip 720p e log).
+3. `cost_tracker`: "720p": 0,30 nella tabella misurata; con Luma a 720p il prezzo della clip include Topaz a 1080p (0,02 USD/s x 5 s = 0,10 USD): un solo punto (`clip_price_usd`/`luma_direct_usd_per_clip`), quindi stima, costo reale e rifacimenti restano uguali tra loro.
+4. `_delivery_block_reason`: con l'istanza a 720p (consegna prevista a 1080p) un video con clip sotto 1080p (ingrandimento fallito) NON viene rilasciato, come oggi con l'istanza a 1080p.
+Attivazione: solo cambiando PVS_LUMA_RESOLUTION a 720p (impostazione di root, Michele), dopo revisione sotto-agente + Opus (costi, consegna) e una prova su un video intero (~3 EUR, con ok di Michele).
