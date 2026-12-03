@@ -34,7 +34,7 @@ check("K10 record_rework_cost uses the sidecar model (direct 1.20)", abs(rc["vid
 rc2 = sr.record_rework_cost(job, [{"scene_id": "sc_zz", "duration": 5}], "luma", True, job_dir=d)
 check("K11 no sidecar -> tier rate", abs(rc2["video_eur"] - 1.2 * E) < 1e-3)
 ui = open("ui.html").read()
-m = re.search(r"VIDEO_COST_PER_SEC_EUR = \{ luma: lumaEurPerSec \|\| ([\d.]+)", ui)
+m = re.search(r"VIDEO_COST_PER_SEC_EUR = \{ luma: lumaRateFor\(chosenResolution\(\)\) \|\| ([\d.]+)", ui)   # 2026-12-03 (block 156): the rate of the job's resolution
 check("K12 UI: Luma rate comes from the server (/cost/infra); the only literal left is the 1080p value used before it loads, equal to the backend", m and abs(float(m.group(1)) - ct.luma_eur_per_sec("1080p")) < 1e-3 and "lumaEurPerSec = ci.luma_eur_per_sec" in ui and "luma_eur_per_sec" in open("api_server.py").read(), m and m.group(1))
 api = open("api_server.py").read()
 check("K13 api passes used_models to the actual-cost calculation; rework passes job_dir", "used_models=used_models" in api and "job_dir=job_dir" in api)

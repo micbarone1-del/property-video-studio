@@ -38,7 +38,7 @@ const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRang
 const PANEL = {};
 ctx.document = { getElementById: (id) => { const e = el("x"); e.classList = { contains: c => c === 'open' && !!PANEL[id], add() {}, remove() {} }; return e; }, createElement: el };
 vm.createContext(ctx);
-vm.runInContext('var currentJobStatus = null, currentJobAnchored = false, currentJobFormat = "landscape", confirmPhotoFeedback = () => true, currentNarrationStale = false, dragSrcIndex = null, API_BASE = "", activeJobId = null, sceneListChanged = false, _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
+vm.runInContext('var currentJobStatus = null, currentJobAnchored = false, currentJobFormat = "landscape", confirmPhotoFeedback = () => true, lumaRateFor = () => 0.22, chosenResolution = () => "1080p", currentNarrationStale = false, dragSrcIndex = null, API_BASE = "", activeJobId = null, sceneListChanged = false, _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
   'var newlyAddedSceneIndices = new Set(), durationChangedSceneIndices = new Set(), contentChangedSceneIndices = new Set();', ctx);
 let code = src.join('\n') + '\nthis.T = {' + names.join(',') + '};';
 for (let k = 0; k < 60; k++) {          // anything else the page functions call is a no-op here
@@ -118,8 +118,8 @@ const gen = html.slice(html.indexOf("genBtn.addEventListener('click'"), html.ind
 check('SC21 "Genera video" with nothing to redo but a changed list sends the list (reassembly only, no cost)',
       /reworkScenes\.length === 0 && currentJobId && currentJobStatus !== 'draft' && sceneListChanged\) \{\s*await submitRework\(\[\]\);/.test(gen));
 const sr = grab('submitRework');
-check('SC22 the main page asks to confirm the cost before generating scenes (1.10 EUR each, as the operator page)',
-      /if \(_eur > 0 && !confirm\(/.test(sr) && /reworkScenes\.length \* 1\.1/.test(sr) && /sceneListChanged = false/.test(sr));
+check('SC22 the main page asks to confirm the cost before generating scenes (2026-12-03, block 156: a 5 s clip at the job\'s resolution rate)',
+      /if \(_eur > 0 && !confirm\(/.test(sr) && /reworkScenes\.length \* 5 \* \(lumaRateFor\(chosenResolution\(\)\)/.test(sr) && /sceneListChanged = false/.test(sr));
 
 // SC23-SC31 (2026-12-03, block 146 + reviews of PR 24)
 const head = i => vm.runInContext(`scenesCont.querySelectorAll(".scene-card")[${i}].innerHTML`, ctx);
