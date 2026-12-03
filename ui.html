@@ -1305,6 +1305,8 @@ async function editJob(jobId, baseJobId) {
     currentJobId = baseJobId;
     sceneListChanged = false;   // 2026-12-02: a job just opened: its scene list is the server's
     currentJobStatus = job.status || null;
+    currentJobAnchored = job.narration_mode === 'anchored';   // 2026-12-03 (block 146)
+    currentNarrationStale = !!job.narration_stale;
     const loadedFiles = [];
     const loadedUserData = {};
     newlyAddedSceneIndices.clear();  // fresh job context — no new scenes yet
@@ -2028,6 +2030,8 @@ async function authFetch(url, options = {}) {
   return res;
 }
 let files        = [];
+let currentJobAnchored = false;
+let currentNarrationStale = false;   // 2026-12-03 (review): a narration rewrite is still pending on the server (the next reassembly pays for it)   // 2026-12-03 (block 146): the job's narration is aligned to its 6 scenes (link / Relinx jobs): no scene removed or added
 let sceneListChanged = false;   // 2026-12-02 (block 144): scenes of a GENERATED video were removed / moved / replaced: "Genera video" must send the new list
 let _filesSentForIds = null;   // 2026-12-02 (Opus note 6): the photos as sent with the scene list; ids are adopted only if the page still shows exactly these
 let pollTimer    = null;
@@ -2117,7 +2121,7 @@ function onDragLeave(event) {
 
 function onDrop(event, targetIndex) {
   event.preventDefault();
-  if (dragSrcIndex === null || dragSrcIndex === targetIndex) return;
+  if (dragSrcIndex === null || dragSrcIndex === targetIndex || sceneEditLocked()) return;
 
 
   const card = scenesCont.querySelector(`[data-index="${targetIndex}"]`);
@@ -2170,6 +2174,15 @@ function onDrop(event, targetIndex) {
     newIndexOf[oldIdx] = newIdx;
   });
   completedScenes = (completedScenes || []).map(s => (s.index in newIndexOf) ? { ...s, index: newIndexOf[s.index] } : s);
+  // 2026-12-03 (review of PR 24): every other per-position list follows the photos too (a new photo must stay "new", an open panel stays on its scene)
+  [newlyAddedSceneIndices, durationChangedSceneIndices, contentChangedSceneIndices].forEach(st => {
+    const moved = [...st].map(k => (k in newIndexOf) ? newIndexOf[k] : k);
+    st.clear(); moved.forEach(k => st.add(k));
+  });
+  const ro = {};
+  Object.keys(reworkOpen).forEach(k => { ro[(k in newIndexOf) ? newIndexOf[k] : k] = reworkOpen[k]; });
+  Object.keys(reworkOpen).forEach(k => delete reworkOpen[k]);
+  Object.assign(reworkOpen, ro);
   if (currentJobId) sceneListChanged = true;
 
 
@@ -2182,7 +2195,7 @@ function onDrop(event, targetIndex) {
 // Before a job exists only (currentJobId null): afterwards scene ids, QC and rework state are tied to the index.
 function moveScene(i, d) {
   const j = i + d;
-  if (j < 0 || j >= files.length) return;   // 2026-12-02: also on a generated video (the server reorders without generating: redo-batch, no scene to redo)
+  if (j < 0 || j >= files.length || sceneEditLocked()) return;   // 2026-12-02: also on a generated video (the server reorders without generating: redo-batch, no scene to redo)
   saveSceneData();
   completedScenes = (completedScenes || []).map(s => s.index === i ? { ...s, index: j } : s.index === j ? { ...s, index: i } : s);
   if (currentJobId) sceneListChanged = true;
@@ -2212,12 +2225,13 @@ function moveScene(i, d) {
 // its caption, voiceover, duration and watermark choice; it loses its id (the server gives a new one), its status and its room analysis; the next
 // "Genera video" uploads the photo and generates ONE clip for it (submitRework asks to confirm the cost first).
 function replaceScenePhoto(i, file) {
-  if (!file || !String(file.type || '').startsWith('image/') || i < 0 || i >= files.length) return;
+  if (!file || !String(file.type || '').startsWith('image/') || i < 0 || i >= files.length || sceneEditLocked()) return;
   saveSceneData();
   const prev = sceneUserData[i] || {};
   files[i] = file;
+  // 2026-12-03 (block 146): 'replaces' = the scene this photo replaces: the server gives the new scene the SAME room (the narration needs it)
   sceneUserData[i] = { caption: prev.caption || '', voiceover: prev.voiceover || '', duration: prev.duration,
-                       remove_watermark: !!prev.remove_watermark, scene_id: null };
+                       remove_watermark: !!prev.remove_watermark, scene_id: null, replaces: prev.replaces || prev.scene_id || null };
   delete sceneAnalysis[i];
   newlyAddedSceneIndices.add(i);
   completedScenes = (completedScenes || []).filter(s => s.index !== i);
@@ -2227,10 +2241,29 @@ function replaceScenePhoto(i, file) {
   updateCostEstimate();
 }
 
+// 2026-12-03 (reviews of PR 24): while the job is being generated or reworked the scene list must not change (ids, clips and statuses are being written)
+function sceneEditLocked() {
+  return !!currentJobId && ['queued', 'running'].includes(currentJobStatus);
+}
+// 2026-12-03 (block 146): an anchored narration is written for exactly its 6 scenes: on a generated video scenes can be moved or replaced, not removed
+function sceneRemoveLocked() {
+  return !!currentJobId && currentJobAnchored && currentJobStatus !== 'draft';
+}
+// 2026-12-03 (Opus review of PR 24, finding 1): a card of a generated video with no scene id would make the server lose every clip: nothing is sent
+function scenesWithoutId(config) {
+  return (config || []).map((c, i) => i).filter(i => !newlyAddedSceneIndices.has(i) && !(config[i] && config[i].scene_id));
+}
+
 // ── Add new scenes after upload ────────────────────────────────────────────────
 function addMoreScenes(input) {
   const newFiles = [...input.files].filter(f => f.type.startsWith('image/'));
   if (!newFiles.length) return;
+  if (sceneEditLocked()) { input.value = ''; return; }   // 2026-12-03: not while the job is being generated
+  if (sceneRemoveLocked()) {   // 2026-12-03 (block 146): the server would refuse it (409): say it here
+    input.value = '';
+    alert('Questo video ha la narrazione allineata a 6 scene: non si possono aggiungere scene. Per cambiare una foto usa «Sostituisci foto».');
+    return;
+  }
   const start = files.length;
   files = [...files, ...newFiles];
   // Explicitly mark these indices as genuinely new — do NOT infer from length elsewhere
@@ -2243,6 +2276,7 @@ function addMoreScenes(input) {
 
 
 function removeScene(i) {
+  if (sceneEditLocked() || sceneRemoveLocked()) return;   // 2026-12-03
   saveSceneData();          // 2026-12-02: keep what was typed on the cards BEFORE the entries are shifted
   if (currentJobId) sceneListChanged = true;
   files.splice(i, 1);
@@ -2476,6 +2510,7 @@ function renderScenes(fromData) {
   // fromData (2026-12-02, block 142): the caller has ALREADY saved the cards and then moved/removed entries in sceneUserData; reading the old cards again
   // here would put every setting back at its old position (a removed or moved scene's settings slid onto the wrong photo).
   if (!fromData) saveSceneData();
+  const editLocked = sceneEditLocked(), removeLocked = sceneRemoveLocked();   // 2026-12-03: controls drawn only when they may be used
   const _durRange = getDurationRangeForTier(document.getElementById('model-tier')?.value || 'luma');
   genBtn.disabled = files.length === 0;
   // Show/hide add scene button
@@ -2547,16 +2582,17 @@ function renderScenes(fromData) {
     card.className = `scene-card${scStatus ? (scStatus.video==='ok' ? ' qc-pass' : ' qc-fail') : ''}`;
     card.dataset.index = i;
     card.dataset.sceneId = sceneIdForThis || '';
+    card.dataset.replaces = (sceneUserData[i] && sceneUserData[i].replaces) || '';   // 2026-12-03 (block 146)
     card.setAttribute('ondragover', `onDragOver(event,${i})`);
     card.setAttribute('ondrop', `onDrop(event,${i})`);
     card.setAttribute('ondragleave', 'onDragLeave(event)');
     card.innerHTML = `
       <div class="sc-head">
-        <span class="sc-drag-handle" draggable="true"
+        ${editLocked ? '' : `<span class="sc-drag-handle" draggable="true"
           ondragstart="onDragStart(event,${i})"
           ondragend="onDragEnd(event)"
-          title="Trascina per riordinare">⠿</span>
-        ${`<span class="sc-move-wrap"><button type="button" class="sc-move" onclick="moveScene(${i},-1)" ${i===0?'disabled':''} title="Sposta su">▲</button><button type="button" class="sc-move" onclick="moveScene(${i},1)" ${i===files.length-1?'disabled':''} title="Sposta giù">▼</button></span>`}
+          title="Trascina per riordinare">⠿</span>`}
+        ${editLocked ? '' : `<span class="sc-move-wrap"><button type="button" class="sc-move" onclick="moveScene(${i},-1)" ${i===0?'disabled':''} title="Sposta su">▲</button><button type="button" class="sc-move" onclick="moveScene(${i},1)" ${i===files.length-1?'disabled':''} title="Sposta giù">▼</button></span>`}
         <img class="sc-thumb" src="${url}" />
         <div>
           <div class="sc-num">Scena ${i+1} <span style="opacity:.6">(scene_${String(i).padStart(3,'0')})</span></div>
@@ -2564,8 +2600,8 @@ function renderScenes(fromData) {
           ${feedbackHtml(ai)}
         </div>
         ${reworkBtn}
-        ${currentJobId ? `<label class="btn-rework-toggle" style="cursor:pointer" title="La scena diventa nuova: al Genera video si genera una clip nuova (costo di una scena)">⇄ Sostituisci foto<input type="file" accept="image/*" hidden onchange="replaceScenePhoto(${i}, this.files[0])"></label>` : ''}
-        <button class="sc-remove" onclick="removeScene(${i})">✕</button>
+        ${currentJobId && !editLocked ? `<label class="btn-rework-toggle" style="cursor:pointer" title="${currentJobAnchored ? 'Una foto della STESSA stanza: ' : ''}la scena diventa nuova: al Genera video si genera una clip nuova (costo di una scena)">⇄ Sostituisci foto<input type="file" accept="image/*" hidden onchange="replaceScenePhoto(${i}, this.files[0])"></label>` : ''}
+        ${editLocked || removeLocked ? '' : `<button class="sc-remove" onclick="removeScene(${i})">✕</button>`}
       </div>
       <div class="sc-fields">
         <div>
@@ -2885,6 +2921,7 @@ function getScenesConfig() {
     pov_movement: card.querySelector('.sc-pov-movement').value,
     remove_watermark: card.querySelector('.sc-remove-watermark')?.checked || false,
     scene_id:     card.dataset.sceneId || null,
+    ...(card.dataset.replaces && !card.dataset.sceneId ? { replaces: card.dataset.replaces } : {}),   // 2026-12-03 (block 146): a replaced photo keeps its room
   }));
 }
 
@@ -3041,17 +3078,26 @@ genBtn.addEventListener('click', async () => {
   // generated - durationChangedSceneIndices gets populated by the old
   // narration system's confirmNarrationDurations() regardless of job
   // status. Now only routes to rework for genuinely completed jobs.
-  // 2026-12-02 (block 144): scenes of a generated video removed / moved and nothing to redo -> send the new list, the server only reassembles (no cost)
+  // 2026-12-03 (review of PR 24): the in-memory status can be stale (the job finished, or started again elsewhere): read it before routing a change
+  if (currentJobId && (sceneListChanged || reworkScenes.length > 0)) {
+    try {
+      const jr = await authFetch(`${API_BASE}/jobs/${currentJobId}`);
+      if (jr.ok) { const jd = await jr.json(); currentJobStatus = jd.status || currentJobStatus; currentJobAnchored = jd.narration_mode === 'anchored'; currentNarrationStale = !!jd.narration_stale; }
+    } catch(_) {}
+    if (sceneEditLocked()) { showError('Il video è in lavorazione: aspetta che finisca prima di modificare le scene.'); return; }
+    if (reworkScenes.length === 0 && currentJobStatus === 'awaiting_approval') {   // the server refuses it too (409)
+      showError('Il video aspetta la revisione delle scene: approva o rifai prima le scene segnalate, poi sposta le scene.');
+      return;
+    }
+  }
+  // 2026-12-02 (block 144): scenes of a generated video removed / moved and nothing to redo -> send the new list, the server only reassembles (no clip)
   if (reworkScenes.length === 0 && currentJobId && currentJobStatus !== 'draft' && sceneListChanged) {
     await submitRework([]);
     return;
   }
 
   if (reworkScenes.length > 0 && currentJobId && currentJobStatus !== 'draft') {
-    // Reset rework_open for all submitted scenes before routing
-    reworkScenes.forEach(i => {
-      if (sceneUserData[i]) sceneUserData[i].rework_open = false;
-    });
+    // 2026-12-03 (review of PR 24): rework_open is reset by submitRework only AFTER the server accepted (a refused or cancelled send keeps the panels)
     await submitRework(reworkScenes);
     return;
   }
@@ -3202,7 +3248,18 @@ genBtn.addEventListener('click', async () => {
 // ── Rework submission ──────────────────────────────────────────────────────────
 async function submitRework(reworkScenes) {
   // 2026-12-02 (block 144): the main page asks to confirm the cost too (the operator page did, this one did not); estimate as the operator page
-  if (reworkScenes.length > 0 && !confirm(`Generare ${reworkScenes.length} scena/e: costo circa ${(reworkScenes.length * 1.1).toFixed(1)} EUR. Confermi?`)) return;
+  // 2026-12-03 (Opus review of PR 24, finding 1): a card of the generated video without its scene id -> the server would lose every clip: send nothing
+  const _noId = currentJobId ? scenesWithoutId(getScenesConfig()) : [];
+  if (_noId.length) {
+    showError(`Scena ${_noId.map(i => i + 1).join(', ')} senza identificativo: riapri il video dalla libreria prima di modificarlo.`);
+    return;
+  }
+  // the confirmation covers the clips to generate; automatic retries of the same run can add to it (Opus finding 4).
+  // 2026-12-03 (block 146): an aligned narration is written again when the order changes or a photo is replaced (text + voice).
+  const _renarr = currentJobAnchored && (sceneListChanged || currentNarrationStale);
+  const _eur = reworkScenes.length * 1.1 + (_renarr ? 0.3 : 0);
+  const _what = [reworkScenes.length ? `generare ${reworkScenes.length} scena/e` : '', _renarr ? 'riscrivere la narrazione per il nuovo ordine' : ''].filter(Boolean).join(' e ');
+  if (_eur > 0 && !confirm(`Stai per ${_what}: costo circa ${_eur.toFixed(1).replace('.', ',')} EUR (più eventuali riprove automatiche). Confermi?`)) return;
   genBtn.disabled    = true;
   genBtn.textContent = 'Invio rework…';
   progSec.style.display   = 'block';
@@ -3248,6 +3305,7 @@ async function submitRework(reworkScenes) {
 
 
   try {
+    _filesSentForIds = files.slice();   // 2026-12-03: the list is sent: a replaced photo adopts its new scene id at the end (adoptSceneIds, same guard)
     const res = await authFetch(`${API_BASE}/jobs/${targetJobId}/scenes/redo-batch`, { method:'POST', body:fd });
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
@@ -3257,6 +3315,7 @@ async function submitRework(reworkScenes) {
     const { job_id } = await res.json();
     activeJobId = job_id;  // same job_id now -- no more sibling jobs, ever
     sceneListChanged = false;   // the server has the new list
+    currentJobStatus = 'running';   // 2026-12-03: the cards stay locked until the polling sees the end
     // Clear new-scene tracking for submitted indices — they're processed now
     reworkScenes.forEach(idx => newlyAddedSceneIndices.delete(idx));
     genBtn.textContent = 'Rework in corso…';
@@ -3296,7 +3355,9 @@ async function submitAudioOnlyRework() {
   if (reworkScenes.length === 0) {
     // 2026-11-19: a video with an aligned narration has no per-scene voice: with no scene selected the server re-records the whole voice
     // (it answers 400 "Seleziona almeno una scena" for any other job).
-    if (!confirm("Nessuna scena selezionata. Se il video ha la narrazione allineata, rigenero la voce intera (costo solo voce, il video viene rimontato). Procedo?")) return;
+    if (!confirm(currentNarrationStale
+        ? "La narrazione va riscritta per il nuovo ordine delle scene (testo + voce, costo circa 0,30 EUR, il video viene rimontato). Procedo?"
+        : "Nessuna scena selezionata. Se il video ha la narrazione allineata, rigenero la voce intera (costo solo voce, il video viene rimontato). Procedo?")) return;
   }
   const updatedScenes = getScenesConfig();
   const redoSceneIds = [];
@@ -3371,6 +3432,11 @@ function startPolling(jobId) {
       if (job.scenes && job.scenes.length) renderSceneProgress(job.scenes);
 
 
+      if (jobId === currentJobId) {   // 2026-12-03: the page knows the job's real status (cards locked while it runs)
+        currentJobStatus = job.status || currentJobStatus;
+        currentJobAnchored = job.narration_mode === 'anchored';
+        currentNarrationStale = !!job.narration_stale;
+      }
       if (job.status === 'done' || job.status === 'awaiting_approval') adoptSceneIds(job.scenes_config);   // 2026-12-02 (Opus review of PR 22)
       if (job.status === 'done') {
         clearInterval(pollTimer);
@@ -3380,18 +3446,21 @@ function startPolling(jobId) {
         genBtn.textContent = 'Genera video';
       } else if (job.status === 'awaiting_approval') {
         clearInterval(pollTimer);
+        if (jobId === currentJobId) { saveSceneData(); renderScenes(true); }   // 2026-12-03: the scene controls come back
         showQcReview(job);
         notifyJobComplete(job.property_name || 'Property — revisione QC richiesta', true);
         genBtn.disabled    = false;
         genBtn.textContent = 'Genera video';
       } else if (job.status === 'stopped') {   // 2026-12-02: the first generation stopped by the operator (the page used to stop polling at the click)
         clearInterval(pollTimer);
+        if (jobId === currentJobId) { saveSceneData(); renderScenes(true); }   // 2026-12-03: the scene controls come back
         showError(job.message || 'Job fermato.');
         progSec.style.display = 'none';
         genBtn.disabled    = false;
         genBtn.textContent = 'Genera video';
       } else if (job.status === 'failed') {
         clearInterval(pollTimer);
+        if (jobId === currentJobId) { saveSceneData(); renderScenes(true); }   // 2026-12-03: the scene controls come back
         showError(job.message || 'Pipeline fallita. Controlla i log del server.');
         notifyJobComplete(job.property_name || 'Property', false);
         genBtn.disabled    = false;

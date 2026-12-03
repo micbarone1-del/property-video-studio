@@ -350,9 +350,11 @@ def calculate_rework_cost(
     audio_chars:    int  = 0,
     model_tier:     str  = "premium",
     used_models:    list = None,
+    claude_eur:     float = 0.0,
 ) -> dict:
     """
     Calculates the incremental cost of a rework run.
+    claude_eur (2026-12-03, block 146): the measured Claude cost of a narration rewritten for a new scene order (0 for every other rework).
     Only charges for what was actually regenerated.
 
     Tier-aware pricing mirrors calculate_actual_cost() exactly, so a redo
@@ -379,10 +381,12 @@ def calculate_rework_cost(
     tts_cost    = (audio_chars * tts_cost_per_char()) if redo_audio else 0.0
     vision_cost = n * CLIP_QC_EST_EUR_PER_CLIP   # output QC only (estimate; Claude since Patch X)
 
-    total = video_cost + tts_cost + vision_cost
+    claude_cost = float(claude_eur or 0.0)
+    total = video_cost + tts_cost + vision_cost + claude_cost
 
     return {
         "type":          "rework",
+        "claude_eur":    round(claude_cost, 4),
         "scenes":        n,
         "model_tier":    model_tier,
         "video_eur":     round(video_cost,  4),
