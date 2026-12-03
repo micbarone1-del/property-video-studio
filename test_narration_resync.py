@@ -239,5 +239,49 @@ check("N19 Relinx job made before the inputs were saved: the intake's rule (prop
       g.get("address") == "Casa Blu" and g.get("price") is None, g)
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_server.py"), encoding="utf-8").read()
 check("N20 both intakes save the narration inputs", src.count('"narration_inputs": {') == 2)
+
+# ── N21-N25 (block 152): the room of a replaced photo is the one READ by the photo analysis; a photo of the other shape is refused ──
+import io
+from PIL import Image
+def jpg(w, h):
+    im = Image.new("RGB", (w, h), (120, 130, 140))
+    for x in range(0, w, 7): im.putpixel((x, x % h), (20, 20, 20))
+    b = io.BytesIO(); im.save(b, "JPEG"); return b.getvalue()
+class Up:
+    def __init__(self, data): self.data, self.filename, self.content_type = data, "scene_2.jpg", "image/jpeg"
+    async def read(self): return self.data
+def batch_photo(jid, cfg, idx, data):
+    bt = BackgroundTasks()
+    return asyncio.run(A.redo_scenes_batch(jid, bt, scenes_config=json.dumps(cfg), redo_scene_ids="[]", new_images=[Up(data)], new_image_indices=[str(idx)],
+                                           transition_style=None, force_rework=None))
+merged = A._keep_scene_fields(make_job("n21")[0]["scenes_config"], [{"scene_id": None, "replaces": "sc_kit", "category": "bathrooms"}])
+check("N21 the page sends the room read on the new photo: it wins over the room of the replaced scene", merged[0].get("category") == "bathrooms", merged)
+reset_log(); job, d = make_job("n22")
+cfg = page_list(job, IDS); cfg[2] = {"scene_id": None, "caption": "", "replaces": "sc_kit", "category": "bedrooms"}
+batch_photo("n22", cfg, 2, jpg(1600, 900)); A._release_job_lock("n22")
+cats = [s.get("category") for s in job["scenes_config"]]
+check("N22 a landscape photo replacing scene 3 of a landscape video: accepted, the new scene has the room read (bedrooms), the narration is to be rewritten",
+      cats[2] == "bedrooms" and job["scenes_config"][2]["scene_id"] not in IDS and job.get("narration_stale") is True
+      and (d / "images" / (job["scenes_config"][2]["scene_id"] + ".jpg")).exists(), (cats, job.get("narration_stale")))
+reset_log(); job, d = make_job("n23")
+cfg = page_list(job, IDS); cfg[2] = {"scene_id": None, "caption": "", "replaces": "sc_kit"}
+before = sorted(p.name for p in (d / "images").iterdir())
+try:
+    batch_photo("n23", cfg, 2, jpg(900, 1600)); r23 = None
+except HTTPException as e:
+    r23 = e
+check("N23 a PORTRAIT photo on a landscape video: refused 409 (scene 3 named), nothing saved, list and narration untouched, job not locked",
+      r23 is not None and r23.status_code == 409 and "scena 3" in str(r23.detail) and "verticale" in str(r23.detail)
+      and sorted(p.name for p in (d / "images").iterdir()) == before and [s["scene_id"] for s in job["scenes_config"]] == IDS
+      and not job.get("narration_stale") and A._acquire_job_lock("n23", "t"), r23)
+A._release_job_lock("n23")
+reset_log(); job, d = make_job("n24"); job["output_format"] = "portrait"
+cfg = page_list(job, IDS); cfg[0] = {"scene_id": None, "caption": "", "replaces": "sc_ext"}
+batch_photo("n24", cfg, 0, jpg(900, 1600)); A._release_job_lock("n24")
+check("N24 a portrait photo on a PORTRAIT video: accepted; no room read -> the old room is kept (as before)",
+      job["scenes_config"][0].get("category") == "exterior" and job["scenes_config"][0]["scene_id"] not in IDS, job["scenes_config"][0])
+ui = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html"), encoding="utf-8").read()
+check("N25 page: the replaced card sends the room read by the analysis; rework checks new photos (same feedback as a new job)",
+      "category: replacedRoom(+card.dataset.index)" in ui and "if (newlyAddedSceneIndices.size && !confirmPhotoFeedback()) return;" in ui)
 print("%d/%d PASS" % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)

@@ -1306,6 +1306,7 @@ async function editJob(jobId, baseJobId) {
     sceneListChanged = false;   // 2026-12-02: a job just opened: its scene list is the server's
     currentJobStatus = job.status || null;
     currentJobAnchored = job.narration_mode === 'anchored';   // 2026-12-03 (block 146)
+    currentJobFormat = job.output_format || 'landscape';       // 2026-12-03 (block 152)
     currentNarrationStale = !!job.narration_stale;
     const loadedFiles = [];
     const loadedUserData = {};
@@ -1495,6 +1496,9 @@ function photoFeedbackLines() {
     const fb = sceneAnalysis[i] && sceneAnalysis[i].feedback;
     if (!fb || !fb.issues) return;
     fb.issues.forEach(it => (it.level === 'block' ? blocks : warns).push(`Scena ${i + 1} (${f.name}): ${it.message}`));
+    // 2026-12-03 (block 152, Michele: the same rule as the automatic selection): a NEW photo on a generated video must have the video's shape
+    if (currentJobId && currentJobStatus !== 'draft' && newlyAddedSceneIndices.has(i) && fb.shape && fb.shape !== currentJobFormat)
+      blocks.push(`Scena ${i + 1} (${f.name}): la foto è ${fb.shape === 'portrait' ? 'verticale' : 'orizzontale'} e il video è ${currentJobFormat === 'portrait' ? 'verticale' : 'orizzontale'}: usa una foto ${currentJobFormat === 'portrait' ? 'verticale' : 'orizzontale'}.`);
   });
   return { blocks, warns };
 }
@@ -2031,6 +2035,7 @@ async function authFetch(url, options = {}) {
 }
 let files        = [];
 let currentJobAnchored = false;
+let currentJobFormat = 'landscape';   // 2026-12-03 (block 152): the generated video's shape (job.output_format)
 let currentNarrationStale = false;   // 2026-12-03 (review): a narration rewrite is still pending on the server (the next reassembly pays for it)   // 2026-12-03 (block 146): the job's narration is aligned to its 6 scenes (link / Relinx jobs): no scene removed or added
 let sceneListChanged = false;   // 2026-12-02 (block 144): scenes of a GENERATED video were removed / moved / replaced: "Genera video" must send the new list
 let _filesSentForIds = null;   // 2026-12-02 (Opus note 6): the photos as sent with the scene list; ids are adopted only if the page still shows exactly these
@@ -2922,7 +2927,14 @@ function getScenesConfig() {
     remove_watermark: card.querySelector('.sc-remove-watermark')?.checked || false,
     scene_id:     card.dataset.sceneId || null,
     ...(card.dataset.replaces && !card.dataset.sceneId ? { replaces: card.dataset.replaces } : {}),   // 2026-12-03 (block 146): a replaced photo keeps its room
+    ...(card.dataset.replaces && !card.dataset.sceneId && replacedRoom(+card.dataset.index) ? { category: replacedRoom(+card.dataset.index) } : {}),   // block 152
   }));
+}
+// 2026-12-03 (block 152, Michele): the room of a replaced photo is the one the photo analysis READ (POST /analyse-image -> feedback.category), not the
+// room of the scene it replaces. No analysis yet / not clear -> null: the server keeps the old room as before.
+function replacedRoom(i) {
+  const fb = sceneAnalysis[i] && sceneAnalysis[i].feedback;
+  return (fb && fb.category) || null;
 }
 
 
@@ -3254,6 +3266,8 @@ async function submitRework(reworkScenes) {
     showError(`Scena ${_noId.map(i => i + 1).join(', ')} senza identificativo: riapri il video dalla libreria prima di modificarlo.`);
     return;
   }
+  // 2026-12-03 (block 152): new photos on a generated video get the same checks as a new job (before, only new jobs and drafts were checked)
+  if (newlyAddedSceneIndices.size && !confirmPhotoFeedback()) return;
   // the confirmation covers the clips to generate; automatic retries of the same run can add to it (Opus finding 4).
   // 2026-12-03 (block 146): an aligned narration is written again when the order changes or a photo is replaced (text + voice).
   const _renarr = currentJobAnchored && (sceneListChanged || currentNarrationStale);

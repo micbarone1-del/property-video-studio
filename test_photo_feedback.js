@@ -3,9 +3,9 @@ const fs=require('fs'); const h=fs.readFileSync(process.argv[2]||'ui.html','utf8
 function chk(n,c){console.log((c?'PASS ':'FAIL ')+n); if(!c)F++;}
 const a=h.match(/function photoFeedbackLines\(\) \{[\s\S]*?\n\}/), b=h.match(/function confirmPhotoFeedback\(\) \{[\s\S]*?\n\}/), c=h.match(/function feedbackHtml\(ai\) \{[\s\S]*?\n\}/);
 chk('F0 the three functions are in ui.html',!!(a&&b&&c));
-function run(files,analysis,answer){const log={alert:null,confirm:null};
-  const f=new Function('files','sceneAnalysis','alert','confirm',a[0]+';'+b[0]+'; return confirmPhotoFeedback();');
-  return {res:f(files,analysis,t=>{log.alert=t},t=>{log.confirm=t;return answer}),log};}
+function run(files,analysis,answer,job){const log={alert:null,confirm:null}; job=job||{id:null,status:null,format:'landscape',added:new Set()};
+  const f=new Function('files','sceneAnalysis','alert','confirm','currentJobId','currentJobStatus','currentJobFormat','newlyAddedSceneIndices',a[0]+';'+b[0]+'; return confirmPhotoFeedback();');
+  return {res:f(files,analysis,t=>{log.alert=t},t=>{log.confirm=t;return answer},job.id,job.status,job.format,job.added),log};}
 const files=[{name:'a.jpg'},{name:'b.jpg'},{name:'c.jpg'}];
 const blk=(code,msg)=>({feedback:{issues:[{code,level:'block',message:msg}],block:true}});
 const wrn=(code,msg)=>({feedback:{issues:[{code,level:'warn',message:msg}],block:false}});
@@ -20,4 +20,9 @@ r=run(files,{0:blk('rotated','x'),1:wrn('render','y'),2:{}},true); chk('F8 block
 r=run([{name:'a.jpg'}],{0:blk('upside_down','capovolta'),5:blk('rotated','fantasma')},true); chk('F9 feedback of a scene that no longer exists (index beyond the files) is ignored',/Scena 1/.test(r.log.alert)&&!/fantasma/.test(r.log.alert));
 const fh=new Function(c[0]+'; return feedbackHtml;')();
 chk('F10 feedbackHtml: empty without issues, block = danger, warn = warn',fh({})===''&&fh({feedback:{issues:[]}})===''&&/danger/.test(fh(blk('rotated','m')))&&/--warn/.test(fh(wrn('render','m'))));
+const tall={feedback:{issues:[],block:false,shape:'portrait'}};
+r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'done',format:'landscape',added:new Set([1])}); chk('F11 (block 152) a NEW portrait photo on a generated landscape video BLOCKS, scene 2 named',r.res===false&&/Scena 2 .*verticale/.test(r.log.alert));
+r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'done',format:'landscape',added:new Set()}); chk('F12 the same photo NOT newly added (old scene) does not block',r.res===true&&!r.log.alert);
+r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'draft',format:'landscape',added:new Set([1])}); chk('F13 a draft / new job: no shape block (the format is decided by the majority of photos)',r.res===true&&!r.log.alert);
+r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'done',format:'portrait',added:new Set([1])}); chk('F14 a portrait photo on a portrait video: accepted',r.res===true&&!r.log.alert);
 console.log('FAILURES:',F); process.exit(F?1:0);

@@ -4966,12 +4966,29 @@ async def redo_scenes_batch(
         img_dir.mkdir(parents=True, exist_ok=True)
         _photo_ids = []   # 2026-12-03 (block 146): scenes that received a new photo
 
-        for upload, idx_str in zip(new_images, new_image_indices):
+        # 2026-12-03 (block 152, Michele: the same rule as the automatic selection): a new photo of the other shape than the video (a portrait photo in a
+        # landscape video) is refused BEFORE anything is saved; same measure as the job's format vote (photo_format.trimmed_size). Unreadable = checked below.
+        _contents = [await u.read() for u in new_images]
+        _fmt = job.get("output_format", "landscape")
+        for _c, _idx_str in zip(_contents, new_image_indices):
+            try:
+                _w, _h = _trimmed_dimensions(_c)
+            except Exception:
+                continue
+            if ("portrait" if _h > _w else "landscape") != _fmt:
+                try:
+                    _n = int(_idx_str) + 1
+                except Exception:
+                    _n = "?"
+                raise HTTPException(status_code=409, detail=(
+                    f"La foto nuova della scena {_n} è " + ("verticale" if _fmt == "landscape" else "orizzontale")
+                    + " e il video è " + ("orizzontale" if _fmt == "landscape" else "verticale") + ": usa una foto " + ("orizzontale." if _fmt == "landscape" else "verticale.")))
+
+        for upload, content, idx_str in zip(new_images, _contents, new_image_indices):
             try:
                 idx = int(idx_str)
                 if idx >= len(new_scenes_config):
                     continue
-                content = await upload.read()
                 if len(content) > 20 * 1024 * 1024:
                     log.warning(f"[BatchRedo] New image at index {idx} exceeds 20MB, skipping")
                     continue

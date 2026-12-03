@@ -1582,9 +1582,19 @@ def selection_feedback(content: bytes, label: str = "") -> dict:
     """2026-11-30 (Michele): the MANUAL workflow's selection feedback. In a manual job the operator picks the photos, so the app can only SAY what it sees. It asks
     the SAME questions the URL selection asks, through the SAME functions (photo_usability, _describe_photo_bytes, _confirm_render_bytes, assess_photo_quality),
     on the photo as the video will receive it (EXIF applied, photo_format.open_upright). Never raises; a failed or unclear check adds nothing ("unknown" is never a problem).
-    Returns {"issues": [{"code", "level": "block"|"warn", "message"}], "block": bool}. block = rotated / upside down, a sale banner, a portal or agency mark;
-    warn = low resolution, poor technical quality, a render. Categories the URL selection drops (aerial, shared...) are NOT reported: the operator chose this photo."""
+    Returns {"issues": [{"code", "level": "block"|"warn", "message"}], "block": bool, "category", "shape"}. block = rotated / upside down, a sale banner, a portal or agency mark;
+    warn = low resolution, poor technical quality, a render. Categories the URL selection drops (aerial, shared...) are NOT reported: the operator chose this photo.
+    2026-12-03 (block 152): "category" = the room read by the same answer (one of CATEGORIES, else None: a replaced photo then keeps its old room);
+    "shape" = "portrait" / "landscape" by photo_format.trimmed_size (the measure of the job's format vote), None if unreadable. The caller decides (a generated
+    video refuses a photo of the other shape, as the automatic selection drops portrait photos)."""
     issues = []
+    shape = None
+    try:
+        import photo_format as _pf
+        _w, _h = _pf.trimmed_size(content)
+        shape = "portrait" if _h > _w else "landscape"
+    except Exception:
+        pass
     try:
         import io, photo_format
         img, _changed = photo_format.open_upright(content)
@@ -1592,7 +1602,7 @@ def selection_feedback(content: bytes, label: str = "") -> dict:
         upright = buf.getvalue()
     except Exception as e:
         log.warning(f"[Scraper] Selection feedback: could not open {label}: {e}")
-        return {"issues": [], "block": False}
+        return {"issues": [], "block": False, "category": None, "shape": shape}
     use = photo_usability(upright)
     if not use["ok"] and use["width"]:
         issues.append({"code": "low_resolution", "level": "warn",
@@ -1630,7 +1640,8 @@ def selection_feedback(content: bytes, label: str = "") -> dict:
     if quality.get("verdict") in PHOTO_QUALITY_POOR:
         issues.append({"code": "poor_quality", "level": "warn",
                        "message": "Qualità tecnica scarsa (" + ("sfocata" if quality["verdict"] == "soft" else "a blocchi/pixelata") + "): il video potrebbe risultare di bassa qualità."})
-    return {"issues": issues, "block": any(i["level"] == "block" for i in issues)}
+    return {"issues": issues, "block": any(i["level"] == "block" for i in issues),
+            "category": (what if ok and what in CATEGORIES else None), "shape": shape}
 
 
 def download_photo(photo_url: str, output_dir: Path, filename_stem: str, fallback_url: str = None) -> dict:
