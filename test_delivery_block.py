@@ -39,5 +39,10 @@ chk("D11 a manual / link job (no partner) is never blocked: its resolution is th
 (jd / "clips" / "s3.mp4").write_bytes(b"not a video")
 r = a._delivery_block_reason("up1", job)
 chk("D12 a clip that cannot be measured is never taken as 1080p (scene 3 'non misurabile')", r is not None and "3 (non misurabile)" in r, r)
+import release_rule as RR
+_j = {"status": "done", "source": "relinx", "released": False, "delivery_blocked": "Clip non a 1080p nelle scene 3 (720p)"}
+chk("D13 (Opus PR 27 note 1) a blocked job is not released automatically; the block is cleared when the video is assembled again (rework), so it is checked anew",
+    not RR.releasable(_j) and 'if job.pop("delivery_blocked", None):' in src and src.index('if job.pop("delivery_blocked", None):') > src.index("async def run_reassemble_only")
+    and RR.releasable({k: v for k, v in _j.items() if k != "delivery_blocked"}) == RR.releasable(dict(_j, delivery_blocked=None)))
 print("FAILS", F)
 import sys; sys.exit(1 if F else 0)

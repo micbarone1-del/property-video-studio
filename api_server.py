@@ -4591,6 +4591,8 @@ async def run_reassemble_only(job_id: str):
         job = JOBS[job_id]
         job_dir = JOBS_DIR / job_id
         scenes_config = job.get("scenes_config", [])
+        if job.pop("delivery_blocked", None):   # Opus PR 27 note 1: a new assembly (e.g. after the low-resolution scenes were redone) is checked again at release
+            log.info(f"[Job {job_id}] delivery block cleared: the video is assembled again and will be checked at the next release")
         try:   # 2026-12-03 (block 149): a partner video released before delivered copies existed: keep what was delivered BEFORE it is overwritten
             if _sync_delivery_state(job_id, job):
                 _save_job(job_id)
