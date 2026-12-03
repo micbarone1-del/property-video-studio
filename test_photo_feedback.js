@@ -25,6 +25,6 @@ r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'done',format:'landscape',add
 r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'done',format:'landscape',added:new Set()}); chk('F12 the same photo NOT newly added (old scene) does not block',r.res===true&&!r.log.alert);
 r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'draft',format:'landscape',added:new Set([1])}); chk('F13 a draft / new job: no shape block (the format is decided by the majority of photos)',r.res===true&&!r.log.alert);
 r=run(files,{0:{},1:tall,2:{}},true,{id:'j',status:'done',format:'portrait',added:new Set([1])}); chk('F14 a portrait photo on a portrait video: accepted',r.res===true&&!r.log.alert);
-r=run(files,{0:blk('rotated','vecchia'),1:wrn('render','vecchia'),2:{analysing:true}},true,{id:'j',status:'done',format:'landscape',added:new Set([2])},new Set([2]));
-chk('F15 a rework checks only its NEW photos: old scenes\' blocks and warnings are not asked again',r.res===true&&!r.log.alert&&/scene 3/.test(r.log.confirm||'')&&!/vecchia/.test(r.log.confirm||''));
+r=run(files,{0:blk('rotated','OLDSCENE'),1:wrn('render','OLDSCENE'),2:{analysing:true}},true,{id:'j',status:'done',format:'landscape',added:new Set([2])},new Set([2]));
+chk('F15 a rework checks only its NEW photos: old scenes\' blocks and warnings are not asked again',r.res===true&&!r.log.alert&&/scene 3/.test(r.log.confirm||'')&&!/OLDSCENE/.test(r.log.confirm||'')&&/stanza della scena vecchia/.test(r.log.confirm||''));
 console.log('FAILURES:',F); process.exit(F?1:0);
