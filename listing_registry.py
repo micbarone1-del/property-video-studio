@@ -31,16 +31,26 @@ def res_class(short_side: int) -> str:
     return "1080p" if short_side >= 1000 else "720p" if short_side >= 650 else "540p" if short_side >= 450 else "360p"
 
 
+def short_side_of(clip) -> int:
+    """Short side in pixels of ONE clip file, or None (unreadable). Never raises. 2026-12-03 (block 155): split out so the release check can measure every clip."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", str(clip)],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        if "x" in out:
+            w, h = (int(x) for x in out.split("x")[:2])
+            return min(w, h)
+    except Exception:
+        pass
+    return None
+
+
 def clip_short_side(job_dir: Path):
     """Short side in pixels of the first raw clip of the job, or None (no clip / unreadable). Never raises."""
     try:
-        clips = sorted(Path(job_dir).glob("clips/*.mp4"))
-        for c in clips:
-            out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", str(c)],
-                                 capture_output=True, text=True, timeout=30).stdout.strip()
-            if "x" in out:
-                w, h = (int(x) for x in out.split("x")[:2])
-                return min(w, h)
+        for c in sorted(Path(job_dir).glob("clips/*.mp4")):
+            side = short_side_of(c)
+            if side:
+                return side
     except Exception:
         pass
     return None

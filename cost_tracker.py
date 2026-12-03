@@ -122,7 +122,10 @@ LUMA_RAY2_FAL_USD_PER_CLIP = 2.00   # fal.ai Luma Ray 2, 1080p, one 5 s clip (4 
 # 2026-11-12: Luma direct price per 5 s clip BY RESOLUTION, the ONE table (estimate, actual cost, rework, provenance and the page all read it).
 # Measured on the Luma billing page: 360p 0.06, 1080p 1.20. Other resolutions are NOT measured: they are priced like 1080p (conservative) and
 # luma_price_is_measured() says so, so the cost detail can flag them.
-LUMA_DIRECT_USD_PER_CLIP_BY_RES = {"360p": 0.06, "1080p": 1.20}
+LUMA_DIRECT_USD_PER_CLIP_BY_RES = {"360p": 0.06, "720p": 0.30, "1080p": 1.20}   # 720p measured 2026-12-02 (register block 143: 100 credits = 0.30 USD)
+# 2026-12-03 (register block 155): Topaz (fal) price for an OUTPUT of 720p-1080p, from the fal page on 2026-12-03 (0.01 up to 720p, 0.08 above 1080p).
+# A 720p Luma clip is upscaled to 1080p (video_generation.luma_upscaled_to_1080): its price includes this.
+TOPAZ_1080_USD_PER_SEC = 0.02
 LUMA_DIRECT_USD_PER_CLIP   = LUMA_DIRECT_USD_PER_CLIP_BY_RES["1080p"]   # Luma direct API Ray 3.2 1080p SDR, one 5 s clip
                                     # (Luma billing page, 7 Oct 2026: -1.20 per ray-3.2 usage line)
 VEO_FAST_USD_PER_SEC       = 0.10   # Veo 3.1 Fast, no audio
@@ -152,8 +155,14 @@ def luma_price_is_measured(resolution=None):
 
 
 def luma_direct_usd_per_clip(resolution=None):
-    """USD of one 5 s Luma direct clip at `resolution` (default: the current switch). Unmeasured resolution -> the 1080p price."""
-    return LUMA_DIRECT_USD_PER_CLIP_BY_RES.get(resolution or luma_resolution_now(), LUMA_DIRECT_USD_PER_CLIP)
+    """USD of one 5 s Luma direct clip at `resolution` (default: the current switch). Unmeasured resolution -> the 1080p price.
+    2026-12-03 (block 155): at 720p the clip is upscaled to 1080p, so its price includes Topaz (5 s x 0.02 = 0.10 USD): 0.40 USD in all.
+    If the upscale fails the clip stays 720p and this over-counts 0.10 USD (conservative)."""
+    res = resolution or luma_resolution_now()
+    usd = LUMA_DIRECT_USD_PER_CLIP_BY_RES.get(res, LUMA_DIRECT_USD_PER_CLIP)
+    if res == "720p":
+        usd += TOPAZ_1080_USD_PER_SEC * LUMA_CLIP_SECS
+    return usd
 
 
 def luma_eur_per_sec(resolution=None):

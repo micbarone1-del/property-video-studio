@@ -4757,10 +4757,23 @@ async def run_reassemble_only(job_id: str):
 
 
 def _delivery_block_reason(job_id: str, job: dict):
-    """2026-11-11 (Michele): on an instance set to 1080p (production) a video that is not 1080p never reaches the partner. None = may be released."""
-    if luma_resolution() != "1080p":
+    """2026-11-11 (Michele): on an instance set to 1080p (production) a video that is not 1080p never reaches the partner. None = may be released.
+    2026-12-03 (block 155): the same on an instance set to 720p, whose clips are upscaled to 1080p: a clip whose upscale failed (still 720p) blocks the release."""
+    if luma_resolution() not in ("1080p", "720p"):
         return None
     import listing_registry as _lr
+    if luma_resolution() == "720p":
+        import clip_provenance
+        # every clip of the CURRENT scenes is measured (the registry looks only at the first file): one failed upscale is enough to block
+        low = []
+        for i, sc in enumerate(job.get("scenes_config") or []):
+            p = clip_provenance.clip_file_for_scene(JOBS_DIR / job_id, i, (sc or {}).get("scene_id"))
+            side = _lr.short_side_of(p) if p else None
+            if side and _lr.res_class(side) != "1080p":
+                low.append(f"{i + 1} ({_lr.res_class(side)})")
+        if low:
+            return "Clip non a 1080p (ingrandimento non riuscito) nelle scene " + ", ".join(low) + ": il video non viene consegnato al partner. Rifai quelle scene."
+        return None
     res, _src = _lr.resolution_of(JOBS_DIR / job_id, job)
     if _lr.rank(res) >= _lr.rank("1080p"):
         return None

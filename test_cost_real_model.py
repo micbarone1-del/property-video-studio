@@ -62,7 +62,10 @@ check("K18 360p: estimate = actual = rework price of one clip (same table)", abs
 check("K19 360p: known direct clip = 0.06, fal fallback still 2.00", ct.clip_price_usd("luma-ray-3.2-direct") == 0.06 and ct.clip_price_usd("luma-ray-2-fallback") == 2.0)
 check("K20 360p is a measured price", ct.luma_price_is_measured())
 _os.environ["PVS_LUMA_RESOLUTION"] = "720p"
-check("K21 unmeasured resolution is priced like 1080p and flagged", ct.luma_direct_usd_per_clip() == 1.2 and not ct.luma_price_is_measured())
+check("K21 (block 155) 720p is measured (0.30) and its clip includes the Topaz upscale to 1080p (5 s x 0.02): 0.40 USD", abs(ct.luma_direct_usd_per_clip() - 0.40) < 1e-9 and ct.luma_price_is_measured()
+      and abs(ct.clip_price_usd("luma-ray-3.2-direct") - 0.40) < 1e-9 and ct.clip_price_usd("luma-ray-2-fallback") == 2.0)
+_os.environ["PVS_LUMA_RESOLUTION"] = "540p"
+check("K21b an unmeasured resolution is still priced like 1080p and flagged", ct.luma_direct_usd_per_clip() == 1.2 and not ct.luma_price_is_measured())
 _os.environ.pop("PVS_LUMA_RESOLUTION", None)
 check("K22 default (no switch) = 1080p 1.20", ct.luma_direct_usd_per_clip() == 1.2 and ct.luma_price_is_measured())
 check("K23 explicit resolution argument wins over the switch", ct.luma_direct_usd_per_clip("360p") == 0.06 and ct.luma_direct_usd_per_clip("1080p") == 1.2)

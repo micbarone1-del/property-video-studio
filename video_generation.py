@@ -909,17 +909,37 @@ def _generate_lyra(image_url: str, prompt: str, duration: int,
 
 # ── Topaz video upscale (Eco tier only) ───────────────────────────────────────
 
-def _upscale_video(video_path: str, output_path: str) -> bool:
-    """Upscales a 720p clip to 1080p via Topaz. Returns True on success."""
+def _clip_short_side(video_path: str):
+    """Short side in pixels of a clip (ffprobe), None if unreadable."""
     try:
-        log.info(f"[VideoGen] Topaz upscale: {video_path}")
+        import subprocess
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", video_path],
+                             capture_output=True, text=True, timeout=30).stdout.strip().split(",")
+        return min(int(out[0]), int(out[1]))
+    except Exception:
+        return None
+
+
+def luma_upscaled_to_1080() -> bool:
+    """2026-12-03 (register block 155, Michele): Luma clips made at 720p are upscaled to 1080p by Topaz (about a third of the 1080p price, quality
+    approved by Michele on a test clip). The ONE rule, read by the clip generation and by the cost (cost_tracker)."""
+    return luma_resolution() == "720p"
+
+
+def _upscale_video(video_path: str, output_path: str) -> bool:
+    """Upscales a clip to 1080p (short side) via Topaz. Returns True on success.
+    2026-12-03 (block 155): current fal parameters. Before: "scale" 2.0 (1440p, billed 0.08 USD/s instead of 0.02) and a model no longer listed."""
+    try:
+        short = _clip_short_side(video_path) or 720
+        factor = round(1080 / short, 3)
+        log.info(f"[VideoGen] Topaz upscale x{factor} (short side {short} -> 1080): {video_path}")
         video_url = fal_client.upload_file(video_path)
         result = _subscribe_with_timeout(
             TOPAZ_ENDPOINT,{
-                "video_url":     video_url,
-                "scale":         2.0,
-                "model":         "Standard V2",
-                "output_format": "mp4",
+                "video_url":      video_url,
+                "upscale_factor": factor,
+                "model":          "Proteus",
+                "H264_output":    True,
             }
         )
         url = (result.get("video") or {}).get("url")
@@ -1225,7 +1245,8 @@ def generate_video_single(
             return False
 
         # ── Download generated clip ────────────────────────────────────────
-        if model_tier == "eco" and do_video_upscale:
+        # 2026-12-03 (block 155): Luma at 720p is upscaled to 1080p like the eco clips (same code, same fallback to the 720p clip on error)
+        if do_video_upscale and (model_tier == "eco" or (model_tier == "luma" and used_model == "luma-ray-3.2-direct" and luma_upscaled_to_1080())):
             # Download to temp path then Topaz upscale
             raw_path = output_path.replace(".mp4", "_720p.mp4")
             if not download_video(video_url, raw_path):
