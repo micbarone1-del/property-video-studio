@@ -1115,7 +1115,7 @@ async def analyse_image(image: UploadFile = File(...)):
                 return await asyncio.to_thread(selection_feedback, content, image.filename or "upload")
             except Exception as e:
                 log.warning(f"[analyse-image] selection feedback failed: {e}")
-                return {"issues": [], "block": False}
+                return {"issues": [], "block": False, "category": None, "shape": None}
         result, feedback = await asyncio.gather(asyncio.to_thread(analyse_input, tmp_path), _feedback())
         result["feedback"] = feedback
         return result
@@ -3074,6 +3074,9 @@ def _keep_scene_fields(old_cfg, new_cfg):
             # (the narration needs the room; the existing room classifier works on listing URLs only). Nothing else is inherited.
             s = dict(s)
             _rep = by_id.get(s.pop("replaces"))
+            from listing_scraper import CATEGORIES as _CATS
+            if s.get("category") not in _CATS:   # 2026-12-03 (review of block 152): only one of the 6 rooms is taken from the page (a direct call too)
+                s.pop("category", None)
             if _rep and _rep.get("category") and not s.get("category") and s.get("scene_id") not in by_id:
                 s["category"] = _rep["category"]
         old = by_id.get(s.get("scene_id")) if isinstance(s, dict) else None
@@ -4966,12 +4969,29 @@ async def redo_scenes_batch(
         img_dir.mkdir(parents=True, exist_ok=True)
         _photo_ids = []   # 2026-12-03 (block 146): scenes that received a new photo
 
-        for upload, idx_str in zip(new_images, new_image_indices):
+        # 2026-12-03 (block 152, Michele: the same rule as the automatic selection): a new photo of the other shape than the video (a portrait photo in a
+        # landscape video) is refused BEFORE anything is saved; same measure as the job's format vote (photo_format.trimmed_size). Unreadable = checked below.
+        _contents = [await u.read() for u in new_images]
+        _fmt = job.get("output_format", "landscape")
+        for _c, _idx_str in zip(_contents, new_image_indices):
+            try:
+                _w, _h = _trimmed_dimensions(_c)
+            except Exception:
+                continue
+            if ("portrait" if _h > _w else "landscape") != _fmt:
+                try:
+                    _n = int(_idx_str) + 1
+                except Exception:
+                    _n = "?"
+                raise HTTPException(status_code=409, detail=(
+                    f"La foto nuova della scena {_n} è " + ("verticale" if _fmt == "landscape" else "orizzontale")
+                    + " e il video è " + ("orizzontale" if _fmt == "landscape" else "verticale") + ": usa una foto " + ("orizzontale." if _fmt == "landscape" else "verticale.")))
+
+        for upload, content, idx_str in zip(new_images, _contents, new_image_indices):
             try:
                 idx = int(idx_str)
                 if idx >= len(new_scenes_config):
                     continue
-                content = await upload.read()
                 if len(content) > 20 * 1024 * 1024:
                     log.warning(f"[BatchRedo] New image at index {idx} exceeds 20MB, skipping")
                     continue

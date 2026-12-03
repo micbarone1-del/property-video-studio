@@ -42,7 +42,7 @@ def codes(res): return [i["code"] for i in res["issues"]]
 big = jpg(1600, 900)
 
 setup(); r = ls.selection_feedback(big, "t")
-check("S1 a good upright photo: no feedback, no block", r == {"issues": [], "block": False}, r)
+check("S1 a good upright photo: no feedback, no block; the room read and the shape come back (block 152)", r == {"issues": [], "block": False, "category": "kitchen", "shape": "landscape"}, r)
 setup(("bathrooms", "photo", "sideways", True)); r = ls.selection_feedback(big, "t")
 check("S2 sideways -> BLOCK 'rotated'", codes(r) == ["rotated"] and r["block"] is True, r)
 setup(("bathrooms", "photo", "inverted", True)); r = ls.selection_feedback(big, "t")
@@ -55,6 +55,9 @@ setup(("kitchen", "render", "upright", True), second_render=True); r = ls.select
 check("S5b an interior render confirmed -> WARN, does not block", codes(r) == ["render"] and r["block"] is False, r)
 setup(("exterior", "render", "upright", True)); r = ls.selection_feedback(big, "t")
 check("S5c an exterior render: one answer only (no second look, like the URL selection) -> WARN", codes(r) == ["render"] and SEEN["second"] == 0, (r, SEEN))
+setup(("hall", "photo", "upright", True)); r = ls.selection_feedback(jpg(900, 1600), "t")
+check("S12 (block 152) a portrait hall photo: shape portrait, room None (not one of the 6 rooms: a replaced photo keeps its old room)",
+      r["shape"] == "portrait" and r["category"] is None and r["block"] is False, r)
 setup(); r = ls.selection_feedback(jpg(600, 337), "t")
 check("S6 600x337 (long side < MIN_PHOTO_LONG_SIDE) -> WARN low_resolution, no block", codes(r) == ["low_resolution"] and r["block"] is False, r)
 check("S6b the limit is the URL selection's own constant", ls.MIN_PHOTO_LONG_SIDE == 1000 and codes(ls.selection_feedback(jpg(1000, 562), "t")) == [])
@@ -64,9 +67,9 @@ setup(quality="unknown"); check("S7c unknown quality is never a problem", ls.sel
 setup(("bathrooms", "banner", "sideways", False)); r = ls.selection_feedback(big, "t")
 check("S8 the description call failed (ok False): its answers are ignored, never blocks", r["issues"] == [], r)
 setup(RuntimeError("boom")); r = ls.selection_feedback(big, "t")
-check("S9 the description call raises: no crash, no block", r == {"issues": [], "block": False}, r)
+check("S9 the description call raises: no crash, no block, no room", r["issues"] == [] and r["block"] is False and r["category"] is None, r)
 setup(); r = ls.selection_feedback(b"not an image", "t")
-check("S10 bytes that are not an image: no crash, no feedback", r == {"issues": [], "block": False}, r)
+check("S10 bytes that are not an image: no crash, no feedback", r == {"issues": [], "block": False, "category": None, "shape": None}, r)
 setup(); ls.selection_feedback(jpg(1600, 900, exif_orient=6), "t")
 check("S11 a photo with an EXIF rotation tag is judged UPRIGHT (the picture the video receives): 1600x900 + tag 6 reaches the model as 900x1600", SEEN["desc_size"] == (900, 1600), SEEN)
 setup(("bathrooms", "banner", "sideways", True), quality="soft"); r = ls.selection_feedback(jpg(600, 337), "t")
@@ -144,7 +147,7 @@ check("A4 the temporary file is removed", not [f for f in os.listdir(tmpdir) if 
 def _boom(content, label=""): raise RuntimeError("feedback down")
 fake_ls.selection_feedback = _boom
 res = asyncio.run(ns["analyse_image"](Up(jpg(800, 600))))
-check("A5 the feedback fails: the room analysis still works, feedback empty, never blocks", res.get("v7_space_type") == "small" and res["feedback"] == {"issues": [], "block": False}, res)
+check("A5 the feedback fails: the room analysis still works, feedback empty, never blocks", res.get("v7_space_type") == "small" and res["feedback"] == {"issues": [], "block": False, "category": None, "shape": None}, res)
 res = asyncio.run(ns["analyse_image"](Up(b"\x89not an image at all"))) if False else None
 sys.modules["listing_scraper"] = real_ls
 print("FAILURES:", F); sys.exit(1 if F else 0)

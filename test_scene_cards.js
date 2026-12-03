@@ -30,7 +30,7 @@ function el(tag) {
 }
 function stub() { const f = function () { return ''; }; f.style = {}; f.dataset = {}; f.classList = { add() {}, remove() {} }; f.textContent = ''; f.innerHTML = ''; f.scrollIntoView = f.setAttribute = f.removeAttribute = f.appendChild = f.addEventListener = () => {}; f.querySelector = () => null; f.querySelectorAll = () => []; return f; }   // a page element or helper this test does not need
 const names = ['saveSceneData', 'renderScenes', 'removeScene', 'moveScene', 'getScenesConfig', 'showResult', 'adoptSceneIds', 'replaceScenePhoto',
-  'sceneEditLocked', 'sceneRemoveLocked', 'scenesWithoutId', 'onDrop', 'submitRework', 'addMoreScenes'];
+  'sceneEditLocked', 'sceneRemoveLocked', 'scenesWithoutId', 'onDrop', 'submitRework', 'addMoreScenes', 'replacedRoom'];
 const src = names.map(grab);
 check('SC0 the page functions are found', src.every(Boolean), src.map(s => s.length));
 const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRangeForTier: () => ({ min: 5, max: 10, step: 1, def: 5, minLabel: '5', maxLabel: '10' }),
@@ -38,7 +38,7 @@ const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRang
 const PANEL = {};
 ctx.document = { getElementById: (id) => { const e = el("x"); e.classList = { contains: c => c === 'open' && !!PANEL[id], add() {}, remove() {} }; return e; }, createElement: el };
 vm.createContext(ctx);
-vm.runInContext('var currentJobStatus = null, currentJobAnchored = false, currentNarrationStale = false, dragSrcIndex = null, API_BASE = "", activeJobId = null, sceneListChanged = false, _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
+vm.runInContext('var currentJobStatus = null, currentJobAnchored = false, currentJobFormat = "landscape", confirmPhotoFeedback = () => true, currentNarrationStale = false, dragSrcIndex = null, API_BASE = "", activeJobId = null, sceneListChanged = false, _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
   'var newlyAddedSceneIndices = new Set(), durationChangedSceneIndices = new Set(), contentChangedSceneIndices = new Set();', ctx);
 let code = src.join('\n') + '\nthis.T = {' + names.join(',') + '};';
 for (let k = 0; k < 60; k++) {          // anything else the page functions call is a no-op here
