@@ -835,3 +835,15 @@ Cosa cambio (nessun modulo, interruttore o costante nuovi; uso `MIN_SCENES = 5` 
 2. `api_server`, flusso link e Relinx: si riusa la selezione gia' fatta quando la narrazione ha lo stesso numero di scene della sequenza (oggi solo se 6), cosi' foto e frasi restano le stesse.
 Effetto per Relinx: un annuncio con esattamente 5 foto utilizzabili da' un video di 5 scene (25 s) con la narrazione allineata, invece della narrazione da 30 s non allineata. Non e' mai successo finora; Michele ha dato l'ok a preparare l'avviso.
 Prove: test nuovi in test_narration_5_7.py; istanza finta; revisione sotto-agente; Opus (narrazione, Relinx).
+
+### Blocco 171 - 2026-12-04 - cause dei rifacimenti riviste con le prove Luma e le foto (sola lettura, spesa 0)
+Richiesta di Michele: "rivisita i driver dei rework rivedendo lo status e tutte le prove e raccomandazioni di luma ... usare questi dati per il learning loop di selezioni immagini".
+Riletto (status.md): risposta del supporto Luma 2026-11-03 (il modello anima cio' che riconosce e inventa cio' che non vede; niente prompt negativi; nessun controllo di velocita'), documentazione Luma 2026-10-30, esperimenti A/B 360p giri 1-5 (2026-11-04/05), risk_table (2026-11-05: stanza e tipo di movimento non predicono, "serve guardare il contenuto della foto"), ciclo di apprendimento fasi 2-4 (2026-11-25: cambia solo il movimento, 0 regole che reggono).
+Dati (sola lettura, script nello spazio temporaneo, nessuna chiamata a pagamento): 130 clip di prima generazione da scene_risk_events.jsonl (da 2026-11-04) unite al job (scenes_config, selection_report, photo_audit) e alla foto della scena (misure locali OpenCV: nitidezza, bordi, luminosita', cielo). Non ok 23/130.
+Risultati:
+- Profondita' della foto (dall'analisi gia' esistente): deep 14/60 (23%), medium 3/43 (7%), shallow 0/11 (0%); deep contro le altre p=0,007 (Fisher, una coda). Vale sia per gli interni (7/36 contro 3/45) sia per gli esterni (7/24 contro 0/9).
+- Scelta disponibile: stanza con 4 o piu' foto candidate 2/41 (5%) contro 1-3 candidate 15/73 (21%), p=0,02; vale per interni e esterni.
+- Nessun segnale da nitidezza, bordi, luminosita', risoluzione, posizione nella classifica, sorgente, 720p/1080p.
+- Il prompt della classifica delle foto (`QUALITY_RANKING_PROMPT`) premia oggi "un punto di interesse LONTANO dalla camera ... e' un plus": spinge proprio verso le foto profonde. Le prove Luma di novembre avevano gia' visto che un bersaglio lontano fa correre la camera.
+Limiti: un solo verdetto automatico per clip; 130 clip, per lo piu' annunci Relinx di prova; la simulazione sul passato del 2026-11-25 aveva visto "depth=deep" confermato in una finestra e poi sparito: va riconfermato sui dati nuovi prima di cambiare la selezione.
+Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
