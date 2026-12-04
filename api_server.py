@@ -1993,7 +1993,7 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
         selection = await asyncio.to_thread(
             scraper.select_photos_for_scene_count_premium, extraction["photos"], narration["scene_count"]
         )
-    elif pre_selection is not None and narration["scene_count"] == scraper.STANDARD_SCENES:
+    elif pre_selection is not None and narration["scene_count"] == len(scene_sequence or []):   # 6, or 5 with only 5 usable photos (block 170)
         selection = pre_selection
     else:
         selection = await asyncio.to_thread(
@@ -2609,7 +2609,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
                 push_message=f"{payload.property_name} - fallito (narrazione)", tags=["x"])
             return
 
-        if narration["scene_count"] == scraper.STANDARD_SCENES:
+        if narration["scene_count"] == len(scene_sequence or []):   # 6, or 5 with only 5 usable photos (block 170)
             selection = pre_selection
         else:
             selection = scraper.select_photos_for_scene_count(photos_for_selection, narration["scene_count"])
