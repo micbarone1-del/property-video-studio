@@ -764,3 +764,10 @@ Cosa estendo (nessun modulo, interruttore o costante nuovi): `get_infra_cost_per
 - Revisione sotto-agente nuovo: APPROVE WITH NOTES. Ogni chiamata controllata: nessuna prezza un job gia' contato come "done"; il tetto giornaliero continua a escludere la quota. Note: (1) stima e costo reale possono differire se altri video finiscono nel frattempo (atteso); (2) con 0 altri video l'intero affitto va su un video (decisione di Michele; i totali mostrati la includono, il tetto no); (3) commenti vecchi in api_server/ui.html: corretti; (4) I11 controllava solo testo: aggiunto I13 che esegue il conteggio su un JOBS di prova (30 giorni, job escluso, bozze/vecchi/date illeggibili fuori). test_infra_cost.py 13/13.
 - Regressione completa: 178 file Python, fallisce solo test_data_dir.py (noto); JS 0 fallimenti (rifatti anche dopo la correzione dei commenti); istanza finta 5/5, 15/15, 11/11.
 - Opus (PR 31): APPROVE (`/home/pvsdev/opus/reviews/PR-31.md`). Solo informazione: in `/cost/infra` il campo monthly_jobs e' il numero degli ALTRI video (uno meno del divisore); la pagina non lo legge.
+
+### Blocco 163 - 2026-12-04 - rilascio PR 30 e 31 (quota server: il video conta se stesso)
+- Michele: "PR30 e 31 merged e ok rilascio".
+- Controlli prima: origin/main = 2c411ed (contiene 0bcb0a1 e bbd2425); in produzione nessun file tracciato modificato; nessun job in corso (pvs-status: done 54, draft 39, awaiting_approval 6, failed 8, interrupted 1).
+- `sudo /usr/local/bin/pvs-deploy`: "OK: deployed eb7614d -> 2c411ed (return point eb7614d)"; py_compile api_server.py, cost_tracker.py, test_infra_cost.py PASS; node --check ui.html PASS; health ok, nuovi traceback 0.
+- pvs-status dopo: commit 2c411ed, http 200, PVS_LUMA_RESOLUTION=1080p, PVS_AUTO_START=1.
+- Fatto con evidenza: rilascio in produzione. Non ancora visto: un costo reale registrato con la nuova quota (arrivera' al prossimo video finito).
