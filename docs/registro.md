@@ -789,3 +789,7 @@ Cosa estendo (proposta; nessun modulo o interruttore nuovo):
 4. Dove si usa: su un video generato con narrazione allineata si potra' togliere o aggiungere una scena restando tra 5 e 7; la narrazione viene riscritta per la nuova lista (stessa strada di oggi per riordino/sostituzione: `_rewrite_anchored_narration`). La selezione automatica resta 6.
 Con 6 scene il comportamento resta identico (test esistenti invariati + test nuovi per 5 e 7).
 Rischio: regole della narrazione e tempi della voce -> conferma di Michele, revisione sotto-agente, Opus, istanza finta, poi una prova vera con ok (circa 0,30 EUR a tentativo: testo Claude + voce, nessuna clip).
+
+### Blocco 166 - 2026-12-04 - decisione di Michele sulle 5-7 scene
+- Michele: "narrazioni di una scena sono rischiosi e difficili quindi giocherei solo su combinazioni di 2 e 3 scene"; regola fissa accettata ("Ok inizia"): 5 = 3+2, 6 = 2+2+2 (come oggi), 7 = 2+3+2. Il primo e l'ultimo blocco restano con le regole di oggi quando hanno 2 frasi.
+- Michele: "lascerei aperta la possibilita' della narrazione di cambiare la sequenza as needed". Come lo realizzo: la divisione in blocchi e' un parametro (lista di 2 e 3) letto da tutte le funzioni; se la divisione di regola fallisce tutti i tentativi, UNA prova con la divisione alternativa (5 -> 2+3; 7 -> 2+2+3; 6 nessuna) prima di rinunciare. Costo in piu' solo in quel caso (un giro di testo e voce, circa 0,30 EUR).
