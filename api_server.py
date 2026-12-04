@@ -1763,6 +1763,7 @@ async def _rewrite_anchored_narration(job_id: str) -> str | None:
         scraper.generate_narration_and_derive_scenes,
         job.get("source_description"), ni.get("address"), ni.get("price"), job.get("voice_id") or None,
         False, agency_name, ni.get("category_order"), cats, None, facts if isinstance(facts, list) else None,
+        any_block_count=True,   # 2026-12-04 (blocks 164-167): a generated video may have 5-7 scenes after a removal / addition
     )
     claude_eur = max(0.0, float(scraper.get_claude_cost().get("cost_eur", 0.0)) - float(before or 0.0))
     tl = (res or {}).get("timeline") or {}

@@ -2756,7 +2756,7 @@ def drop_unlisted_facts(facts: list, description: str) -> list:
 def generate_narration_and_derive_scenes(
     description: str, address: str = None, price: str = None, voice_id: str = None,
     premium: bool = False, agency_name: str = None, scene_category_order: list = None,
-    scene_sequence: list = None, scene_photos: list = None, scene_facts: list = None,
+    scene_sequence: list = None, scene_photos: list = None, scene_facts: list = None, any_block_count: bool = False,
 ) -> dict:
     # the ONE entry point of both workflows. With PVS_SCENE_FACTS on (standard 6-scene video only) the plainly visible facts of the scene
     # photos are appended to the listing text, then the unchanged narration core runs. Any failure leaves the listing text as it was.
@@ -2764,8 +2764,10 @@ def generate_narration_and_derive_scenes(
     # no new vision call. None = as before.
     facts, facts_error = None, None
     _tok = _nl.begin()   # 2026-11-25 (learning loop phase 2): passive record of the rejection reasons
-    # 2026-12-04 (register blocks 164-166): 5-7 scenes (the counts with a block split), not only 6
-    _blocks_ok = bool(scene_sequence) and bool(__import__("scene_timing").block_layouts(len(scene_sequence)))
+    # 2026-12-04 (register blocks 164-167): any_block_count = the rewrite of a GENERATED video whose scenes were removed/added (5-7 scenes, the counts
+    # with a block split). Every other caller (first narration of URL / Relinx / manual drafts) keeps the 6-scene rule exactly as before: what a
+    # partner receives for a 5-photo listing does not change (review of block 167, CLAUDE.md rule 4).
+    _blocks_ok = _block_count_ok(scene_sequence, any_block_count)
     if (scene_facts is not None and scene_facts_enabled() and (not premium) and _blocks_ok
             and len(scene_facts) == len(scene_sequence)):
         facts = drop_unlisted_facts([str(x or "") for x in scene_facts], description)
@@ -2781,7 +2783,8 @@ def generate_narration_and_derive_scenes(
             facts_error = info["error"]
             log.warning(f"[Scraper] Scene facts not used: {facts_error}")
     try:
-        result = _generate_narration_core(description, address, price, voice_id, premium, agency_name, scene_category_order, scene_sequence)
+        result = _generate_narration_core(description, address, price, voice_id, premium, agency_name, scene_category_order, scene_sequence,
+                                          any_block_count=any_block_count)
     finally:
         _rej = _nl.end(_tok)
     if isinstance(result, dict):
@@ -2791,10 +2794,20 @@ def generate_narration_and_derive_scenes(
     return result
 
 
+def _block_count_ok(scene_sequence, any_block_count: bool = False) -> bool:
+    """True when the block narration (and the photo facts) may run for this scene list: 6 scenes, or 5-7 for the rewrite of a generated video."""
+    if not scene_sequence:
+        return False
+    if any_block_count:
+        import scene_timing as _st
+        return bool(_st.block_layouts(len(scene_sequence)))
+    return len(scene_sequence) == STANDARD_SCENES
+
+
 def _generate_narration_core(
     description: str, address: str = None, price: str = None, voice_id: str = None,
     premium: bool = False, agency_name: str = None, scene_category_order: list = None,
-    scene_sequence: list = None,
+    scene_sequence: list = None, any_block_count: bool = False,
 ) -> dict:
     """
     Writes ONE natural narration (no artificial length target), measures
@@ -2861,7 +2874,7 @@ def _generate_narration_core(
     # 2026-10-23 (Patch J): the anchor-driven timeline is tried first when it is switched on; any failure falls through
     # to the modes below, unchanged. The TTS calls it spent are added to the count.
     anchored_calls, anchored_fallback = 0, None
-    if anchored_timeline_enabled() and (not premium) and _blocks_ok:
+    if anchored_timeline_enabled() and (not premium) and _block_count_ok(scene_sequence, any_block_count):
         _an = _block_narration(description, address, price, voice_id, agency_name, scene_sequence)   # 2026-10-24 (Patch Q): blocks replace the free anchored text
         anchored_calls = _an["tts_calls"]
         if _an["ok"]:

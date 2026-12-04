@@ -180,9 +180,11 @@ check("C8 8 scenes: no split, refused at once without any call", (not r["ok"]) a
 src = open("api_server.py", encoding="utf-8").read()
 ui = open("ui.html", encoding="utf-8").read()
 lsrc = open("listing_scraper.py", encoding="utf-8").read()
-check("W1 the narration entry uses blocks (and the photo facts) for every count with a split, not only 6",
-      "_blocks_ok = bool(scene_sequence) and bool(__import__(\"scene_timing\").block_layouts(len(scene_sequence)))" in lsrc
-      and "if anchored_timeline_enabled() and (not premium) and _blocks_ok:" in lsrc)
+check("W1 blocks for 5-7 scenes ONLY on the rewrite of a generated video; first narrations keep the 6-scene rule (5-photo listings unchanged)",
+      ls._block_count_ok(["a"] * 6) and not ls._block_count_ok(["a"] * 5) and not ls._block_count_ok(["a"] * 7)
+      and ls._block_count_ok(["a"] * 5, True) and ls._block_count_ok(["a"] * 7, True) and not ls._block_count_ok(["a"] * 8, True) and not ls._block_count_ok([], True)
+      and "if anchored_timeline_enabled() and (not premium) and _block_count_ok(scene_sequence, any_block_count):" in lsrc
+      and "any_block_count=True,   # 2026-12-04 (blocks 164-167)" in src)
 check("W2 server: a count change within 5-7 is a rewrite, outside it the old refusal", 'return "rewrite" if _st.block_layouts(len(new_ids)) else "count"' in src)
 check("W3 server: an added scene without a recognised room is refused BEFORE photos are saved", src.index("Stanza non riconosciuta per la scena nuova") < src.index("_contents = [await u.read() for u in new_images]"))
 check("W4 the rewrite accepts 5-7 scenes", "if not _st.block_layouts(len(cats)) or not all(cats):" in src)

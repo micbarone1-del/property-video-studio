@@ -477,7 +477,10 @@ def sentence_anchor_times(starts, second_offsets, n_scenes=6, per_block=BLOCK_SC
     to its block start: one number per block (2 sentences, as before) or, since 2026-12-04, a list per block (blocks of 2 or 3).
     The first scene of a block is tied to the block start, the next ones to their own sentence."""
     offs = [list(o) if isinstance(o, (list, tuple)) else [o] for o in second_offsets]
-    first = block_first_scene([len(o) + 1 for o in offs])
+    if all(not isinstance(o, (list, tuple)) for o in second_offsets):
+        first = [b * int(per_block) for b in range(len(offs))]          # the old call: one number per block, blocks of per_block (review of block 167)
+    else:
+        first = block_first_scene([len(o) + 1 for o in offs])
     out = [None] * n_scenes
     for b, s in enumerate(starts):
         if b > 0:

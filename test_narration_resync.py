@@ -56,8 +56,9 @@ def reset_log():
     LOG.clear(); LOG.update({"gen": [], "assemble": [], "overlay": [], "revoice": 0, "gen_result": "ok", "claude": 0.0})
 
 def fake_gen(description, address=None, price=None, voice_id=None, premium=False, agency_name=None, scene_category_order=None,
-             scene_sequence=None, scene_photos=None, scene_facts=None):
-    LOG["gen"].append({"address": address, "price": price, "order": scene_category_order, "description": description, "seq": list(scene_sequence or []), "facts": scene_facts, "premium": premium, "photos": scene_photos})
+             scene_sequence=None, scene_photos=None, scene_facts=None, any_block_count=False):
+    LOG["gen"].append({"address": address, "price": price, "order": scene_category_order, "description": description, "seq": list(scene_sequence or []), "facts": scene_facts, "premium": premium, "photos": scene_photos,
+                       "any_count": any_block_count})
     LOG["claude"] += 0.05
     p = TMP / "gen_voice.mp3"; p.write_bytes(b"NEWVOICE")
     if LOG["gen_result"] == "fail":
@@ -66,7 +67,8 @@ def fake_gen(description, address=None, price=None, voice_id=None, premium=False
         return {"ok": True, "narration_text": "Fallback.", "audio_path": str(p), "speech_duration_secs": 28.0, "narration_mode": "per_scene",
                 "timeline": None, "timeline_fallback_reason": "anchored not possible", "tts_calls_used": 1}
     return {"ok": True, "narration_text": "Testo nuovo per il nuovo ordine.", "audio_path": str(p), "speech_duration_secs": 29.0,
-            "narration_mode": "anchored", "timeline": dict(NEW_TL), "sync": None, "tts_calls_used": 2}
+            "narration_mode": "anchored", "timeline": dict(NEW_TL) if len(scene_sequence or []) == 6 else {"mode": "anchored", "targets": [5.0] * len(scene_sequence or [])},
+            "sync": None, "tts_calls_used": 2}
 
 def fake_assemble(**kw):
     LOG["assemble"].append({"targets": kw.get("scene_target_secs"), "clips": [Path(c).stem for c in kw["video_clip_paths"]]})
@@ -97,9 +99,10 @@ def page_list(job, order):
 job, _ = make_job("n1")
 same = page_list(job, IDS)
 swap = page_list(job, ["sc_ext", "sc_kit", "sc_liv"] + IDS[3:])
-check("N1 anchored job: same list -> none; order changed -> rewrite; new photo -> rewrite; one scene less -> count",
+check("N1 anchored job: same list -> none; order changed -> rewrite; new photo -> rewrite; one scene less (5) -> rewrite (2026-12-04, blocks 164-167); 4 -> count",
       A._anchored_list_change(job, same, []) == "none" and A._anchored_list_change(job, swap, []) == "rewrite"
-      and A._anchored_list_change(job, same, ["sc_kit"]) == "rewrite" and A._anchored_list_change(job, same[:5], []) == "count")
+      and A._anchored_list_change(job, same, ["sc_kit"]) == "rewrite" and A._anchored_list_change(job, same[:5], []) == "rewrite"
+      and A._anchored_list_change(job, same[:4], []) == "count")
 job2, _ = make_job("n1b", anchored=False)
 check("N1b job without anchored narration (manual jobs): never rewrite, never refused, whatever changes",
       A._anchored_list_change(job2, swap, []) == "none" and A._anchored_list_change(job2, same[:4], []) == "none")
@@ -123,10 +126,10 @@ check("N5 the narration is marked to be written again and the facts follow the n
 A._release_job_lock("n4")
 job, d = make_job("n5")
 try:
-    batch("n5", page_list(job, IDS[:5])); refused = None
+    batch("n5", page_list(job, IDS[:4])); refused = None
 except HTTPException as e:
     refused = e
-check("N6 anchored job, one scene removed: refused (409) with an Italian reason, the job and its list unchanged, the lock released",
+check("N6 anchored job, two scenes removed (4 left, below 5): refused (409) with an Italian reason, the job and its list unchanged, the lock released",
       refused is not None and refused.status_code == 409 and "Sostituisci foto" in refused.detail and len(job["scenes_config"]) == 6
       and job["status"] == "done" and A._acquire_job_lock("n5", "t"), refused)
 A._release_job_lock("n5")
@@ -297,5 +300,40 @@ except HTTPException as e:
 check("N27 two new photos, the SECOND portrait: refused (scene 5 named) and the first, landscape one is NOT saved either",
       r27 is not None and r27.status_code == 409 and "scena 5" in str(r27.detail) and sorted(p.name for p in (d / "images").iterdir()) == before, r27)
 A._release_job_lock("n27")
+
+# ── N28-N32 (2026-12-04, register blocks 164-167): 5-7 scenes on a generated anchored video ──
+reset_log()
+job, d = make_job("n28")
+out, _ = batch("n28", page_list(job, ["sc_ext", "sc_liv", "sc_kit", "sc_bath", "sc_out"]))
+check("N28 one scene removed (5 left): accepted, nothing to redo, narration marked to be written again, facts follow by id",
+      out["scenes_to_redo"] == [] and job.get("narration_stale") is True and len(job["scenes_config"]) == 5
+      and job["scene_facts"] == ["", "soggiorno con camino", "cucina con zona pranzo", "", ""], (out, job.get("scene_facts")))
+A._release_job_lock("n28")
+reassemble("n28")
+g = LOG["gen"][0] if LOG["gen"] else {}
+a = LOG["assemble"][0] if LOG["assemble"] else {}
+check("N29 the rewrite asks the narration for 5 scenes WITH the 5-7 permission, the assembly uses 5 clips and 5 targets, job done, mark gone",
+      g.get("seq") == ["exterior", "living", "kitchen", "bathrooms", "outdoor"] and g.get("any_count") is True and a.get("clips") == ["sc_ext", "sc_liv", "sc_kit", "sc_bath", "sc_out"]
+      and len(a.get("targets") or []) == 5 and job["status"] == "done" and "narration_stale" not in job, (g, a, job.get("message")))
+job, d = make_job("n30")
+try:
+    batch("n30", page_list(job, IDS) + [{"scene_id": None, "caption": "nuova"}]); r30 = None
+except HTTPException as e:
+    r30 = e
+check("N30 a scene ADDED without a recognised room: refused (409, scene 7 named) before anything changes, lock released",
+      r30 is not None and r30.status_code == 409 and "scena nuova 7" in str(r30.detail) and len(job["scenes_config"]) == 6 and not job.get("narration_stale")
+      and A._acquire_job_lock("n30", "t"), r30)
+A._release_job_lock("n30")
+job, d = make_job("n31")
+try:
+    batch("n31", page_list(job, IDS) + [{"scene_id": None, "category": "kitchen"}, {"scene_id": None, "category": "living"}]); r31 = None
+except HTTPException as e:
+    r31 = e
+check("N31 two scenes added (8): refused (409) like before, list unchanged", r31 is not None and r31.status_code == 409 and len(job["scenes_config"]) == 6, r31)
+A._release_job_lock("n31")
+reset_log()
+job, d = make_job("n32"); batch("n32", swap); A._release_job_lock("n32")
+reassemble("n32")
+check("N32 a 6-scene reorder still rewrites with 6 scenes (same call as before plus the permission flag)", len(LOG["gen"]) == 1 and len(LOG["gen"][0]["seq"]) == 6, LOG["gen"])
 print("%d/%d PASS" % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)
