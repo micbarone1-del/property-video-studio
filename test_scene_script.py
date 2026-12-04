@@ -214,11 +214,11 @@ i_url_sel = api.index("scraper.select_photos_for_scene_count, extraction[\"photo
 i_url_narr = api.index("scraper.generate_narration_and_derive_scenes,", i_url_sel)
 check("C1 URL path: the standard photo selection runs BEFORE the narration", i_url_sel < i_url_narr)
 check("C2 URL path: the narration receives the scene sequence", "premium, agency_name, scene_category_order, scene_sequence," in api)
-check("C3 URL path: the selection is reused (no second selection for 6 scenes)", "elif pre_selection is not None and narration[\"scene_count\"] == scraper.STANDARD_SCENES:" in api and "selection = pre_selection" in api)
+check("C3 URL path: the selection is reused (no second selection for 6 scenes)", "elif pre_selection is not None and narration[\"scene_count\"] == len(scene_sequence or []):" in api and "selection = scraper.selection_for_narration(pre_selection, narration[\"scene_count\"])" in api)
 i_rel_sel = api.index("scraper.select_photos_for_scene_count, photos_for_selection, scraper.STANDARD_SCENES")
 i_rel_narr = api.index("scraper.generate_narration_and_derive_scenes,", i_rel_sel)
 check("C4 Relinx path: selection before narration, sequence passed, selection reused",
-      i_rel_sel < i_rel_narr and "agency.get(\"name\"), scene_category_order, scene_sequence," in api and "if narration[\"scene_count\"] == scraper.STANDARD_SCENES:\n            selection = pre_selection" in api)
+      i_rel_sel < i_rel_narr and "agency.get(\"name\"), scene_category_order, scene_sequence," in api and "if narration[\"scene_count\"] == len(scene_sequence or []):   # 6, or 5 with only 5 usable photos (block 170)\n            selection = scraper.selection_for_narration(pre_selection, narration[\"scene_count\"])" in api)
 check("C5 both job records store narration_mode", api.count('"narration_mode": narration.get("narration_mode")') == 2)
 check("C6 the scenes config builder uses the shared slots (no second copy of the loop)", "for category, photo in standard_scene_slots(selection):" in open("listing_scraper.py").read())
 

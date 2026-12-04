@@ -2882,6 +2882,12 @@ def _generate_narration_core(
             return _an["result"]
         anchored_fallback = _an["reason"]
         log.warning(f"[Scraper] Anchored timeline not used, falling back to the previous narration modes: {anchored_fallback}")
+        if len(scene_sequence) != STANDARD_SCENES:
+            # 2026-12-04 (review of block 170): the older modes are written for 6 scenes only; for 5 or 7 they would pay one more call
+            # and still give a narration that does not fit the scenes. Fail here, as the outcome was already a failure.
+            return {"ok": False, "narration_text": "", "audio_path": None, "speech_duration_secs": None,
+                    "scene_count": None, "video_duration_secs": None, "tts_calls_used": anchored_calls,
+                    "was_trimmed": False, "error": f"block narration for {len(scene_sequence)} scenes failed: {anchored_fallback}"}
 
     per_scene = False
     script_info = None

@@ -238,6 +238,11 @@ r = ls._generate_narration_core(DESC, "Olgiata", PRICE, "v", False, AG, None, SE
 check("F5 first narration of a 5-scene listing (no rewrite flag): the anchored blocks are used, 5 targets",
       isinstance(r, dict) and r.get("ok") and r.get("narration_mode") == "anchored" and r.get("scene_count") == 5
       and len((r.get("timeline") or {}).get("targets") or []) == 5, (r.get("narration_mode") if isinstance(r, dict) else r, r.get("scene_count") if isinstance(r, dict) else None))
+prompts.clear(); synth.clear()
+replies[:] = ["not json"] * (2 * ls.BLOCK_MAX_ATTEMPTS)
+r = ls._generate_narration_core(DESC, "Olgiata", PRICE, "v", False, AG, None, SEQ5)
+check("F6 5 scenes, both block splits fail: a failure at once, no extra call to the 6-scene text modes",
+      isinstance(r, dict) and not r.get("ok") and "block narration for 5 scenes failed" in (r.get("error") or "") and len(prompts) == 2 * ls.BLOCK_MAX_ATTEMPTS, (r, len(prompts)))
 ls.anchored_timeline_enabled = _ate
 check("F3 server (link and Relinx): the photos chosen first are kept when the narration has as many scenes as the sequence",
       src.count('narration["scene_count"] == len(scene_sequence or []):   # 6, or 5 with only 5 usable photos (block 170)') == 2

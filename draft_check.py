@@ -51,8 +51,12 @@ def evaluate(meta: dict, silences=None, image_hashes=None) -> list:
     dur = meta.get("narration_duration_secs")
     if not isinstance(dur, (int, float)) or not (lo <= dur <= hi):
         add("FAIL", "C3", f"voice lasts {dur} s, allowed {lo}-{hi} s for {n_sc} scenes")
-    if n_sc not in (5, 6) or any(c.get("duration") != 5 for c in cfg):
-        add("FAIL", "C4", f"expected 6 (or 5) scenes of 5 s, got {[c.get('duration') for c in cfg]}")
+    # 5 scenes only when the narration was WRITTEN for 5 (anchored, 5 targets): a 6-scene narration on 5 clips (a photo lost at download)
+    # would be assembled without the timeline (review of block 170)
+    _targets = len(((meta.get("timeline") or {}).get("targets")) or [])
+    if not (n_sc == 6 or (n_sc == 5 and mode == "anchored" and _targets == 5)) or any(c.get("duration") != 5 for c in cfg):
+        add("FAIL", "C4", f"expected 6 scenes of 5 s (or 5 with a narration written for 5), got {[c.get('duration') for c in cfg]}, "
+                          f"narration {mode} with {_targets} targets")
     if image_hashes:
         seen, dup = {}, []
         for i, h in enumerate(image_hashes):
