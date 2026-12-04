@@ -146,10 +146,10 @@ def fake_reply(client, prompt, max_tokens=1024, model=None):
 ls._claude_text_reply = fake_reply
 SENT = {}                        # sentence text -> seconds (default: words / 2.1)
 synth_calls = []
-def fake_synth(text, voice_id=None):
+def fake_synth(text, voice_id=None, expected=2):
     synth_calls.append(text)
     sents = SPLIT(text)
-    secs = [SENT.get(x, len(x.split()) / 2.1) for x in sents]
+    secs = [SENT.get(x, len(x.split()) / 2.1) for x in sents][:expected]   # the closing (a sentence more) is left out, as the planner used to read only 2
     return {"ok": True, "clips": [Seg(x * 1000) for x in secs], "sentence_secs": secs}
 _REAL_SYNTH = ls._synthesize_block        # kept for the Patch R4 test of the real merge
 ls._synthesize_block = fake_synth
@@ -229,7 +229,7 @@ check("C11 garbage replies -> ok False", not run()["ok"])
 replies[:] = [RuntimeError("boom")]
 r = run()
 check("C12 API error -> ok False, never raises", (not r["ok"]) and "boom" in r["reason"], r)
-ls._synthesize_block = lambda t, v=None: {"ok": False}
+ls._synthesize_block = lambda t, v=None, e=2: {"ok": False}
 replies[:] = [json.dumps({"blocks": GOOD})]
 r = run()
 check("C13 TTS failure -> ok False", (not r["ok"]) and "TTS" in r["reason"], r)
