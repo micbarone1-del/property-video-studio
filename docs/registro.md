@@ -822,3 +822,16 @@ Scritto nel backlog (2026-12-04): PREV-1..PREV-5.
 - Michele (root): riga PVS_LUMA_RESOLUTION tolta e rimessa a 720p in /root/pvs_overrides.env, `./start.sh`: "Server is running". pvs-status dopo: commit 6772d6a, pid nuovo, http 200, PVS_LUMA_RESOLUTION=720p, nessun traceback nuovo (righe 4558/4566 sono l'errore PNG gia' noto, blocco 168).
 - Nota: Relinx non ha ancora dato il parere sulla qualita' del 720p ingrandito (blocco 160). 1080p resta sceglibile per job.
 - Michele: "scendiamo a 5 quando anche l'approccio con i duplicati di stanze non aiuta / funziona" (prima generazione); "Ok avviso relinx"; proposta commerciale e contratto: li vede Michele con Opus.
+
+### Blocco 170 - 2026-12-04 - LETTURA: prima generazione a 5 scene quando le foto non bastano (PRIMA del codice)
+Requisito (Michele, blocco 169): "scendiamo a 5 quando anche l'approccio con i duplicati di stanze non aiuta / funziona".
+Cercato (nome nudo, backend e pagina, flusso link e Relinx, vecchio e nuovo): `select_photos_for_scene_count`, `standard_scene_sequence`, `check_listing_acceptance`, `MIN_USABLE_PHOTOS`, `_block_count_ok`, `generate_narration_and_derive_scenes` (3 chiamate: riscrittura riga 1763, link 1978, Relinx 2594; i job manuali non la chiamano).
+Come funziona oggi:
+- La selezione chiede sempre 6 foto (`STANDARD_SCENES`); se una stanza manca prende una seconda foto di un'altra stanza (riempimento "double up", prima gli esterni senza facciata). Si resta sotto 6 solo se in tutto l'annuncio ci sono meno di 6 foto utilizzabili.
+- L'annuncio e' accettato con almeno 5 foto utilizzabili (`MIN_USABLE_PHOTOS = 5`). Quindi l'unico caso sotto 6 e' esattamente 5 foto.
+- Con 5 foto: `_block_count_ok` (dopo la PR 34) vuole 6 alla prima generazione, quindi niente narrazione a blocchi ne' fatti delle foto; si cade sul testo unico pensato per 6 scene (circa 30 s di voce su 25 s di video) e il server riseleziona le foto per il numero di scene della narrazione. In produzione nessun job e' mai arrivato a 5 scene (job_meta letti: 0 su 109).
+Cosa cambio (nessun modulo, interruttore o costante nuovi; uso `MIN_SCENES = 5` che esiste):
+1. `listing_scraper._block_count_ok`: alla prima generazione valgono 6 oppure 5 (`MIN_SCENES`); 7 resta solo per la riscrittura (la selezione non ne chiede mai 7).
+2. `api_server`, flusso link e Relinx: si riusa la selezione gia' fatta quando la narrazione ha lo stesso numero di scene della sequenza (oggi solo se 6), cosi' foto e frasi restano le stesse.
+Effetto per Relinx: un annuncio con esattamente 5 foto utilizzabili da' un video di 5 scene (25 s) con la narrazione allineata, invece della narrazione da 30 s non allineata. Non e' mai successo finora; Michele ha dato l'ok a preparare l'avviso.
+Prove: test nuovi in test_narration_5_7.py; istanza finta; revisione sotto-agente; Opus (narrazione, Relinx).
