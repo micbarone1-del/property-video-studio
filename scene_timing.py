@@ -235,17 +235,77 @@ BLOCK_MAX_GAP_SECS = 1.60     # longest silence between two blocks (more would b
 END_EARLY_SECS = 2.5          # the voice may end this long before the picture ends at normal speed
 END_LATE_SECS = 0.8           # ... or this long after it (the last clips are slowed a little)
 
+# 2026-12-04 (register blocks 164-166, Michele): a block holds 2 or 3 scenes, never 1 ("narrazioni di una scena sono rischiosi").
+# The rule for each scene count comes first; the second split is tried only when the rule fails every attempt ("lascerei aperta la
+# possibilita' della narrazione di cambiare la sequenza"). 6 scenes = 2+2+2, exactly as before. The first block (agency, sale/rent, place)
+# and the last (fact + "contatta ...") keep 2 sentences in the rule whenever the count allows it.
+BLOCK_LAYOUTS = {5: ((3, 2), (2, 3)), 6: ((2, 2, 2),), 7: ((2, 3, 2), (2, 2, 3))}
 
-def block_nominal_starts(n_scenes=6, per_block=BLOCK_SCENES, src=DEFAULT_SRC_SECS, transition=TRANSITION_SECS,
-                         lead_before=LEAD_BEFORE_WORD):
-    """Where each block should start (narration time, 0 = start of scene 1) when every clip runs at normal speed, and when
-    the picture ends. A block after the first starts just after the cut of its first scene (same lead as the room words)."""
+
+def block_layouts(n_scenes) -> list:
+    """The block splits to try for n scenes, the rule first. [] = no anchored narration for this scene count."""
+    try:
+        n = int(n_scenes or 0)
+    except (TypeError, ValueError):
+        return []
+    return [list(x) for x in BLOCK_LAYOUTS.get(n, ())]
+
+
+def block_sizes(n_scenes):
+    """The rule's split for n scenes (a list of 2 and 3), or None."""
+    ls = block_layouts(n_scenes)
+    return ls[0] if ls else None
+
+
+def _block_list(n_scenes, per_block=BLOCK_SCENES, sizes=None) -> list:
+    """sizes when given, else the old equal split (n // per_block blocks of per_block scenes)."""
+    if sizes:
+        return [int(x) for x in sizes]
+    return [int(per_block)] * (int(n_scenes) // int(per_block))
+
+
+def block_first_scene(sizes) -> list:
+    """0-based index of the first scene of each block."""
+    out, acc = [], 0
+    for k in sizes:
+        out.append(acc)
+        acc += int(k)
+    return out
+
+
+def scene_of(sizes, block: int, sentence: int):
+    """0-based scene index heard with sentence `sentence` (0-based) of block `block`; None outside the split."""
+    sizes = list(sizes or [])
+    if not (0 <= block < len(sizes)) or not (0 <= sentence < int(sizes[block])):
+        return None
+    return block_first_scene(sizes)[block] + sentence
+
+
+def block_and_sentence(sizes, scene: int):
+    """The inverse of scene_of: (block, sentence) of a 0-based scene index, or (None, None)."""
+    for b, first in enumerate(block_first_scene(sizes)):
+        if first <= scene < first + int(sizes[b]):
+            return b, scene - first
+    return None, None
+
+
+def nominal_cuts(n_scenes, src=DEFAULT_SRC_SECS, transition=TRANSITION_SECS) -> list:
+    """Cut times at normal speed: cuts[i] .. cuts[i+1] = scene i (the first and last clips have no cross-fade on their outer side)."""
     half = transition / 2.0
     cuts = [0.0]
     for i in range(n_scenes):
         cuts.append(cuts[-1] + src - (half if i > 0 else 0.0) - (half if i < n_scenes - 1 else 0.0))
-    n_blocks = n_scenes // per_block
-    starts = [0.0] + [cuts[b * per_block] + lead_before for b in range(1, n_blocks)]
+    return cuts
+
+
+def block_nominal_starts(n_scenes=6, per_block=BLOCK_SCENES, src=DEFAULT_SRC_SECS, transition=TRANSITION_SECS,
+                         lead_before=LEAD_BEFORE_WORD, sizes=None):
+    """Where each block should start (narration time, 0 = start of scene 1) when every clip runs at normal speed, and when
+    the picture ends. A block after the first starts just after the cut of its first scene (same lead as the room words).
+    sizes (2026-12-04): scenes per block (2 or 3); None = the old equal split."""
+    cuts = nominal_cuts(n_scenes, src, transition)
+    first = block_first_scene(_block_list(n_scenes, per_block, sizes))
+    starts = [0.0] + [cuts[first[b]] + lead_before for b in range(1, len(first))]
     return starts, cuts[-1]
 
 
@@ -315,26 +375,51 @@ def block_audio_secs(s1, s2, rate, offset):
     return float(s1) + sentence_pause_pre(s1, rate, offset=offset) + float(s2)
 
 
+def block_pauses(sent_secs, rate, offsets, lo=None, hi=None):
+    """2026-12-04: one block of 2 or 3 sentences. sent_secs = measured seconds of each sentence (normal tempo); offsets = where
+    sentences 2.. should start, from the block start, AFTER the tempo change (one per sentence after the first). Returns
+    (pauses, starts): the silences after the tempo change (each clamped like sentence_pause) and where each sentence starts.
+    With 2 sentences this is exactly sentence_pause."""
+    lo = SENT_PAUSE_MIN_SECS if lo is None else lo
+    hi = SENT_PAUSE_MAX_SECS if hi is None else hi
+    rate = float(rate)
+    t, starts, pauses = float(sent_secs[0]) / rate, [0.0], []
+    for j in range(1, len(sent_secs)):
+        p = min(max(float(offsets[j - 1]) - t, lo), hi)
+        pauses.append(p)
+        starts.append(t + p)
+        t += p + float(sent_secs[j]) / rate
+    return pauses, starts
+
+
+def block_audio_secs_n(sent_secs, rate, offsets):
+    """Length (seconds, normal tempo) of a block of 2 or 3 sentences with the silences of block_pauses written before the tempo change."""
+    pauses, _ = block_pauses(sent_secs, rate, offsets)
+    return sum(float(x) for x in sent_secs) + sum(p * float(rate) for p in pauses)
+
+
 def plan_blocks_joint(sent_secs, n_scenes=6, src_secs=None):
     """sent_secs: [[sentence 1, sentence 2], ...] measured seconds of each sentence (the closing invitation is part of the last
     sentence 2). Returns {"ok", "starts", "rates", "ends", "speech_end", "gaps", "clip_plan", "problems", "violation"}:
     the cheapest combination (tempo, silences) whose clip plan keeps every clip speed inside the limits; when none exists, the
     combination with the smallest total violation, ok=False and `problems` = its clip problems (build_sync_feedback understands them)."""
     nb = len(sent_secs)
-    per = n_scenes // nb
+    sizes = [len(x) for x in sent_secs]          # 2026-12-04: 2 or 3 sentences per block (one per scene)
+    if sum(sizes) != n_scenes:
+        raise ValueError(f"{sum(sizes)} sentences for {n_scenes} scenes")
     src = list(src_secs) if src_secs else [DEFAULT_SRC_SECS] * n_scenes
-    offs = second_sentence_offsets(n_scenes)
+    offs = sentence_offsets(n_scenes, sizes)
     best = None
     import itertools
     for rs in itertools.product(BLOCK_RATE_GRID, repeat=nb):
-        d = [block_audio_secs(sent_secs[b][0], sent_secs[b][1], rs[b], offs[b]) for b in range(nb)]
-        so = [(float(sent_secs[b][0]) + sentence_pause_pre(sent_secs[b][0], rs[b], offset=offs[b])) / rs[b] for b in range(nb)]
+        d = [block_audio_secs_n(sent_secs[b], rs[b], offs[b]) for b in range(nb)]
+        so = [block_pauses(sent_secs[b], rs[b], offs[b])[1][1:] for b in range(nb)]
         for gs in itertools.product(BLOCK_GAP_GRID, repeat=nb - 1):
             starts = [0.0]
             for b in range(nb - 1):
                 starts.append(starts[b] + d[b] / rs[b] + gs[b])
             end = starts[-1] + d[-1] / rs[-1]
-            cp = plan_from_anchors(sentence_anchor_times(starts, so, n_scenes, per), end, src)
+            cp = plan_from_anchors(sentence_anchor_times(starts, so, n_scenes), end, src)
             viol = sum(float(q.get("seconds_over", 0)) for q in cp["problems"])
             cost = (_JOINT_W_RATE * sum(abs(r - 1.0) for r in rs) + _JOINT_W_SPEED * sum(abs(c["speed"] - 1.0) for c in cp["clips"])
                     + _JOINT_W_GAP * sum(abs(g - BLOCK_GAP_GRID[0]) for g in gs)
@@ -344,7 +429,7 @@ def plan_blocks_joint(sent_secs, n_scenes=6, src_secs=None):
                 best = (key, rs, gs, starts, end, cp, viol)
     _, rs, gs, starts, end, cp, viol = best
     return {"ok": cp["ok"], "starts": [round(x, 4) for x in starts], "rates": [round(r, 4) for r in rs],
-            "ends": [round(starts[b] + block_audio_secs(sent_secs[b][0], sent_secs[b][1], rs[b], offs[b]) / rs[b], 4) for b in range(nb)],
+            "ends": [round(starts[b] + block_audio_secs_n(sent_secs[b], rs[b], offs[b]) / rs[b], 4) for b in range(nb)],
             "speech_end": round(end, 4), "gaps": list(gs), "clip_plan": cp, "problems": cp["problems"], "violation": round(viol, 3)}
 
 
@@ -362,12 +447,17 @@ def second_sentence_offsets(n_scenes=6, per_block=BLOCK_SCENES, src=DEFAULT_SRC_
     """Where the second sentence of each block should start, relative to its block start, so that it falls just after the cut
     of the block's second scene: 5.1 s for the first block (the first clip has no cross-fade on its left, so it is longer),
     4.5 s for the others."""
-    starts, _ = block_nominal_starts(n_scenes, per_block, src, transition, lead_before)
-    half = transition / 2.0
-    cuts = [0.0]
-    for i in range(n_scenes):
-        cuts.append(cuts[-1] + src - (half if i > 0 else 0.0) - (half if i < n_scenes - 1 else 0.0))
-    return [round(cuts[b * per_block + 1] + lead_before - starts[b], 4) for b in range(len(starts))]
+    return [o[0] for o in sentence_offsets(n_scenes, _block_list(n_scenes, per_block), src, transition, lead_before)]
+
+
+def sentence_offsets(n_scenes=6, sizes=None, src=DEFAULT_SRC_SECS, transition=TRANSITION_SECS, lead_before=LEAD_BEFORE_WORD):
+    """2026-12-04: for each block, where its sentences 2.. should start relative to the block start (one value per sentence after
+    the first): each falls just after the cut of its own scene. sizes None = the old equal split of 2."""
+    sizes = _block_list(n_scenes, BLOCK_SCENES, sizes)
+    starts, _ = block_nominal_starts(n_scenes, src=src, transition=transition, lead_before=lead_before, sizes=sizes)
+    cuts = nominal_cuts(n_scenes, src, transition)
+    first = block_first_scene(sizes)
+    return [[round(cuts[first[b] + j] + lead_before - starts[b], 4) for j in range(1, sizes[b])] for b in range(len(sizes))]
 
 
 def sentence_pause(first_secs, rate, offset=SECOND_OFFSET_SECS, lo=SENT_PAUSE_MIN_SECS, hi=SENT_PAUSE_MAX_SECS):
@@ -383,11 +473,18 @@ def sentence_pause_pre(first_secs, rate, **kw):
 
 def sentence_anchor_times(starts, second_offsets, n_scenes=6, per_block=BLOCK_SCENES):
     """Anchor list for plan_from_anchors: every scene except the first is tied to the sentence that talks about it.
-    starts: start of each block (narration time); second_offsets: where the second sentence of each block starts, relative
-    to its block start. Scene index b*per_block is the block start, b*per_block+1 the second sentence."""
+    starts: start of each block (narration time); second_offsets: where the later sentences of each block start, relative
+    to its block start: one number per block (2 sentences, as before) or, since 2026-12-04, a list per block (blocks of 2 or 3).
+    The first scene of a block is tied to the block start, the next ones to their own sentence."""
+    offs = [list(o) if isinstance(o, (list, tuple)) else [o] for o in second_offsets]
+    if all(not isinstance(o, (list, tuple)) for o in second_offsets):
+        first = [b * int(per_block) for b in range(len(offs))]          # the old call: one number per block, blocks of per_block (review of block 167)
+    else:
+        first = block_first_scene([len(o) + 1 for o in offs])
     out = [None] * n_scenes
     for b, s in enumerate(starts):
         if b > 0:
-            out[b * per_block] = float(s)
-        out[b * per_block + 1] = float(s) + float(second_offsets[b])
+            out[first[b]] = float(s)
+        for j, o in enumerate(offs[b], 1):
+            out[first[b] + j] = float(s) + float(o)
     return out

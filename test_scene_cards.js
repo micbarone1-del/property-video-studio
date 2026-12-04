@@ -30,7 +30,7 @@ function el(tag) {
 }
 function stub() { const f = function () { return ''; }; f.style = {}; f.dataset = {}; f.classList = { add() {}, remove() {} }; f.textContent = ''; f.innerHTML = ''; f.scrollIntoView = f.setAttribute = f.removeAttribute = f.appendChild = f.addEventListener = () => {}; f.querySelector = () => null; f.querySelectorAll = () => []; return f; }   // a page element or helper this test does not need
 const names = ['saveSceneData', 'renderScenes', 'removeScene', 'moveScene', 'getScenesConfig', 'showResult', 'adoptSceneIds', 'replaceScenePhoto',
-  'sceneEditLocked', 'sceneRemoveLocked', 'scenesWithoutId', 'onDrop', 'submitRework', 'addMoreScenes', 'replacedRoom'];
+  'sceneEditLocked', 'sceneRemoveLocked', 'anchoredGenerated', 'scenesWithoutId', 'onDrop', 'submitRework', 'addMoreScenes', 'replacedRoom'];
 const src = names.map(grab);
 check('SC0 the page functions are found', src.every(Boolean), src.map(s => s.length));
 const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRangeForTier: () => ({ min: 5, max: 10, step: 1, def: 5, minLabel: '5', maxLabel: '10' }),
@@ -38,7 +38,7 @@ const ctx = { console, URL: { createObjectURL: () => 'blob:x' }, getDurationRang
 const PANEL = {};
 ctx.document = { getElementById: (id) => { const e = el("x"); e.classList = { contains: c => c === 'open' && !!PANEL[id], add() {}, remove() {} }; return e; }, createElement: el };
 vm.createContext(ctx);
-vm.runInContext('var currentJobStatus = null, currentJobAnchored = false, currentJobFormat = "landscape", confirmPhotoFeedback = () => true, lumaRateFor = () => 0.22, chosenResolution = () => "1080p", currentNarrationStale = false, dragSrcIndex = null, API_BASE = "", activeJobId = null, sceneListChanged = false, _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
+vm.runInContext('var ANCHORED_MIN_SCENES = 5, ANCHORED_MAX_SCENES = 7; var currentJobStatus = null, currentJobAnchored = false, currentJobFormat = "landscape", confirmPhotoFeedback = () => true, lumaRateFor = () => 0.22, chosenResolution = () => "1080p", currentNarrationStale = false, dragSrcIndex = null, API_BASE = "", activeJobId = null, sceneListChanged = false, _filesSentForIds = null, scenesCont, files = [], sceneUserData = {}, sceneAnalysis = {}, completedScenes = [], reworkOpen = {}, currentJobId = null, genBtn = {};' +
   'var newlyAddedSceneIndices = new Set(), durationChangedSceneIndices = new Set(), contentChangedSceneIndices = new Set();', ctx);
 let code = src.join('\n') + '\nthis.T = {' + names.join(',') + '};';
 for (let k = 0; k < 60; k++) {          // anything else the page functions call is a no-op here
@@ -124,10 +124,15 @@ check('SC22 the main page asks to confirm the cost before generating scenes (202
 // SC23-SC31 (2026-12-03, block 146 + reviews of PR 24)
 const head = i => vm.runInContext(`scenesCont.querySelectorAll(".scene-card")[${i}].innerHTML`, ctx);
 run('currentJobId = "j1"; currentJobStatus = "done"; currentJobAnchored = true;');
-check('SC23 generated video with an aligned narration: no ✕ (6 scenes needed), arrows and "Sostituisci foto" are there',
+check('SC23 generated video with an aligned narration and 5 scenes or fewer (here 3): no ✕, arrows and "Sostituisci foto" are there',
       !/removeScene\(/.test(head(1)) && /moveScene\(1,1\)/.test(head(1)) && /replaceScenePhoto\(1/.test(head(1)), head(1));
 tryRun(() => ctx.T.removeScene(0));
 check('SC23b removeScene does nothing there either', cfg() === 'A:sc_a:5 B:sc_b:6 C:sc_c:7', cfg());
+// 2026-12-04 (register blocks 164-167): with 6 scenes one can be removed (down to 5): the narration is rewritten by the server
+run('currentJobId = "j1"; currentJobStatus = "done"; currentJobAnchored = true; files = [{}, {}, {}, {}, {}, {}]; sceneUserData[3] = {caption: "D", scene_id: "sc_d", duration: "5"}; sceneUserData[4] = {caption: "E", scene_id: "sc_e", duration: "5"}; sceneUserData[5] = {caption: "F", scene_id: "sc_f", duration: "5"};');
+check('SC23c aligned narration with 6 scenes: the ✕ is there (one may go, down to 5)', /removeScene\(1\)/.test(head(1)), head(1));
+tryRun(() => ctx.T.removeScene(0));
+check('SC23d removing one of 6 works, then with 5 left the ✕ is gone', cfg() === 'B:sc_b:6 C:sc_c:7 D:sc_d:5 E:sc_e:5 F:sc_f:5' && !/removeScene\(/.test(head(1)), cfg());
 run('currentJobId = "j1"; currentJobStatus = "done"; currentJobAnchored = false;');
 check('SC24 manual generated video (no aligned narration): ✕ is there (Michele: no block without listing text)', /removeScene\(1\)/.test(head(1)), head(1));
 run('currentJobId = "j1"; currentJobStatus = "running"; currentJobAnchored = false; sceneListChanged = false;');
