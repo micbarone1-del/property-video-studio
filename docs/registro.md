@@ -815,3 +815,10 @@ Scritto nel backlog (2026-12-04): PREV-1..PREV-5.
 - Trovato nel log prima del rilascio (non nuovo, non legato alla PR 34): una creazione di job manuale e' finita con errore 500 perche' una foto PNG con trasparenza (RGBA) non si puo' salvare come JPEG (`photo_format.normalize_photo_to_format`, `cropped.save(..., 'JPEG')`). Da correggere: convertire in RGB prima del salvataggio. Messo nel backlog.
 - PR 33 (solo documenti) in conflitto su docs/registro.md: unito main nel ramo `docs-2026-12-04b`, tenuti entrambi i lati (blocchi 164, 166, 167 di main + blocco 165 del ramo), nessun altro file in conflitto.
 - Fatto con evidenza: rilascio in produzione. NON ancora fatto: prova vera 5 e 7 scene (ok di Michele ricevuto in questo messaggio, la faccio dopo).
+
+### Blocco 169 - 2026-12-04 - PR 33 unita; server a 720p + ingrandimento di base; decisioni di Michele
+- Michele: "PR33 fatto merge".
+- Michele: "ritorniamo a 720p+upscale default, dovrebbe essere sotto 1eur a video". Conti dalla tabella costi (cost_tracker: Luma 720p 0,30 USD a clip, Topaz 0,02 USD/s x 5 s, 1080p 1,20 USD, 0,92 EUR/USD): ingrandimento circa 0,55 EUR a video (6 clip); clip di un video 2,21 EUR contro 6,62 EUR a 1080p.
+- Michele (root): riga PVS_LUMA_RESOLUTION tolta e rimessa a 720p in /root/pvs_overrides.env, `./start.sh`: "Server is running". pvs-status dopo: commit 6772d6a, pid nuovo, http 200, PVS_LUMA_RESOLUTION=720p, nessun traceback nuovo (righe 4558/4566 sono l'errore PNG gia' noto, blocco 168).
+- Nota: Relinx non ha ancora dato il parere sulla qualita' del 720p ingrandito (blocco 160). 1080p resta sceglibile per job.
+- Michele: "scendiamo a 5 quando anche l'approccio con i duplicati di stanze non aiuta / funziona" (prima generazione); "Ok avviso relinx"; proposta commerciale e contratto: li vede Michele con Opus.
