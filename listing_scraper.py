@@ -2348,8 +2348,9 @@ def _anchored_narration(description: str, address: str, price: str, voice_id: st
 BLOCK_MAX_ATTEMPTS = 6          # Claude calls (a block rewritten on facts, length, or measured duration each costs one)
 
 
-def _synthesize_block(text: str, voice_id: str = None) -> dict:
-    """One block (2 sentences) -> {"ok", "clips" (the 2 pydub segments), "sentence_secs"}; retried like every TTS step."""
+def _synthesize_block(text: str, voice_id: str = None, expected: int = 2) -> dict:
+    """One block (`expected` sentences: 2, or 3 since 2026-12-04) -> {"ok", "clips" (one pydub segment per sentence), "sentence_secs"};
+    retried like every TTS step."""
     from narration import synthesize_sentences
 
     def once():
@@ -2357,25 +2358,33 @@ def _synthesize_block(text: str, voice_id: str = None) -> dict:
         if not syn["ok"]:
             return {"ok": False, "error": syn.get("error")}
         clips = list(syn["clips"])
-        if len(clips) == 3:
-            # Patch R4: sentence 2 + the closing invitation (its own sentence) = ONE timing unit, with a real pause between them
+        if len(clips) == expected + 1:
+            # Patch R4: the last sentence + the closing invitation (its own sentence) = ONE timing unit, with a real pause between them
             import scene_timing as st
             from narration import join_clips
-            clips = [clips[0], join_clips(clips[1:], pause_ms=int(round(st.CLOSING_PAUSE_SECS * 1000)))]
-        if len(clips) != 2:
-            return {"ok": False, "error": f"the block has {len(clips)} sentences, not 2"}
+            clips = clips[:expected - 1] + [join_clips(clips[expected - 1:], pause_ms=int(round(st.CLOSING_PAUSE_SECS * 1000)))]
+        if len(clips) != expected:
+            return {"ok": False, "error": f"the block has {len(clips)} sentences, not {expected}"}
         return {"ok": True, "clips": clips, "sentence_secs": [len(c) / 1000.0 for c in clips]}
     return _retry_tts(once)
 
 
-def _block_segment(clips: list, rate: float, offset: float = None) -> object:
-    """The block as ONE segment at normal tempo, with the silence between its two sentences written so that, AFTER the tempo
-    change `rate`, the second sentence starts exactly SECOND_OFFSET s after the block starts (scene_timing.sentence_pause)."""
+def _block_segment(clips: list, rate: float, offset=None) -> object:
+    """The block as ONE segment at normal tempo, with the silence between its sentences written so that, AFTER the tempo
+    change `rate`, each later sentence starts on its own offset from the block start (scene_timing.block_pauses; with 2 sentences
+    exactly scene_timing.sentence_pause). offset: one number (2 sentences), a list (one per later sentence), None = SECOND_OFFSET."""
     import scene_timing as st
     from narration import join_clips
-    d1 = len(clips[0]) / 1000.0
-    kw = {} if offset is None else {"offset": offset}
-    return join_clips(clips, pause_ms=int(round(st.sentence_pause_pre(d1, rate, **kw) * 1000)))
+    if len(clips) == 2 and not isinstance(offset, (list, tuple)):
+        d1 = len(clips[0]) / 1000.0
+        kw = {} if offset is None else {"offset": offset}
+        return join_clips(clips, pause_ms=int(round(st.sentence_pause_pre(d1, rate, **kw) * 1000)))
+    offs = list(offset) if isinstance(offset, (list, tuple)) else [st.SECOND_OFFSET_SECS if offset is None else offset]
+    pauses, _ = st.block_pauses([len(c) / 1000.0 for c in clips], rate, offs)
+    out = clips[0]
+    for c, p_ in zip(clips[1:], pauses):
+        out = join_clips([out, c], pause_ms=int(round(p_ * float(rate) * 1000)))
+    return out
 
 
 def _assemble_block_audio(segments: list, rates: list, starts: list) -> dict:
@@ -2389,30 +2398,64 @@ def _assemble_block_audio(segments: list, rates: list, starts: list) -> dict:
     return res
 
 
+def _later_sentence_starts(sent_secs: list, rates: list, offsets: list) -> list:
+    """For each block, where its sentences 2.. really start from the block start (after the tempo change), with the silences of
+    _block_segment (scene_timing.block_pauses: ONE rule). offsets as passed to _block_segment (a number for a block of 2)."""
+    import scene_timing as st
+    out = []
+    for secs, r, o in zip(sent_secs, rates, offsets):
+        offs = list(o) if isinstance(o, (list, tuple)) else [o]
+        out.append(st.block_pauses(secs, r, offs)[1][1:])
+    return out
+
+
 def _block_narration(description: str, address: str, price: str, voice_id: str, agency_name: str, scene_sequence: list) -> dict:
-    """Narration in 3 blocks fitted to the fixed 5 s clips. Returns {"ok": True, "result": <dict in the shape of
-    generate_narration_and_derive_scenes>, "tts_calls": n} or {"ok": False, "reason": str, "tts_calls": n}. Never raises."""
+    """Narration in blocks fitted to the fixed 5 s clips, for 5, 6 or 7 scenes (2026-12-04, register blocks 164-166: blocks of 2 or 3
+    scenes, scene_timing.block_layouts). The rule's split is tried first; only if it fails every attempt, the alternative split (5 and 7
+    scenes) is tried once more before giving up. 6 scenes: one split, as before. Returns {"ok": True, "result": ..., "tts_calls": n} or
+    {"ok": False, "reason": str, "tts_calls": n}. Never raises."""
+    import scene_timing as st
+    layouts = st.block_layouts(len(scene_sequence or []))
+    if not layouts:
+        return {"ok": False, "reason": f"no block split for {len(scene_sequence or [])} scenes", "tts_calls": 0}
+    tts, reasons = 0, []
+    for li, sizes in enumerate(layouts):
+        if li:
+            log.warning(f"[Scraper] Block narration: split {layouts[li - 1]} failed ({reasons[-1]}); trying the alternative split {sizes}")
+        r = _block_narration_split(description, address, price, voice_id, agency_name, scene_sequence, sizes)
+        tts += int(r.get("tts_calls") or 0)
+        if r.get("ok"):
+            return {**r, "tts_calls": tts}
+        reasons.append(r.get("reason"))
+    reason = reasons[0] if len(reasons) == 1 else " | ".join(f"{'+'.join(map(str, l))}: {x}" for l, x in zip(layouts, reasons))
+    return {"ok": False, "reason": reason, "tts_calls": tts}
+
+
+def _block_narration_split(description: str, address: str, price: str, voice_id: str, agency_name: str, scene_sequence: list, sizes: list) -> dict:
+    """Narration in len(sizes) blocks (sizes = scenes per block, 2 or 3) fitted to the fixed 5 s clips. Same return as _block_narration."""
     import scene_script as ss
     import scene_timing as st
     from narration import split_into_sentences
     n = len(scene_sequence)
+    sizes = [int(x) for x in sizes]
+    first = st.block_first_scene(sizes)
     labels = [CATEGORY_ITALIAN_LABELS.get(c, c) for c in scene_sequence]
-    base_prompt = ss.build_blocks_prompt(description, address, agency_name, labels, scene_sequence)
+    base_prompt = ss.build_blocks_prompt(description, address, agency_name, labels, scene_sequence, sizes)
     feedback, reason = "", "not attempted"
     tts_calls, cache = 0, {}
     try:
         client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
         for attempt in range(1, BLOCK_MAX_ATTEMPTS + 1):
             raw_reply = _claude_text_reply(client, base_prompt + feedback, max_tokens=narration_tokens(1200), model=narration_model())
-            blocks = ss.parse_blocks(raw_reply)
+            blocks = ss.parse_blocks(raw_reply, len(sizes))
             if blocks is None:
                 reason = "the reply was not the expected JSON object"
                 # 2026-10-25 (Patch R3): the feedback of the previous attempt is KEPT (draft dd4d2b79: a lost feedback made attempt 6 start
                 # from zero and ignore the measured-duration corrections of attempts 2-4)
-                feedback = feedback + '\n\nYour previous answer was not a JSON object {"blocks": [3 strings]}. Return exactly that object, nothing else.'
+                feedback = feedback + '\n\nYour previous answer was not a JSON object {"blocks": [3 strings]}. Return exactly that object, nothing else.'.replace("[3 strings]", f"[{len(sizes)} strings]")
                 log.warning(f"[Scraper] Block narration attempt {attempt}: {reason} | reply starts: {str(raw_reply)[:300]!r}")
                 continue
-            problems = ss.validate_blocks(blocks, description, agency_name, price, split_fn=split_into_sentences, scene_sequence=scene_sequence)
+            problems = ss.validate_blocks(blocks, description, agency_name, price, split_fn=split_into_sentences, scene_sequence=scene_sequence, sizes=sizes)
             if problems:
                 reason = f"blocks rejected: {problems}"
                 feedback = ("\n\nYour previous blocks were:\n" + json.dumps({"blocks": blocks}, ensure_ascii=False)
@@ -2424,7 +2467,7 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
             # replacements; they are used only if the text still passes every check above. Anything left over goes back to the model as feedback.
             lc = _proofread(blocks, description, address, agency_name)
             if lc["fixed"] or lc["remaining"]:
-                fixed_ok = (not ss.validate_blocks(lc["texts"], description, agency_name, price, split_fn=split_into_sentences, scene_sequence=scene_sequence))
+                fixed_ok = (not ss.validate_blocks(lc["texts"], description, agency_name, price, split_fn=split_into_sentences, scene_sequence=scene_sequence, sizes=sizes))
                 if lc["fixed"] and not lc["remaining"] and fixed_ok:
                     log.info(f"[Scraper] Block narration attempt {attempt}: Italian corrections applied {lc['fixed']}")
                     blocks = lc["texts"]
@@ -2443,7 +2486,7 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
             for bi, b in enumerate(blocks):
                 if b not in cache:
                     # only the last block carries the closing invitation: spoken as its own sentence (Patch R4)
-                    syn = _synthesize_block(ss.closing_as_sentence(b, agency_name) if bi == len(blocks) - 1 else b, voice_id)
+                    syn = _synthesize_block(ss.closing_as_sentence(b, agency_name) if bi == len(blocks) - 1 else b, voice_id, sizes[bi])
                     tts_calls += 1
                     if not syn["ok"]:
                         return {"ok": False, "reason": "TTS failed on a narration block", "tts_calls": tts_calls}
@@ -2452,7 +2495,7 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
             # Patch R5 (2026-10-25): ONE authority. The clip plan (speed limits) decides whether the blocks fit; tempo of each block and
             # the silences between blocks are chosen by scene_timing.plan_blocks_joint (the old plan_blocks pre-judged with its own windows).
             sent_secs = [c["sentence_secs"] for c in syn_list]
-            offs_nominal = st.second_sentence_offsets(n)
+            offs_nominal = [o[0] if len(o) == 1 else o for o in st.sentence_offsets(n, sizes)]   # 2 sentences: one number, as before
             plan = st.plan_blocks_joint(sent_secs, n)
             segs = [_block_segment(c["clips"], r, o) for c, r, o in zip(syn_list, plan["rates"], offs_nominal)]
             durations = [len(sg) / 1000.0 for sg in segs]
@@ -2463,7 +2506,7 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
             if not plan["ok"]:
                 reason = f"sentences outside their scenes: {plan['problems']}"
                 if attempt < BLOCK_MAX_ATTEMPTS:
-                    feedback = ss.build_sync_feedback(plan["problems"], blocks)
+                    feedback = ss.build_sync_feedback(plan["problems"], blocks, sizes=sizes)
                     continue
                 # last attempt: do not throw the text away - the checks below try the block starts alone (less strict); only if the clip
                 # speeds still cannot follow, the narration falls back (reason recorded)
@@ -2472,21 +2515,19 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
             if not audio.get("ok"):
                 return {"ok": False, "reason": "block audio assembly failed", "tts_calls": tts_calls}
             speech_secs = float(audio["duration_secs"])
-            per = n // len(blocks)
             real_starts = [float(x) for x in audio["starts_secs"]]
-            second_offsets = [(sent_secs[b][0] + st.sentence_pause_pre(sent_secs[b][0], plan["rates"][b], offset=offs_nominal[b])) / plan["rates"][b]
-                              for b in range(len(blocks))]
-            full = st.sentence_anchor_times(real_starts, second_offsets, n, per)          # every scene tied to its own sentence
+            later_starts = _later_sentence_starts(sent_secs, plan["rates"], offs_nominal)
+            full = st.sentence_anchor_times(real_starts, later_starts, n)          # every scene tied to its own sentence
             blocks_only = [None] * n
             for b in range(1, len(blocks)):
-                blocks_only[b * per] = real_starts[b]
+                blocks_only[first[b]] = real_starts[b]
             clip_plan = st.plan_from_anchors(full, speech_secs, [SCENE_CLIP_SECS] * n)
             sentence_sync = clip_plan["ok"]
             if not sentence_sync:
                 log.warning(f"[Scraper] Block narration attempt {attempt}: scenes cannot all follow their sentence: {clip_plan['problems']}")
                 if attempt < BLOCK_MAX_ATTEMPTS:
                     reason = f"sentences outside their scenes: {clip_plan['problems']}"
-                    feedback = ss.build_sync_feedback(clip_plan["problems"], blocks)
+                    feedback = ss.build_sync_feedback(clip_plan["problems"], blocks, sizes=sizes)
                     continue
                 clip_plan = st.plan_from_anchors(blocks_only, speech_secs, [SCENE_CLIP_SECS] * n)      # last try: block starts only
                 if not clip_plan["ok"]:
@@ -2508,7 +2549,7 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
                         word_check["note"] = f"only {al['coverage']:.0%} of the text found in the audio: room words NOT verified"
                         log.warning(f"[Scraper] Block narration attempt {attempt}: {word_check['note']}")
                     else:
-                        rooms = ss.check_room_words(blocks, scene_sequence, al["times"], clip_plan["cuts"], split_into_sentences)
+                        rooms = ss.check_room_words(blocks, scene_sequence, al["times"], clip_plan["cuts"], split_into_sentences, sizes=sizes)
                         bad = [r_ for r_ in rooms if not r_["ok"]]
                         word_check = {"checked": True, "violations": len(bad), "rooms": rooms, "coverage": round(al["coverage"], 3)}
                         log.info(f"[Scraper] Block narration attempt {attempt}: room words {rooms}")
@@ -2522,13 +2563,15 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
             infos = []
             for i_, t_ in enumerate(used):
                 if t_ is not None and i_ > 0:
-                    infos.append({"scene": i_ + 1, "phrase": f"(block {i_ // per + 1}, sentence {i_ % per + 1})", "word_at": round(float(t_), 3)})
-            timeline = {"mode": "anchored", "method": "blocks", "sentence_sync": sentence_sync, "targets": clip_plan["targets"],
+                    _b, _k = st.block_and_sentence(sizes, i_)
+                    infos.append({"scene": i_ + 1, "phrase": f"(block {_b + 1}, sentence {_k + 1})", "word_at": round(float(t_), 3)})
+            timeline = {"mode": "anchored", "method": "blocks", "block_sizes": sizes, "sentence_sync": sentence_sync, "targets": clip_plan["targets"],
                         "cuts": clip_plan["cuts"], "speeds": [c["speed"] for c in clip_plan["clips"]], "video_secs": clip_plan["video_secs"],
                         "anchors": infos, "anchor_offsets": clip_plan["anchors"], "speech_secs": round(speech_secs, 3),
                         "word_check": word_check,
                         "blocks": [{"text": b, "start": real_starts[i], "rate": plan["rates"][i], "secs": round(durations[i], 3),
-                                    "sentence_secs": [round(x, 3) for x in sent_secs[i]], "second_start": round(real_starts[i] + second_offsets[i], 3)}
+                                    "sentence_secs": [round(x, 3) for x in sent_secs[i]], "second_start": round(real_starts[i] + later_starts[i][0], 3),
+                                    **({"sentence_starts": [round(real_starts[i] + x, 3) for x in [0.0] + later_starts[i]]} if len(later_starts[i]) > 1 else {})}
                                    for i, b in enumerate(blocks)]}
             result = {
                 "ok": True, "narration_text": " ".join(blocks[:-1] + [ss.closing_as_sentence(blocks[-1], agency_name)]), "audio_path": audio["audio_path"], "speech_duration_secs": speech_secs,
@@ -2543,44 +2586,45 @@ def _block_narration(description: str, address: str, price: str, voice_id: str, 
         return {"ok": False, "reason": f"error: {e}", "tts_calls": tts_calls}
 
 
-def revoice_blocks(narration_text: str, voice_id: str, n: int) -> dict:
+def revoice_blocks(narration_text: str, voice_id: str, n: int, sizes: list = None) -> dict:
     """2026-11-17 (Michele, job fd52a881): records AGAIN the narration of an anchored (3-block) job from its stored text, with the same
     planner as _block_narration (plan_blocks_joint, tempo, silences, sentence anchors, plan_from_anchors) but WITHOUT the model: the text is
     already written and accepted. Used when only the voice must change (pronunciation file, a voice that does not fit the clips).
     Returns {"ok", "audio_path", "speech_secs", "timeline", "tts_calls"} or {"ok": False, "reason", "tts_calls"}. Never raises.
-    NOT done here: the room-word check against the final audio (timeline word_check says so)."""
+    NOT done here: the room-word check against the final audio (timeline word_check says so).
+    sizes (2026-12-04): scenes per block as written (timeline "block_sizes"); None = the rule for n scenes (scene_timing.block_sizes)."""
     import scene_timing as st
     from narration import split_into_sentences
     tts_calls = 0
     try:
         sents = split_into_sentences(narration_text or "")
-        nb = 3
-        if n % nb or len(sents) not in (2 * nb, 2 * nb + 1):
-            return {"ok": False, "reason": f"text has {len(sents)} sentences for {n} scenes: not the 3-block shape", "tts_calls": 0}
-        blocks = [" ".join(sents[0:2]), " ".join(sents[2:4]), " ".join(sents[4:])]
+        sizes = [int(x) for x in sizes] if sizes else st.block_sizes(n)
+        if not sizes or sum(sizes) != n or len(sents) not in (n, n + 1):
+            return {"ok": False, "reason": f"text has {len(sents)} sentences for {n} scenes: not the block shape {sizes}", "tts_calls": 0}
+        nb = len(sizes)
+        first = st.block_first_scene(sizes)
+        blocks = [" ".join(sents[first[b]:first[b] + sizes[b]]) if b < nb - 1 else " ".join(sents[first[b]:]) for b in range(nb)]
         syn_list = []
-        for b in blocks:
-            syn = _synthesize_block(b, voice_id)
+        for bi, b in enumerate(blocks):
+            syn = _synthesize_block(b, voice_id, sizes[bi])
             tts_calls += 1
             if not syn["ok"]:
                 return {"ok": False, "reason": "TTS failed on a narration block", "tts_calls": tts_calls}
             syn_list.append(syn)
         sent_secs = [c["sentence_secs"] for c in syn_list]
-        offs_nominal = st.second_sentence_offsets(n)
+        offs_nominal = [o[0] if len(o) == 1 else o for o in st.sentence_offsets(n, sizes)]
         plan = st.plan_blocks_joint(sent_secs, n)
         segs = [_block_segment(c["clips"], r, o) for c, r, o in zip(syn_list, plan["rates"], offs_nominal)]
         audio = _assemble_block_audio(segs, plan["rates"], plan["starts"])
         if not audio.get("ok"):
             return {"ok": False, "reason": "block audio assembly failed", "tts_calls": tts_calls}
         speech_secs = float(audio["duration_secs"])
-        per = n // nb
         real_starts = [float(x) for x in audio["starts_secs"]]
-        second_offsets = [(sent_secs[b][0] + st.sentence_pause_pre(sent_secs[b][0], plan["rates"][b], offset=offs_nominal[b])) / plan["rates"][b]
-                          for b in range(nb)]
-        full = st.sentence_anchor_times(real_starts, second_offsets, n, per)
+        later_starts = _later_sentence_starts(sent_secs, plan["rates"], offs_nominal)
+        full = st.sentence_anchor_times(real_starts, later_starts, n)
         blocks_only = [None] * n
         for b in range(1, nb):
-            blocks_only[b * per] = real_starts[b]
+            blocks_only[first[b]] = real_starts[b]
         clip_plan = st.plan_from_anchors(full, speech_secs, [SCENE_CLIP_SECS] * n)
         sentence_sync = clip_plan["ok"]
         if not sentence_sync:
@@ -2588,15 +2632,16 @@ def revoice_blocks(narration_text: str, voice_id: str, n: int) -> dict:
             if not clip_plan["ok"]:
                 return {"ok": False, "reason": f"clip speeds outside the limits: {clip_plan['problems']}", "tts_calls": tts_calls}
         used = full if sentence_sync else blocks_only
-        infos = [{"scene": i_ + 1, "phrase": f"(block {i_ // per + 1}, sentence {i_ % per + 1})", "word_at": round(float(t_), 3)}
+        infos = [{"scene": i_ + 1, "phrase": "(block %d, sentence %d)" % tuple(x + 1 for x in st.block_and_sentence(sizes, i_)), "word_at": round(float(t_), 3)}
                  for i_, t_ in enumerate(used) if t_ is not None and i_ > 0]
-        timeline = {"mode": "anchored", "method": "blocks", "sentence_sync": sentence_sync, "targets": clip_plan["targets"],
+        timeline = {"mode": "anchored", "method": "blocks", "block_sizes": sizes, "sentence_sync": sentence_sync, "targets": clip_plan["targets"],
                     "cuts": clip_plan["cuts"], "speeds": [c["speed"] for c in clip_plan["clips"]], "video_secs": clip_plan["video_secs"],
                     "anchors": infos, "anchor_offsets": clip_plan["anchors"], "speech_secs": round(speech_secs, 3),
                     "word_check": {"checked": False, "violations": 0, "rooms": [], "note": "revoice: room words NOT verified"},
                     "revoiced": True,
                     "blocks": [{"text": b, "start": real_starts[i], "rate": plan["rates"][i], "secs": round(len(segs[i]) / 1000.0, 3),
-                                "sentence_secs": [round(x, 3) for x in sent_secs[i]], "second_start": round(real_starts[i] + second_offsets[i], 3)}
+                                "sentence_secs": [round(x, 3) for x in sent_secs[i]], "second_start": round(real_starts[i] + later_starts[i][0], 3),
+                                **({"sentence_starts": [round(real_starts[i] + x, 3) for x in [0.0] + later_starts[i]]} if len(later_starts[i]) > 1 else {})}
                                for i, b in enumerate(blocks)]}
         log.info(f"[Scraper] Revoice: blocks {[round(len(s) / 1000.0, 1) for s in segs]}, starts {plan['starts']}, rates {plan['rates']}, "
                  f"sentence_sync={sentence_sync}, speeds {timeline['speeds']}")
@@ -2711,7 +2756,7 @@ def drop_unlisted_facts(facts: list, description: str) -> list:
 def generate_narration_and_derive_scenes(
     description: str, address: str = None, price: str = None, voice_id: str = None,
     premium: bool = False, agency_name: str = None, scene_category_order: list = None,
-    scene_sequence: list = None, scene_photos: list = None, scene_facts: list = None,
+    scene_sequence: list = None, scene_photos: list = None, scene_facts: list = None, any_block_count: bool = False,
 ) -> dict:
     # the ONE entry point of both workflows. With PVS_SCENE_FACTS on (standard 6-scene video only) the plainly visible facts of the scene
     # photos are appended to the listing text, then the unchanged narration core runs. Any failure leaves the listing text as it was.
@@ -2719,12 +2764,16 @@ def generate_narration_and_derive_scenes(
     # no new vision call. None = as before.
     facts, facts_error = None, None
     _tok = _nl.begin()   # 2026-11-25 (learning loop phase 2): passive record of the rejection reasons
-    if (scene_facts is not None and scene_facts_enabled() and (not premium) and scene_sequence
-            and len(scene_sequence) == STANDARD_SCENES and len(scene_facts) == STANDARD_SCENES):
+    # 2026-12-04 (register blocks 164-167): any_block_count = the rewrite of a GENERATED video whose scenes were removed/added (5-7 scenes, the counts
+    # with a block split). Every other caller (first narration of URL / Relinx / manual drafts) keeps the 6-scene rule exactly as before: what a
+    # partner receives for a 5-photo listing does not change (review of block 167, CLAUDE.md rule 4).
+    _blocks_ok = _block_count_ok(scene_sequence, any_block_count)
+    if (scene_facts is not None and scene_facts_enabled() and (not premium) and _blocks_ok
+            and len(scene_facts) == len(scene_sequence)):
         facts = drop_unlisted_facts([str(x or "") for x in scene_facts], description)
         description = (description or "") + "\n\n" + scene_facts_block(facts, scene_sequence)
-    elif (scene_photos and scene_facts_enabled() and (not premium) and scene_sequence
-            and len(scene_sequence) == STANDARD_SCENES and len(scene_photos) == STANDARD_SCENES):
+    elif (scene_photos and scene_facts_enabled() and (not premium) and _blocks_ok
+            and len(scene_photos) == len(scene_sequence)):
         info = describe_scenes_for_narration([dict(ph, label=CATEGORY_ITALIAN_LABELS.get(c, c)) for ph, c in zip(scene_photos, scene_sequence)])
         if info["ok"]:
             facts = info["facts"]
@@ -2734,7 +2783,8 @@ def generate_narration_and_derive_scenes(
             facts_error = info["error"]
             log.warning(f"[Scraper] Scene facts not used: {facts_error}")
     try:
-        result = _generate_narration_core(description, address, price, voice_id, premium, agency_name, scene_category_order, scene_sequence)
+        result = _generate_narration_core(description, address, price, voice_id, premium, agency_name, scene_category_order, scene_sequence,
+                                          any_block_count=any_block_count)
     finally:
         _rej = _nl.end(_tok)
     if isinstance(result, dict):
@@ -2744,10 +2794,20 @@ def generate_narration_and_derive_scenes(
     return result
 
 
+def _block_count_ok(scene_sequence, any_block_count: bool = False) -> bool:
+    """True when the block narration (and the photo facts) may run for this scene list: 6 scenes, or 5-7 for the rewrite of a generated video."""
+    if not scene_sequence:
+        return False
+    if any_block_count:
+        import scene_timing as _st
+        return bool(_st.block_layouts(len(scene_sequence)))
+    return len(scene_sequence) == STANDARD_SCENES
+
+
 def _generate_narration_core(
     description: str, address: str = None, price: str = None, voice_id: str = None,
     premium: bool = False, agency_name: str = None, scene_category_order: list = None,
-    scene_sequence: list = None,
+    scene_sequence: list = None, any_block_count: bool = False,
 ) -> dict:
     """
     Writes ONE natural narration (no artificial length target), measures
@@ -2814,7 +2874,7 @@ def _generate_narration_core(
     # 2026-10-23 (Patch J): the anchor-driven timeline is tried first when it is switched on; any failure falls through
     # to the modes below, unchanged. The TTS calls it spent are added to the count.
     anchored_calls, anchored_fallback = 0, None
-    if anchored_timeline_enabled() and (not premium) and scene_sequence and len(scene_sequence) == STANDARD_SCENES:
+    if anchored_timeline_enabled() and (not premium) and _block_count_ok(scene_sequence, any_block_count):
         _an = _block_narration(description, address, price, voice_id, agency_name, scene_sequence)   # 2026-10-24 (Patch Q): blocks replace the free anchored text
         anchored_calls = _an["tts_calls"]
         if _an["ok"]:

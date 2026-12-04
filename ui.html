@@ -2273,9 +2273,14 @@ function replaceScenePhoto(i, file) {
 function sceneEditLocked() {
   return !!currentJobId && ['queued', 'running'].includes(currentJobStatus);
 }
-// 2026-12-03 (block 146): an anchored narration is written for exactly its 6 scenes: on a generated video scenes can be moved or replaced, not removed
-function sceneRemoveLocked() {
+// 2026-12-03 (block 146): an anchored narration is written for its scenes. 2026-12-04 (blocks 164-166): on a generated video it can have 5 to 7
+// scenes (blocks of 2 or 3 scenes, server scene_timing.BLOCK_LAYOUTS): a scene can be removed down to 5 and added up to 7, the narration is rewritten.
+const ANCHORED_MIN_SCENES = 5, ANCHORED_MAX_SCENES = 7;
+function anchoredGenerated() {
   return !!currentJobId && currentJobAnchored && currentJobStatus !== 'draft';
+}
+function sceneRemoveLocked() {
+  return anchoredGenerated() && files.length <= ANCHORED_MIN_SCENES;
 }
 // 2026-12-03 (Opus review of PR 24, finding 1): a card of a generated video with no scene id would make the server lose every clip: nothing is sent
 function scenesWithoutId(config) {
@@ -2287,9 +2292,9 @@ function addMoreScenes(input) {
   const newFiles = [...input.files].filter(f => f.type.startsWith('image/'));
   if (!newFiles.length) return;
   if (sceneEditLocked()) { input.value = ''; return; }   // 2026-12-03: not while the job is being generated
-  if (sceneRemoveLocked()) {   // 2026-12-03 (block 146): the server would refuse it (409): say it here
+  if (anchoredGenerated() && files.length + newFiles.length > ANCHORED_MAX_SCENES) {   // the server would refuse it (409): say it here
     input.value = '';
-    alert('Questo video ha la narrazione allineata a 6 scene: non si possono aggiungere scene. Per cambiare una foto usa «Sostituisci foto».');
+    alert(`Questo video ha la narrazione allineata alle scene: può avere al massimo ${ANCHORED_MAX_SCENES} scene (ora ${files.length}). Per cambiare una foto usa «Sostituisci foto».`);
     return;
   }
   const start = files.length;
@@ -2956,10 +2961,12 @@ function getScenesConfig() {
     scene_id:     card.dataset.sceneId || null,
     ...(card.dataset.replaces && !card.dataset.sceneId ? { replaces: card.dataset.replaces } : {}),   // 2026-12-03 (block 146): a replaced photo keeps its room
     ...(card.dataset.replaces && !card.dataset.sceneId && replacedRoom(+card.dataset.index) ? { category: replacedRoom(+card.dataset.index) } : {}),   // block 152
+    // 2026-12-04 (blocks 164-166): a scene ADDED to a generated anchored video needs its room for the rewritten narration: the one the analysis read
+    ...(!card.dataset.replaces && !card.dataset.sceneId && anchoredGenerated() && replacedRoom(+card.dataset.index) ? { category: replacedRoom(+card.dataset.index) } : {}),
   }));
 }
 // 2026-12-03 (block 152, Michele): the room of a replaced photo is the one the photo analysis READ (POST /analyse-image -> feedback.category), not the
-// room of the scene it replaces. No analysis yet / not clear -> null: the server keeps the old room as before.
+// room of the scene it replaces. No analysis yet / not clear -> null: the server keeps the old room as before. 2026-12-04: also the room of an added scene.
 function replacedRoom(i) {
   const fb = sceneAnalysis[i] && sceneAnalysis[i].feedback;
   return (fb && fb.category) || null;
@@ -3302,7 +3309,7 @@ async function submitRework(reworkScenes) {
   // 2026-12-03 (block 146): an aligned narration is written again when the order changes or a photo is replaced (text + voice).
   const _renarr = currentJobAnchored && (sceneListChanged || currentNarrationStale);
   const _eur = reworkScenes.length * 5 * (lumaRateFor(chosenResolution()) || 0.2208) + (_renarr ? 0.3 : 0);   // 2026-12-03 (block 156): 5 s clip at the job's resolution
-  const _what = [reworkScenes.length ? `generare ${reworkScenes.length} scena/e` : '', _renarr ? 'riscrivere la narrazione per il nuovo ordine' : ''].filter(Boolean).join(' e ');
+  const _what = [reworkScenes.length ? `generare ${reworkScenes.length} scena/e` : '', _renarr ? 'riscrivere la narrazione per la nuova lista di scene' : ''].filter(Boolean).join(' e ');
   if (_eur > 0 && !confirm(`Stai per ${_what}: costo circa ${_eur.toFixed(1).replace('.', ',')} EUR (più eventuali riprove automatiche). Confermi?`)) return;
   genBtn.disabled    = true;
   genBtn.textContent = 'Invio rework…';

@@ -1732,15 +1732,16 @@ async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTas
 async def _rewrite_anchored_narration(job_id: str) -> str | None:
     """2026-12-03 (block 146, Michele): a generated ANCHORED job whose scenes were reordered or whose photo was replaced gets its narration written
     again for the new order of rooms, by THE narration entry (generate_narration_and_derive_scenes: same rules, same 3-block planner, real voice
-    timing, new clip speeds). Only a 6-target anchored result is accepted. On success narration.mp3, text and timeline are swapped and the cost
+    timing, new clip speeds). Only an anchored result with one target per scene is accepted (5-7 scenes since 2026-12-04, blocks 164-166). On success narration.mp3, text and timeline are swapped and the cost
     (voice + Claude) is recorded as an audio rework. Returns None on success, else the reason (nothing of the job is changed)."""
     job = JOBS[job_id]
     job_dir = JOBS_DIR / job_id
     import listing_scraper as scraper
     cfg = job.get("scenes_config") or []
     cats = [(sc or {}).get("category") for sc in cfg]
-    if len(cats) != scraper.STANDARD_SCENES or not all(cats):
-        return f"categoria delle stanze mancante o scene diverse da {scraper.STANDARD_SCENES} ({cats})"
+    import scene_timing as _st
+    if not _st.block_layouts(len(cats)) or not all(cats):
+        return f"categoria delle stanze mancante o numero di scene fuori da {min(_st.BLOCK_LAYOUTS)}-{max(_st.BLOCK_LAYOUTS)} ({cats})"
     if not (job.get("source_description") or "").strip():
         return "testo dell'annuncio non salvato nel job"
     agency_name = None
@@ -1762,11 +1763,12 @@ async def _rewrite_anchored_narration(job_id: str) -> str | None:
         scraper.generate_narration_and_derive_scenes,
         job.get("source_description"), ni.get("address"), ni.get("price"), job.get("voice_id") or None,
         False, agency_name, ni.get("category_order"), cats, None, facts if isinstance(facts, list) else None,
+        any_block_count=True,   # 2026-12-04 (blocks 164-167): a generated video may have 5-7 scenes after a removal / addition
     )
     claude_eur = max(0.0, float(scraper.get_claude_cost().get("cost_eur", 0.0)) - float(before or 0.0))
     tl = (res or {}).get("timeline") or {}
     if not (res or {}).get("ok") or res.get("narration_mode") != "anchored" or tl.get("mode") != "anchored" or len(tl.get("targets") or []) != len(cfg):
-        why = (res or {}).get("error") or (res or {}).get("timeline_fallback_reason") or "risultato non allineato alle 6 scene"
+        why = (res or {}).get("error") or (res or {}).get("timeline_fallback_reason") or f"risultato non allineato alle {len(cfg)} scene"
         if claude_eur > 0:   # the text attempts were paid even if the result is not used
             _sr.record_rework_cost(job, [{"duration": 0, "had_voiceover": False, "voiceover_chars": 0}], job.get("model_tier", "premium"),
                                    redo_video=False, claude_eur=claude_eur)
@@ -1800,7 +1802,9 @@ async def run_revoice_anchored(job_id: str):
         import listing_scraper as scraper
         text = job.get("narration_text") or ""
         n = len(job.get("scenes_config", []))
-        res = await asyncio.to_thread(scraper.revoice_blocks, text, job.get("voice_id") or None, n)
+        _sz = (job.get("timeline") or {}).get("block_sizes")   # 2026-12-04: the split the text was written with (5-7 scenes); none = the rule
+        _sz = _sz if isinstance(_sz, list) and sum(int(x) for x in _sz) == n else None
+        res = await asyncio.to_thread(scraper.revoice_blocks, text, job.get("voice_id") or None, n, _sz)
         if not res.get("ok"):
             raise RuntimeError(res.get("reason") or "revoice failed")
         narration_path = str(job_dir / "narration.mp3")
@@ -3113,6 +3117,10 @@ def _keep_scene_fields(old_cfg, new_cfg):
                 s["category"] = _rep["category"]
         old = by_id.get(s.get("scene_id")) if isinstance(s, dict) else None
         if not old:
+            if isinstance(s, dict) and "category" in s:   # 2026-12-04: a new (added) scene takes from the page only one of the 6 rooms, like a replaced one
+                from listing_scraper import CATEGORIES as _CATS
+                if s.get("category") not in _CATS:
+                    s = {k: v for k, v in s.items() if k != "category"}
             out.append(s)
             continue
         merged = {**old, **s}
@@ -3126,14 +3134,16 @@ def _keep_scene_fields(old_cfg, new_cfg):
 
 def _anchored_list_change(job, new_cfg, new_photo_ids) -> str:
     """2026-12-03 (block 146, Michele: "the narration must change and stay in sync"). What a new scene list means for the ANCHORED narration of a
-    generated job: "none" (job not anchored, or same ids in the same order and no new photo), "rewrite" (order changed or a photo replaced: the text
-    must be written again for the new order of rooms), "count" (the number of scenes changed: the anchored narration needs its 6 scenes)."""
+    generated job: "none" (job not anchored, or same ids in the same order and no new photo), "rewrite" (order changed, a photo replaced, or since
+    2026-12-04 a scene removed/added staying within 5-7 scenes: the text must be written again for the new list of rooms), "count" (the new number of
+    scenes has no block split: scene_timing.block_layouts)."""
     if (job or {}).get("narration_mode") != "anchored":
         return "none"
     old_ids = [(sc or {}).get("scene_id") for sc in (job.get("scenes_config") or [])]
     new_ids = [(sc or {}).get("scene_id") for sc in (new_cfg or [])]
     if len(new_ids) != len(old_ids):
-        return "count"
+        import scene_timing as _st
+        return "rewrite" if _st.block_layouts(len(new_ids)) else "count"
     if new_ids != old_ids or any(i in set(new_ids) for i in (new_photo_ids or [])):
         return "rewrite"
     return "none"
@@ -5024,9 +5034,20 @@ async def redo_scenes_batch(
 
     try:
         new_scenes_config = _ensure_scene_ids(new_scenes_config)
+        if _anchored_list_change(job, new_scenes_config, []) == "rewrite":
+            # 2026-12-04 (blocks 164-166): the rewritten narration needs the room of every scene. An ADDED scene (not a replacement, which inherits it)
+            # must bring a recognised room: refused BEFORE any photo is saved or any clip is paid.
+            from listing_scraper import CATEGORIES as _CATS
+            _old_ids = {(sc or {}).get("scene_id") for sc in (job.get("scenes_config") or [])}
+            _no_room = [i + 1 for i, sc in enumerate(new_scenes_config) if isinstance(sc, dict) and sc.get("scene_id") not in _old_ids
+                        and not sc.get("replaces") and sc.get("category") not in _CATS]
+            if _no_room:
+                raise HTTPException(status_code=409, detail=(
+                    f"Stanza non riconosciuta per la scena nuova {', '.join(map(str, _no_room))}: la narrazione allineata va riscritta e ha bisogno della stanza. "
+                    "Aspetta la fine dell'analisi della foto o usa una foto piu' chiara."))
         if _anchored_list_change(job, new_scenes_config, []) == "count":
             raise HTTPException(status_code=409, detail=(
-                "Questo video ha la narrazione allineata a 6 scene: non si possono togliere o aggiungere scene. "
+                "Questo video ha la narrazione allineata alle scene: puo' avere da 5 a 7 scene. "
                 "Per cambiare una foto usa «Sostituisci foto»."))
 
         job_dir = JOBS_DIR / job_id
