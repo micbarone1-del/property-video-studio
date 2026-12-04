@@ -54,13 +54,14 @@ MONTHLY_JOBS_DEFAULT = int(os.getenv("MONTHLY_JOBS_ESTIMATE", "20"))  # fallback
 
 def get_infra_cost_per_job(actual_monthly_jobs: int = None) -> float:
     """
-    Infrastructure cost per video, based on ACTUAL rolling job volume when
-    available (passed in from api_server.py's real job history), falling
-    back to the static estimate only when no real data exists yet (e.g.
-    very first jobs before any history has accumulated).
+    Server share of ONE video = monthly VPS cost / (other videos finished in the last 30 days + this one).
+    2026-12-03 (Michele, block 162): the video being priced counts itself - N videos share the rent N ways (it never counted itself
+    before: 1 other video gave 34.79 EUR, 0 gave the fallback 1.74). actual_monthly_jobs = the OTHER finished videos (rolling count
+    from api_server). None (no count passed: tools, tests) -> the static fallback MONTHLY_JOBS_DEFAULT.
     """
-    job_count = actual_monthly_jobs if actual_monthly_jobs and actual_monthly_jobs > 0 else MONTHLY_JOBS_DEFAULT
-    return VPS_MONTHLY_EUR / max(job_count, 1)
+    if actual_monthly_jobs is None:
+        return VPS_MONTHLY_EUR / max(MONTHLY_JOBS_DEFAULT, 1)
+    return VPS_MONTHLY_EUR / (max(int(actual_monthly_jobs), 0) + 1)
 
 
 

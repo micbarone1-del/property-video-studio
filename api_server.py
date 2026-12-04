@@ -222,18 +222,17 @@ def _ensure_scene_ids(scenes_config: list) -> list:
 
 
 
-def _get_rolling_monthly_job_count() -> int:
+def _get_rolling_monthly_job_count(exclude_job: str = None) -> int:
     """
-    Counts actual completed jobs (status=done) from the last 30 days,
-    based on JOBS in-memory data and job_meta.json files on disk. Used to
-    calculate a REAL infrastructure cost per video, rather than a static
-    guess — adapts automatically as production volume changes.
+    2026-12-03 (block 162): the OTHER finished videos (exclude_job = the job being priced); cost_tracker.get_infra_cost_per_job adds the job itself.
+    Counts the completed jobs (status=done) created in the last 30 days, from JOBS (in memory; loaded from the job folders at start).
+    Used for the REAL server share per video, rather than a static guess — adapts as production volume changes.
     """
     from datetime import datetime, timedelta
     cutoff = datetime.utcnow() - timedelta(days=30)
     count = 0
-    for job in JOBS.values():
-        if job.get("status") != "done":
+    for jid, job in JOBS.items():
+        if job.get("status") != "done" or jid == exclude_job:
             continue
         created_str = job.get("created_at", "")
         try:
@@ -821,7 +820,7 @@ def list_tts_voices():
 
 @app.get("/cost/infra")
 def infra_cost_per_job_endpoint():
-    """Infrastructure share of ONE video = monthly VPS cost / done jobs of the last 30 days. Same count and same function as the draft estimates; the page reads it from here."""
+    """Infrastructure share of ONE new video = monthly VPS cost / (done jobs of the last 30 days + this one, block 162). Same count and same function as the draft estimates; the page reads it from here."""
     from cost_tracker import get_infra_cost_per_job
     n = _get_rolling_monthly_job_count()
     from cost_tracker import luma_eur_per_sec, luma_price_is_measured
@@ -5160,7 +5159,7 @@ def _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
         model_tier=model_tier, claude_cost_eur=claude_cost_eur,
         used_models=used_models,
         resolution=job_resolution(JOBS[job_id]),   # 2026-12-03 (block 156): priced at the job's resolution, not the current switch
-        actual_monthly_jobs=_get_rolling_monthly_job_count(),   # 2026-12-03 (block 159): the same server share as the estimate
+        actual_monthly_jobs=_get_rolling_monthly_job_count(exclude_job=job_id),   # 2026-12-03 (blocks 159, 162): the same server share as the estimate; never itself twice
     )
     JOBS[job_id]["cost_actual_raw"] = actual
     JOBS[job_id]["cost_actual"] = format_cost_display(actual, previous_reworks=JOBS[job_id].get("reworks", []))
