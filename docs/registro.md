@@ -771,3 +771,10 @@ Cosa estendo (nessun modulo, interruttore o costante nuovi): `get_infra_cost_per
 - `sudo /usr/local/bin/pvs-deploy`: "OK: deployed eb7614d -> 2c411ed (return point eb7614d)"; py_compile api_server.py, cost_tracker.py, test_infra_cost.py PASS; node --check ui.html PASS; health ok, nuovi traceback 0.
 - pvs-status dopo: commit 2c411ed, http 200, PVS_LUMA_RESOLUTION=1080p, PVS_AUTO_START=1.
 - Fatto con evidenza: rilascio in produzione. Non ancora visto: un costo reale registrato con la nuova quota (arrivera' al prossimo video finito).
+
+### Blocco 165 - 2026-12-04 - statistica delle cause dei rifacimenti (sola lettura, spesa 0)
+Richiesta di Michele: "una statistica delle cause principali di rework, soprattutto video ma anche narrazione ... inserire le cause principali nel backlog come azione di prevenzione".
+Fonti lette (sola lettura): `jobs/*/job_meta.json` in produzione (campi reworks, rework_counts, qc_results, cost_actual, timeline_fallback, narration_rejections), `scene_risk_events.jsonl` (154 eventi, 2026-11-04 / 2026-12-03, 25 video), `/tmp/property-video.log` (solo dal riavvio, non usato per i conteggi).
+Risultati: costo reale registrato su 61 video 533,2 EUR; rifacimenti 31 giri, 30,18 EUR (clip 29,81). 17 video con clip rifatte, 27 scene su 340. Prima generazione: pass 117, flag 19, reject 6. Rifacimenti: pass 7, flag 3, reject 2. Cause nei 78 verdetti non ok (parole chiave sul testo del controllo, una clip puo' averne piu' di una): struttura inventata 48, arredo inventato 20, figura umana poco chiara 15, deformazioni 9, stanza diversa 3, insegne circa 3 (il conteggio automatico "scritte/loghi" 15 era gonfiato dalla parola "texture": ricontrollato a mano). Narrazione: 8 rifacimenti solo voce/testo; 7 video finiti senza narrazione allineata (testo rifiutato: troppe stanze nominate, luce, frasi generiche, parole del blocco, "in vendita").
+Limiti dichiarati: il motivo del rifacimento manuale non e' salvato; qc_results tiene solo l'ultimo verdetto di ogni clip; molti video sono prove.
+Scritto nel backlog (2026-12-04): PREV-1..PREV-5.
