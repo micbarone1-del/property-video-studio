@@ -20,7 +20,14 @@ m = good(); m["status"] = "preparing"; t("T2 preparing is not checkable", ids(m)
 m = good(); m["status"] = "done"; t("T2b finished job is checked", ids(m) == [])
 m = good(); m["narration_mode"] = "single_text"; t("T3 single_text fails", ("FAIL", "C2") in ids(m))
 m = good(); m["narration_duration_secs"] = 40; t("T4 voice too long", ("FAIL", "C3") in ids(m))
-m = good(); m["scenes_config"].pop(); t("T5 five scenes", ("FAIL", "C4") in ids(m))
+m = good(); m["scenes_config"].pop(); t("T5 five scenes with a 6-scene voice: fails (C3 voice band, C4 narration not written for 5)", ("FAIL", "C3") in ids(m) and ("FAIL", "C4") in ids(m))
+m = good(); m["scenes_config"].pop(); m["narration_duration_secs"] = 24.0; m["narration_mode"] = "anchored"; m["timeline"] = {"targets": [0] * 5}
+t("T5b five scenes, anchored narration written for 5, 24 s voice: no C3/C4", ("FAIL", "C3") not in ids(m) and ("FAIL", "C4") not in ids(m))
+m = good(); m["scenes_config"].pop(); m["narration_duration_secs"] = 26.5; m["narration_mode"] = "anchored"; m["timeline"] = {"targets": [0] * 6}
+t("T5d five scenes but a 6-scene narration (photo lost at download), 26.5 s: C4", ("FAIL", "C4") in ids(m))
+m = good(); m["scenes_config"].pop(); m["narration_duration_secs"] = 24.0; m["narration_mode"] = "per_scene"
+t("T5e five scenes with a non-anchored narration: C4", ("FAIL", "C4") in ids(m))
+m = good(); m["scenes_config"] = m["scenes_config"][:4]; m["narration_duration_secs"] = 19.0; t("T5c four scenes: C4", ("FAIL", "C4") in ids(m))
 t("T6 duplicate photo", ("FAIL", "C5") in ids(good(), image_hashes=["a", "b", "a", "c", "d", "e"]))
 m = good(); m["scenes_config"][5]["category"] = "exterior"; t("T7 repeated category warns", ("WARN", "C6") in ids(m))
 m = good(); m["scenes_config"][1]["space_type"] = "corridor"; t("T8 living read as corridor only warns (the page label wins)", ("WARN", "C7") in ids(m))
