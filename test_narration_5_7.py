@@ -225,6 +225,10 @@ _s5 = ls.select_photos_for_scene_count(_ph("exterior", 1) + _ph("living", 1) + _
 _q5 = ls.standard_scene_sequence(_s5)
 check("F2 only 5 usable photos: 5 scenes, and the first narration may use the 5-scene blocks",
       _s5["total_selected"] == 5 and len(_q5) == 5 and ls._block_count_ok(_q5), _q5)
+_r5 = ls.selection_for_narration(_s5, 5)
+check("F2b the 6-photo selection reused for a 5-scene narration has NO gap note (else the job fails), same photos; 6 scenes: the very same object",
+      _s5["gaps"] and _r5["gaps"] == [] and _r5["selected"] == _s5["selected"] and _r5["scene_count_requested"] == 5
+      and ls.selection_for_narration(_s6, 6) is _s6 and ls.selection_for_narration(_s5, 6) is _s5, (_s5["gaps"], _r5["gaps"]))
 ls.rank_photos_by_quality, ls.filter_poor_quality_candidates = _rk, _fp
 _ate = ls.anchored_timeline_enabled
 ls.anchored_timeline_enabled = lambda: True
@@ -237,6 +241,7 @@ check("F5 first narration of a 5-scene listing (no rewrite flag): the anchored b
 ls.anchored_timeline_enabled = _ate
 check("F3 server (link and Relinx): the photos chosen first are kept when the narration has as many scenes as the sequence",
       src.count('narration["scene_count"] == len(scene_sequence or []):   # 6, or 5 with only 5 usable photos (block 170)') == 2
+      and src.count('scraper.selection_for_narration(pre_selection, narration["scene_count"])') == 2
       and 'narration["scene_count"] == scraper.STANDARD_SCENES' not in src)
 check("F4 the acceptance minimum is still 5 usable photos (so 5 is the only count below 6 at the first generation)", ls.MIN_USABLE_PHOTOS == 5 == ls.MIN_SCENES)
 

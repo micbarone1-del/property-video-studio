@@ -3191,6 +3191,15 @@ def standard_scene_slots(selection: dict) -> list:
     return slots
 
 
+def selection_for_narration(selection: dict, scene_count: int) -> dict:
+    """2026-12-04 (register block 170, review): the photos chosen first for 6 scenes, kept for a narration of scene_count scenes.
+    With only 5 usable photos the 6-photo selection carries the note "Only 5 usable photo(s) ... needed 6"; the narration was written
+    for those 5, so the note no longer applies and would fail the job. Same photos, same order; 6 scenes: unchanged."""
+    if selection.get("total_selected") == scene_count and selection.get("scene_count_requested") != scene_count:
+        return dict(selection, gaps=[], scene_count_requested=scene_count)
+    return selection
+
+
 def standard_scene_sequence(selection: dict) -> list:
     """Just the categories of standard_scene_slots(), e.g. ['exterior','living','kitchen','bedrooms','bathrooms','outdoor']."""
     return [category for category, _ in standard_scene_slots(selection)]
