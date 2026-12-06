@@ -2765,8 +2765,8 @@ def generate_narration_and_derive_scenes(
     facts, facts_error = None, None
     _tok = _nl.begin()   # 2026-11-25 (learning loop phase 2): passive record of the rejection reasons
     # 2026-12-04 (register blocks 164-167): any_block_count = the rewrite of a GENERATED video whose scenes were removed/added (5-7 scenes, the counts
-    # with a block split). Every other caller (first narration of URL / Relinx / manual drafts) keeps the 6-scene rule exactly as before: what a
-    # partner receives for a 5-photo listing does not change (review of block 167, CLAUDE.md rule 4).
+    # with a block split). 2026-12-04 (block 170, Michele): a first narration (URL / Relinx) takes 6 scenes, or 5 when the listing has only 5
+    # usable photos (the selection already fills a missing room with a second photo of another room before falling short).
     _blocks_ok = _block_count_ok(scene_sequence, any_block_count)
     if (scene_facts is not None and scene_facts_enabled() and (not premium) and _blocks_ok
             and len(scene_facts) == len(scene_sequence)):
@@ -2795,13 +2795,14 @@ def generate_narration_and_derive_scenes(
 
 
 def _block_count_ok(scene_sequence, any_block_count: bool = False) -> bool:
-    """True when the block narration (and the photo facts) may run for this scene list: 6 scenes, or 5-7 for the rewrite of a generated video."""
+    """True when the block narration (and the photo facts) may run for this scene list: 6 or 5 scenes at the first narration
+    (5 only happens when the listing has just 5 usable photos, block 170), or 5-7 for the rewrite of a generated video."""
     if not scene_sequence:
         return False
     if any_block_count:
         import scene_timing as _st
         return bool(_st.block_layouts(len(scene_sequence)))
-    return len(scene_sequence) == STANDARD_SCENES
+    return len(scene_sequence) in (STANDARD_SCENES, MIN_SCENES)
 
 
 def _generate_narration_core(
@@ -2881,6 +2882,12 @@ def _generate_narration_core(
             return _an["result"]
         anchored_fallback = _an["reason"]
         log.warning(f"[Scraper] Anchored timeline not used, falling back to the previous narration modes: {anchored_fallback}")
+        if len(scene_sequence) != STANDARD_SCENES:
+            # 2026-12-04 (review of block 170): the older modes are written for 6 scenes only; for 5 or 7 they would pay one more call
+            # and still give a narration that does not fit the scenes. Fail here, as the outcome was already a failure.
+            return {"ok": False, "narration_text": "", "audio_path": None, "speech_duration_secs": None,
+                    "scene_count": None, "video_duration_secs": None, "tts_calls_used": anchored_calls,
+                    "was_trimmed": False, "error": f"block narration for {len(scene_sequence)} scenes failed: {anchored_fallback}"}
 
     per_scene = False
     script_info = None
@@ -3188,6 +3195,15 @@ def standard_scene_slots(selection: dict) -> list:
         rooms = [x for x in slots if x[0] not in ("exterior", "outdoor")]
         slots = [outside[0]] + rooms + outside[1:]
     return slots
+
+
+def selection_for_narration(selection: dict, scene_count: int) -> dict:
+    """2026-12-04 (register block 170, review): the photos chosen first for 6 scenes, kept for a narration of scene_count scenes.
+    With only 5 usable photos the 6-photo selection carries the note "Only 5 usable photo(s) ... needed 6"; the narration was written
+    for those 5, so the note no longer applies and would fail the job. Same photos, same order; 6 scenes: unchanged."""
+    if selection.get("total_selected") == scene_count and selection.get("scene_count_requested") != scene_count:
+        return dict(selection, gaps=[], scene_count_requested=scene_count)
+    return selection
 
 
 def standard_scene_sequence(selection: dict) -> list:
