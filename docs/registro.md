@@ -903,3 +903,9 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Revisione nuovo sub-agente: nessun difetto bloccante; parametri identici con standard; moviepy mette -b dopo ffmpeg_params, nessun conflitto; i flag colore cambiano davvero la conversione (rosso puro: Y 81 senza, 63 con BT.709) -> "high" corregge anche un piccolo spostamento di colore di oggi; nessun'altra codifica nel percorso del consegnato (depth_renderer 4000k solo per esperimenti). Suggerimento applicato: test Q11 sulla codifica finale vera.
 - Test: test_final_quality.py 11/11 (Q8 assemblaggio high 25,5 Mbps su rumore sintetico, Q11 overlay high 22,1 Mbps BT.709). Regressione completa: solo test_data_dir D3 (noto); JS 0 errori; istanza finta 5/5, 15/15, 11/11.
 - Esempio per Relinx: b263110d (Orvinio, ultimo consegnato) rimontato da scratchpad con logo dell'agenzia, voce e tempi del consegnato (SSIM 0,962, nessun fotogramma sotto 0,9), 21,5 Mbps, 85 MB, in /home/pvsdev/demo/relinx. Non ancora inviato (serve un link: npm bloccato dai permessi).
+
+### Blocco 179 - 2026-12-08 - rilascio PR 36 (qualita' del video consegnato, interruttore spento)
+- Michele: "PR36 merged e ok rilascio". Prima: commit 5e0f01a, nessun job in lavorazione.
+- `sudo pvs-deploy` 15:51 UTC: ROLLBACK 5e0f01a; py_compile PASS (api_server, video_assembly, test_final_quality, tools/demo_en_voice); health ok, fake_providers false, new tracebacks 0; "OK: deployed 5e0f01a -> 9c65b67".
+- Dopo: `pvs-status` commit 9c65b67, http 200, PVS_LUMA_RESOLUTION=720p, PVS_FINAL_QUALITY assente = standard (4 Mbps come prima): nessun cambiamento per Relinx.
+- Per accendere (dopo il si' di Relinx): Michele aggiunge PVS_FINAL_QUALITY=high in /root/pvs_overrides.env e riavvia; verifica con pvs-status. Punto di ritorno: 5e0f01a.
