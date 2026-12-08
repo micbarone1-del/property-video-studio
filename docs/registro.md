@@ -909,3 +909,11 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - `sudo pvs-deploy` 15:51 UTC: ROLLBACK 5e0f01a; py_compile PASS (api_server, video_assembly, test_final_quality, tools/demo_en_voice); health ok, fake_providers false, new tracebacks 0; "OK: deployed 5e0f01a -> 9c65b67".
 - Dopo: `pvs-status` commit 9c65b67, http 200, PVS_LUMA_RESOLUTION=720p, PVS_FINAL_QUALITY assente = standard (4 Mbps come prima): nessun cambiamento per Relinx.
 - Per accendere (dopo il si' di Relinx): Michele aggiunge PVS_FINAL_QUALITY=high in /root/pvs_overrides.env e riavvia; verifica con pvs-status. Punto di ritorno: 5e0f01a.
+
+## Block 180 - 2026-12-08 - Partner demo page published on Netlify
+
+- Michele installed npm as root (`apt-get install -y npm`; npx 9.2.0). The iPad `/permissions` only opens the mode picker, so the rules route was dropped.
+- New Netlify project `pvs-property-film-demo` (Michele's ok: "Ok netlify"). First deploy with no site id: 404, so the project was created first, then deployed from `/home/pvsdev/demo/site` (outside the repo, no job data).
+- The team default asked for a Netlify login on every version (401). Changed to login only for non-production versions; the public version is open.
+- Check: page, 3 videos, posters and photos all HTTP 200; video sizes match the local files (81.7 / 90.1 / 90.0 MB). The page is noindex, English, no agency or partner name.
+- Done: page live, evidence above. Not done: the Orvinio Relinx example (separate site, still to do).
