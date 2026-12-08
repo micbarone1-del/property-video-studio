@@ -879,3 +879,9 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Indice di sfocatura (ffmpeg blurdetect, piu' basso = piu' nitido): 1080p nativo consegnato 4,89; 720p+upscale consegnato 5,17; 720p+upscale a 11 Mbps 4,93; 1080p nativo a 12 Mbps 4,57.
 - Lettura: il 720p+upscale (0,40 USD a clip) a qualita' piena e' nitido quanto il 1080p nativo (1,20 USD a clip) che Relinx ha ricevuto. File ~45 MB per 32 s (oggi ~17 MB).
 - Non fatto: nessuna modifica all'app. Per farlo: togliere i due 4000k (una sola codifica finale ad alta qualita'), proposta a Relinx (peso del file).
+
+### Blocco 176 - 2026-12-08 - video demo per partner in alta qualita' e pagina Netlify
+- Master quasi senza perdita (crf 8) montati con video_assembly.assemble_property_video dalle clip di 9da3088e e da983c2e (sola lettura); una sola codifica finale a 22 Mbps (max 25), BT.709. Allineamento con il consegnato: SSIM 0,968, nessun fotogramma sotto 0,9.
+- Voce inglese premium (da983c2e): 6 righe Aoede, 304 caratteri, lanciate da Michele (tools/demo_en_voice.py premium); nessuna riga accelerata.
+- Pagina demo (noindex) in /home/pvsdev/demo/site: 3 video (premium voce EN, standard voce EN, standard musica+testi) e le 9 foto di partenza (deduplicate, ridimensionate a 1600 px, senza metadati). Niente nome agenzia ne' link Relinx (scelta di Michele: foto al posto del link all'annuncio). Ok di Michele per Netlify.
+- Pubblicazione: lo strumento Netlify chiede `npx @netlify/mcp`; npm non c'e' per pvsdev e installarlo e' stato bloccato dai permessi: comando passato a Michele.
