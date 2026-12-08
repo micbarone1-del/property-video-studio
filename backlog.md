@@ -1737,3 +1737,7 @@ Sintesi delle prove: con Luma il testo del prompt sposta poco (giri A/B 1-5: nes
 - LEARN-SEL-3: il ciclo di apprendimento (learning_loop / learning_apply) oggi impara solo il movimento. Aggiungere la foto come leva: registrare per ogni clip la profondita', il numero di candidate e la causa (PREV-4), e proporre regole "con foto deep in questa stanza scegli l'alternativa medium" con le stesse soglie gia' decise (5 job, hold-out, ombra, ritorno automatico).
 - LEARN-SEL-4: foto alternativa automatica dopo due rifiuti (PVS_AUTO_ALT_PHOTO=1): scegliere come alternativa una foto NON deep quando c'e'.
 - Esterni (B): con facciata "deep" accorciare il movimento resta PREV-1; outward_view 38% non ok alla prima generazione (8/21).
+
+## 2026-12-08
+- TEST-5SCENE: prova vera di una narrazione a 5 scene (prima generazione o togliendo una scena da un video esistente, ~0,30 EUR, serve ok). PR 35 e' in produzione dal 2026-12-08 senza che una narrazione a 5 scene sia mai stata ascoltata.
+- LEARN-SEL-1: ok di Michele 2026-12-08 per la prova in ombra (registrare quale foto sceglierebbe la regola "profondita' media", senza cambiare la scelta). Da fare: LETTURA, poi codice, revisione, PR.

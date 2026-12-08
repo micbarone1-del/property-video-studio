@@ -854,3 +854,18 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - CORREZIONE del blocco 170 (nota 2 della revisione, verificata nel codice): prima di questa modifica un annuncio con esattamente 5 foto utilizzabili NON dava un video con narrazione non allineata: il job FALLIVA (stessa nota "needed 6"; per Relinx stato failed, codice insufficient_photos, webhook failed). Effetto vero per Relinx: da "fallito, foto insufficienti" a "video di 25 s completato". Va scritto cosi' nell'avviso a Relinx; rilascio per Relinx solo dopo il loro si' (regola 4).
 - Prove: test_narration_5_7.py 56/56, test_draft_check.py 21/21, test_scene_script.py 85/85, test_narration_resync 37/37, test_block_narration 75/75, test_revoice, test_auto_start FAILS 0. AUTOMATION_TEST_PLAN DOC-2026-12-04c. NON fatto: prova dall'inizio alla fine (l'istanza finta classifica ogni foto come soggiorno).
 - Opus (PR 35): APPROVE WITH NOTES (`/home/pvsdev/opus/reviews/PR-35.md`). Note: (1) nessun interruttore: il rilascio stesso e' il cambiamento per Relinx; finche' aspetta il si' di Relinx, anche cio' che viene unito dopo resta fermo; (2) 5 scene ogni volta che la SELEZIONE finisce a 5 (doppie, qualita', foto verticali scartate), non solo con annunci di esattamente 5 foto: piu' frequente di quanto dice la PR; (3) un annuncio da 5 foto prima falliva gratis, ora costa un video intero (conta nel tetto dell'avvio automatico); (4) l'arresto rapido vale solo con la narrazione ancorata accesa; (5) nessuna narrazione da 5 scene ancora ascoltata: prova vera prima di Relinx; (6) LEARN-SEL solo documenti.
+
+### Blocco 173 - 2026-12-08 - rilascio PR 35 (5 scene alla prima generazione)
+- Michele: "PR25 merged, ok rilascio" (il numero e' la PR 35: main = 5e0f01a "Merge pull request #35"). Nota Opus 1 (cambio visto da Relinx, senza interruttore): decisione di Michele, rilascio fatto su suo ok esplicito.
+- Prima: `pvs-status` commit 6772d6a, nessun job in lavorazione (solo awaiting_approval vecchi).
+- `sudo pvs-deploy` 13:37 UTC: ROLLBACK 6772d6a; py_compile PASS (api_server, draft_check, listing_scraper, 3 test); health ok, fake_providers false, new tracebacks 0; "OK: deployed 6772d6a -> 5e0f01a".
+- Dopo: `pvs-status` commit 5e0f01a, http 200, PVS_LUMA_RESOLUTION=720p, PVS_AUTO_START=1.
+- Fatto: rilascio. Non fatto: nessuna narrazione a 5 scene ancora ascoltata (va nel backlog, vedi sotto). Punto di ritorno: 6772d6a.
+
+### Blocco 174 - 2026-12-08 - video demo (fuori dall'app, nessuna modifica al codice di produzione)
+- Richiesta: dal job 9da3088e (720p + upscale) una versione con voce inglese e una senza voce con testi inglesi; premium = job da983c2e (1080p nativo). Solo lettura sotto jobs/.
+- Trovato: il video finale NON ha musica (silenzi sotto -50 dB tra le frasi) e NON ha logo visibile (fotogrammi a 0,3 / 12 / 30,5 / 31,5 s: solo l'etichetta "Generated with AI"); "Thrinakie Group" e' solo nella voce. Nella versione inglese il nome e' sostituito nel testo con "Your Studio".
+- Musica: base di esempio generata localmente (accordi sintetici, nessun file esterno, nessun costo).
+- Testi in sovraimpressione: solo fatti dell'annuncio o visibili nel fotogramma (corte rinascimentale, Via Giulia, 110 m2, libreria, lavastoviglie, doccia).
+- Voce inglese: `tools/demo_en_voice.py` (Google TTS, en-US-Chirp3-HD Charon e Aoede, 6 righe per voce, ~900 caratteri, pochi centesimi); la lancia Michele come root perche' pvsdev non ha chiavi.
+- File in /home/pvsdev/demo (fuori dal repo, non committati).
