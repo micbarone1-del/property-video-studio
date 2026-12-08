@@ -423,6 +423,19 @@ if __name__ == "__main__":
         if final_path:
             print(f"\nProcess completed successfully. Final video at: {final_path}")
 
+# 2026-12-08 (register block 177, Michele): ONE place for the encoder settings of the delivered video. Used by the assembly below and by
+# api_server._overlay_narration_audio (the second and last encode). PVS_FINAL_QUALITY=standard (default) keeps the 4 Mbps of 2026-07-03;
+# "high" = about 22 Mbps (25 Mbps peak) with the BT.709 colour tags the source clips carry. Visible to Relinx (file size): switched on
+# only after they agree. The light preview for the operator (preview_proxy.py) is a separate file and does not change.
+def final_video_encode_args() -> dict:
+    q = (os.environ.get("PVS_FINAL_QUALITY", "standard") or "").strip().lower()
+    if q == "high":
+        return {"bitrate": "22000k",
+                "ffmpeg_params": ["-maxrate", "25M", "-bufsize", "50M",
+                                  "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]}
+    return {"bitrate": "4000k"}
+
+
 def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_paths, output_path, property_name, transition_style="fade", output_format="landscape", logo_path=None, show_captions=False, scene_target_secs=None):
     """Assembles the final property video with the selected transition style.
     Supports: cut, fade, slide_left, slide_right.
@@ -651,11 +664,11 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
             fps=FPS,
             codec="libx264",
             audio_codec="aac",
-            bitrate="4000k",       # ~4 Mbps — excellent quality, ~5x smaller than uncontrolled default
             audio_bitrate="128k",
             preset="medium",
             threads=2,
             logger=None,
+            **final_video_encode_args(),   # 2026-12-08: was a fixed 4000k (2026-07-03); still the default
         )
         for c in clips:
             try: c.close()

@@ -266,6 +266,7 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
     """
     from moviepy import VideoFileClip, AudioFileClip, ColorClip, CompositeAudioClip, concatenate_videoclips
     from moviepy.video.fx import FadeIn, FadeOut
+    from video_assembly import final_video_encode_args
     from narration import LEAD_SECS, TRAIL_SECS  # 2026-07-17: single source of
     # truth shared with calculate_scene_durations()'s target_total math --
     # was two independent hardcoded values (1.5s here vs 2.5s there) that
@@ -315,11 +316,11 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
         tmp_output,
         codec="libx264",
         audio_codec="aac",
-        bitrate="4000k",
         audio_bitrate="128k",
         preset="medium",
         fps=video.fps or 24,
         logger=None,
+        **final_video_encode_args(),   # 2026-12-08 (block 177): same settings as the assembly; was a fixed 4000k
     )
     video.close()
     narration.close()

@@ -854,3 +854,52 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - CORREZIONE del blocco 170 (nota 2 della revisione, verificata nel codice): prima di questa modifica un annuncio con esattamente 5 foto utilizzabili NON dava un video con narrazione non allineata: il job FALLIVA (stessa nota "needed 6"; per Relinx stato failed, codice insufficient_photos, webhook failed). Effetto vero per Relinx: da "fallito, foto insufficienti" a "video di 25 s completato". Va scritto cosi' nell'avviso a Relinx; rilascio per Relinx solo dopo il loro si' (regola 4).
 - Prove: test_narration_5_7.py 56/56, test_draft_check.py 21/21, test_scene_script.py 85/85, test_narration_resync 37/37, test_block_narration 75/75, test_revoice, test_auto_start FAILS 0. AUTOMATION_TEST_PLAN DOC-2026-12-04c. NON fatto: prova dall'inizio alla fine (l'istanza finta classifica ogni foto come soggiorno).
 - Opus (PR 35): APPROVE WITH NOTES (`/home/pvsdev/opus/reviews/PR-35.md`). Note: (1) nessun interruttore: il rilascio stesso e' il cambiamento per Relinx; finche' aspetta il si' di Relinx, anche cio' che viene unito dopo resta fermo; (2) 5 scene ogni volta che la SELEZIONE finisce a 5 (doppie, qualita', foto verticali scartate), non solo con annunci di esattamente 5 foto: piu' frequente di quanto dice la PR; (3) un annuncio da 5 foto prima falliva gratis, ora costa un video intero (conta nel tetto dell'avvio automatico); (4) l'arresto rapido vale solo con la narrazione ancorata accesa; (5) nessuna narrazione da 5 scene ancora ascoltata: prova vera prima di Relinx; (6) LEARN-SEL solo documenti.
+
+### Blocco 173 - 2026-12-08 - rilascio PR 35 (5 scene alla prima generazione)
+- Michele: "PR25 merged, ok rilascio" (il numero e' la PR 35: main = 5e0f01a "Merge pull request #35"). Nota Opus 1 (cambio visto da Relinx, senza interruttore): decisione di Michele, rilascio fatto su suo ok esplicito.
+- Prima: `pvs-status` commit 6772d6a, nessun job in lavorazione (solo awaiting_approval vecchi).
+- `sudo pvs-deploy` 13:37 UTC: ROLLBACK 6772d6a; py_compile PASS (api_server, draft_check, listing_scraper, 3 test); health ok, fake_providers false, new tracebacks 0; "OK: deployed 6772d6a -> 5e0f01a".
+- Dopo: `pvs-status` commit 5e0f01a, http 200, PVS_LUMA_RESOLUTION=720p, PVS_AUTO_START=1.
+- Fatto: rilascio. Non fatto: nessuna narrazione a 5 scene ancora ascoltata (va nel backlog, vedi sotto). Punto di ritorno: 6772d6a.
+
+### Blocco 174 - 2026-12-08 - video demo (fuori dall'app, nessuna modifica al codice di produzione)
+- Richiesta: dal job 9da3088e (720p + upscale) una versione con voce inglese e una senza voce con testi inglesi; premium = job da983c2e (1080p nativo). Solo lettura sotto jobs/.
+- Trovato: il video finale NON ha musica (silenzi sotto -50 dB tra le frasi) e NON ha logo visibile (fotogrammi a 0,3 / 12 / 30,5 / 31,5 s: solo l'etichetta "Generated with AI"); "Thrinakie Group" e' solo nella voce. Nella versione inglese il nome e' sostituito nel testo con "Your Studio".
+- Musica: base di esempio generata localmente (accordi sintetici, nessun file esterno, nessun costo).
+- Testi in sovraimpressione: solo fatti dell'annuncio o visibili nel fotogramma (corte rinascimentale, Via Giulia, 110 m2, libreria, lavastoviglie, doccia).
+- Voce inglese: `tools/demo_en_voice.py` (Google TTS, en-US-Chirp3-HD Charon e Aoede, 6 righe per voce, ~900 caratteri, pochi centesimi); la lancia Michele come root perche' pvsdev non ha chiavi.
+- File in /home/pvsdev/demo (fuori dal repo, non committati).
+- Esito (13:50 UTC): Michele ha lanciato lo script; 12 file voce. Ogni riga e' messa all'inizio della sua scena (stessi tempi della narrazione italiana, +1,0 s di apertura). Accelerazione massima: Aoede 4,8% (riga 2), Charon 9,5% (riga 3); nessuna riga sfora. Volume portato a -16 LUFS. Consigliata Aoede: e' la piu' vicina ai tempi ed e' anche la voce italiana di default. Testi della demo 2 rifatti in carattere sottile (Cormorant Garamond e Montserrat, licenza OFL, solo per la demo). Consegnati: demo 1 (Aoede, Charon), demo 2, premium da983c2e, alle 13:51 UTC.
+
+### Blocco 175 - 2026-12-08 - qualita' consegnata a Relinx: confronto (sola lettura, spesa 0)
+- Domanda di Michele: cosa ricevevano e cosa potrebbero ricevere a parita' di costo; anteprima (leggera) e file consegnato vanno separati.
+- Fatti: anteprima gia' separata (preview_proxy, ~2 MB). Il file consegnato (/v1/videos/{id}/download = delivered_path o output_path) e' codificato DUE volte a 4000k: video_assembly.py write_videofile bitrate="4000k" e poi api_server._overlay_narration_audio bitrate="4000k" (anche depth_renderer 4000k). Limite introdotto il 2026-07-03 (8549459) per file troppo pesanti, prima che esistesse l'anteprima leggera.
+- Misura su tutti i finali in jobs/: 46 Relinx a 3,7-4,7 Mbps (45 a 1920x1080, 1 a 1080x1920); 10 altri 3,1-4,4 Mbps. Clip Luma/Topaz in ingresso: 20-25 Mbps.
+- Prova: stesso codice di montaggio (video_assembly.assemble_property_video, timeline anchored del job) da script in scratchpad, solo l'encoder cambiato (crf 17, max 16 Mbps, BT.709); stesso audio consegnato. Allineamento verificato: SSIM con il consegnato 0,972 (9da3088e) e 0,967 (da983c2e), nessun fotogramma sotto 0,9.
+- Indice di sfocatura (ffmpeg blurdetect, piu' basso = piu' nitido): 1080p nativo consegnato 4,89; 720p+upscale consegnato 5,17; 720p+upscale a 11 Mbps 4,93; 1080p nativo a 12 Mbps 4,57.
+- Lettura: il 720p+upscale (0,40 USD a clip) a qualita' piena e' nitido quanto il 1080p nativo (1,20 USD a clip) che Relinx ha ricevuto. File ~45 MB per 32 s (oggi ~17 MB).
+- Non fatto: nessuna modifica all'app. Per farlo: togliere i due 4000k (una sola codifica finale ad alta qualita'), proposta a Relinx (peso del file).
+
+### Blocco 176 - 2026-12-08 - video demo per partner in alta qualita' e pagina Netlify
+- Master quasi senza perdita (crf 8) montati con video_assembly.assemble_property_video dalle clip di 9da3088e e da983c2e (sola lettura); una sola codifica finale a 22 Mbps (max 25), BT.709. Allineamento con il consegnato: SSIM 0,968, nessun fotogramma sotto 0,9.
+- Voce inglese premium (da983c2e): 6 righe Aoede, 304 caratteri, lanciate da Michele (tools/demo_en_voice.py premium); nessuna riga accelerata.
+- Pagina demo (noindex) in /home/pvsdev/demo/site: 3 video (premium voce EN, standard voce EN, standard musica+testi) e le 9 foto di partenza (deduplicate, ridimensionate a 1600 px, senza metadati). Niente nome agenzia ne' link Relinx (scelta di Michele: foto al posto del link all'annuncio). Ok di Michele per Netlify.
+- Pubblicazione: lo strumento Netlify chiede `npx @netlify/mcp`; npm non c'e' per pvsdev e installarlo e' stato bloccato dai permessi: comando passato a Michele.
+### Blocco 177 - 2026-12-08 - LETTURA: qualita' del video consegnato (PRIMA del codice)
+- Richiesta di Michele (alta priorita'): mandare a Relinx la qualita' piu' alta via API.
+- Dove si codifica il video consegnato (ricerca `write_videofile`, `-b:v`, `-crf`, `libx264` in tutto il repo, flussi URL, Relinx, manuali, rifacimenti, revoice):
+  1. `video_assembly.assemble_property_video` (riga ~649): `write_videofile(... bitrate="4000k")`. Usata da tutti i flussi (prima generazione, rimontaggio, rifacimenti, revoice).
+  2. `api_server._overlay_narration_audio` (riga ~314): ricodifica TUTTO il video a `bitrate="4000k"` per aggiungere nero iniziale/finale e voce. Chiamata dal montaggio (api_server ~4733) e da `sync_preview.py`. Quindi oggi il consegnato e' codificato due volte a 4 Mbps.
+  3. `delivered.mp4` = copia byte per byte del finale (`shutil.copy2`, api_server ~2311): nessuna codifica. Relinx scarica quello (`/v1/videos/{id}/download`).
+  4. Non toccati: `preview_proxy.py` (anteprima leggera crf 29/480p, resta), `sync_preview.py` (anteprima di prova, segue il punto 2), `clip_pace.py` (clip intermedia crf 17), `depth_renderer.py` 4000k (clip alternative, PVS_ACCEPT_RENDERS=0, spento), `video_editor.py` (flusso Excel vecchio).
+- Cosa estendo: un'unica funzione in video_assembly.py che restituisce le impostazioni dell'encoder del video consegnato, usata nei punti 1 e 2 (nessuna seconda implementazione). Nessun modulo nuovo.
+- Interruttore nuovo (da approvare da Michele): `PVS_FINAL_QUALITY` = `standard` (predefinito: identico a oggi, 4000k) oppure `high` (22 Mbps medi, massimo 25 Mbps, profilo colore BT.709). Motivo: il cambio e' visibile a Relinx (file ~85 MB invece di ~17 MB per 30 s, regola 4): con l'interruttore il codice si puo' rilasciare senza cambiare nulla per Relinx e si accende solo dopo il loro ok; si spegne senza rilascio. Evita il problema della PR 35 (nota Opus 1).
+- Misure gia' fatte (blocchi 175-176): stesse clip, stessa timeline; 720p+upscale a 11 Mbps nitido come il 1080p nativo consegnato (blurdetect 4,93 contro 4,89); a 22 Mbps file 85-90 MB per 30-32 s.
+- Effetti da sapere: disco (finale ~5 volte piu' grande per job; delivered.mp4 raddoppia), tempo di codifica leggermente maggiore, download Relinx piu' lungo. Costo API: zero.
+- Rollback: main prima del merge. Il comportamento predefinito non cambia.
+
+### Blocco 178 - 2026-12-08 - qualita' del video consegnato: codice, revisione, test
+- Codice (branch quality-2026-12-08): `video_assembly.final_video_encode_args()` (un solo punto), usata da `assemble_property_video` e da `api_server._overlay_narration_audio`. Interruttore `PVS_FINAL_QUALITY`: `standard` (predefinito = 4000k come prima), `high` = 22000k, picco 25M, BT.709.
+- Revisione nuovo sub-agente: nessun difetto bloccante; parametri identici con standard; moviepy mette -b dopo ffmpeg_params, nessun conflitto; i flag colore cambiano davvero la conversione (rosso puro: Y 81 senza, 63 con BT.709) -> "high" corregge anche un piccolo spostamento di colore di oggi; nessun'altra codifica nel percorso del consegnato (depth_renderer 4000k solo per esperimenti). Suggerimento applicato: test Q11 sulla codifica finale vera.
+- Test: test_final_quality.py 11/11 (Q8 assemblaggio high 25,5 Mbps su rumore sintetico, Q11 overlay high 22,1 Mbps BT.709). Regressione completa: solo test_data_dir D3 (noto); JS 0 errori; istanza finta 5/5, 15/15, 11/11.
+- Esempio per Relinx: b263110d (Orvinio, ultimo consegnato) rimontato da scratchpad con logo dell'agenzia, voce e tempi del consegnato (SSIM 0,962, nessun fotogramma sotto 0,9), 21,5 Mbps, 85 MB, in /home/pvsdev/demo/relinx. Non ancora inviato (serve un link: npm bloccato dai permessi).
