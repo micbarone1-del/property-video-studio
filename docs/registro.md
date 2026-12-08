@@ -870,3 +870,12 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Voce inglese: `tools/demo_en_voice.py` (Google TTS, en-US-Chirp3-HD Charon e Aoede, 6 righe per voce, ~900 caratteri, pochi centesimi); la lancia Michele come root perche' pvsdev non ha chiavi.
 - File in /home/pvsdev/demo (fuori dal repo, non committati).
 - Esito (13:50 UTC): Michele ha lanciato lo script; 12 file voce. Ogni riga e' messa all'inizio della sua scena (stessi tempi della narrazione italiana, +1,0 s di apertura). Accelerazione massima: Aoede 4,8% (riga 2), Charon 9,5% (riga 3); nessuna riga sfora. Volume portato a -16 LUFS. Consigliata Aoede: e' la piu' vicina ai tempi ed e' anche la voce italiana di default. Testi della demo 2 rifatti in carattere sottile (Cormorant Garamond e Montserrat, licenza OFL, solo per la demo). Consegnati: demo 1 (Aoede, Charon), demo 2, premium da983c2e, alle 13:51 UTC.
+
+### Blocco 175 - 2026-12-08 - qualita' consegnata a Relinx: confronto (sola lettura, spesa 0)
+- Domanda di Michele: cosa ricevevano e cosa potrebbero ricevere a parita' di costo; anteprima (leggera) e file consegnato vanno separati.
+- Fatti: anteprima gia' separata (preview_proxy, ~2 MB). Il file consegnato (/v1/videos/{id}/download = delivered_path o output_path) e' codificato DUE volte a 4000k: video_assembly.py write_videofile bitrate="4000k" e poi api_server._overlay_narration_audio bitrate="4000k" (anche depth_renderer 4000k). Limite introdotto il 2026-07-03 (8549459) per file troppo pesanti, prima che esistesse l'anteprima leggera.
+- Misura su tutti i finali in jobs/: 46 Relinx a 3,7-4,7 Mbps (45 a 1920x1080, 1 a 1080x1920); 10 altri 3,1-4,4 Mbps. Clip Luma/Topaz in ingresso: 20-25 Mbps.
+- Prova: stesso codice di montaggio (video_assembly.assemble_property_video, timeline anchored del job) da script in scratchpad, solo l'encoder cambiato (crf 17, max 16 Mbps, BT.709); stesso audio consegnato. Allineamento verificato: SSIM con il consegnato 0,972 (9da3088e) e 0,967 (da983c2e), nessun fotogramma sotto 0,9.
+- Indice di sfocatura (ffmpeg blurdetect, piu' basso = piu' nitido): 1080p nativo consegnato 4,89; 720p+upscale consegnato 5,17; 720p+upscale a 11 Mbps 4,93; 1080p nativo a 12 Mbps 4,57.
+- Lettura: il 720p+upscale (0,40 USD a clip) a qualita' piena e' nitido quanto il 1080p nativo (1,20 USD a clip) che Relinx ha ricevuto. File ~45 MB per 32 s (oggi ~17 MB).
+- Non fatto: nessuna modifica all'app. Per farlo: togliere i due 4000k (una sola codifica finale ad alta qualita'), proposta a Relinx (peso del file).
