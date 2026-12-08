@@ -1142,3 +1142,11 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: PROPOSED rows, no score: (a) a 5-scene draft whose narration was written for 6 auto-started (T5d); (b) a 5-photo job failing on the stale gap note (F2b); (c) paid fallback call after a failed 5-scene narration (F6).
 - Control plan: run test_narration_5_7.py, test_draft_check.py and test_scene_script.py before any merge touching selection reuse, `_block_count_ok` or draft_check C3/C4.
 - LIMITS: not run end to end (the fake instance classifies every photo as living, so it cannot produce a 5-photo listing); no real 5-scene narration heard yet.
+
+## 2026-12-08 (DOC-2026-12-08) - quality of the delivered video, switch PVS_FINAL_QUALITY (NOT merged, NOT deployed)
+- Change (register blocks 175-178): one function `video_assembly.final_video_encode_args()` gives the encoder settings of both encodes of the delivered file (assembly and `api_server._overlay_narration_audio`). `standard` (default, unset) = the fixed 4000k used since 2026-07-03, unchanged. `high` = 22 Mbps average, 25 Mbps peak, BT.709 colour tags.
+- Partner effect (rule 4): with `high` the file Relinx downloads is ~85-90 MB per 30 s instead of ~17 MB, sharper, and slightly different in colour (correct BT.709 conversion). Switch on only after Relinx agrees. The operator preview (preview_proxy.py) is unchanged.
+- Tests: test_final_quality.py Q1-Q11 (11/11): defaults, unknown value, wiring of both encodes, real assembly standard (~4-5 Mbps, no tags) and high (>12 Mbps, BT.709), real narration overlay with high (22.1 Mbps, BT.709, 1920x1080).
+- FMEA: PROPOSED rows, no score: (a) delivered file too large for the partner's upload/storage (Relinx to confirm); (b) disk use per job ~5x on the final and on delivered.mp4 (disk monitor); (c) switch left on "high" by mistake before Relinx agrees (pvs-status shows PVS_ settings).
+- Control plan: run test_final_quality.py before any merge touching video_assembly encode, _overlay_narration_audio or the switch.
+- LIMITS: not run on a real job end to end in production; quality measured on rebuilt videos (blocks 175-176), not on a job produced by the server with "high".
