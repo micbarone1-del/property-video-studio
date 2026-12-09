@@ -937,8 +937,9 @@ def check_photo_size(photos: list) -> dict:
     todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan"]
 
     def one(p):
-        f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False, apply_turn=False)
-        return photo_usability(f["content"]) if f["ok"] else None
+        f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, attempts=DOWNLOAD_ATTEMPTS, as_used=False, apply_turn=False)
+        # only the photo itself is judged: a fallback (the page's pre-upgrade, smaller URL) after a transient failure says nothing about it (review 2026-12-09)
+        return photo_usability(f["content"]) if f["ok"] and not f.get("used_fallback") else None
 
     with ThreadPoolExecutor(max_workers=CLASSIFY_WORKERS) as ex:
         results = list(ex.map(one, todo))

@@ -197,8 +197,21 @@ os.environ["PVS_ORIENTATION_CHECK"] = "0"
 ph2 = [{"url": "http://x/small_room.jpg", "category": "living"}]
 CALLS.clear(); ls.check_photo_orientation(ph2); os.environ.pop("PVS_ORIENTATION_CHECK")
 check("S7 the size check runs also with the orientation check switched off (and no vision call)", ph2[0].get("too_small") == "688x387" and not CALLS)
-by_cat = ls.select_photos_for_scene_count([dict(p) for p in ph if not p["url"].endswith(("notimage.jpg", "missing.jpg"))], 2) if hasattr(ls, "select_photos_for_scene_count") else None
-chosen = [p["url"].rsplit("/", 1)[1] for ps in (by_cat or {}).get("selected", {}).values() for p in ps]
-check("S8 the selection picks the large photo of each room, never the small one", "small_room.jpg" not in chosen and "small_bed.jpg" not in chosen, by_cat and by_cat.get("selected"))
+_o = (ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views)
+ls.rank_photos_by_quality = lambda cat, lst: lst
+ls.filter_missing_feature_candidates = ls.filter_poor_quality_candidates = ls.order_distinct_views = lambda by: None
+by_cat = ls._categorize_and_rank_photos([dict(p) for p in ph if not p["url"].endswith(("notimage.jpg", "missing.jpg"))], ["living", "bedrooms"])
+ls.rank_photos_by_quality, ls.filter_missing_feature_candidates, ls.filter_poor_quality_candidates, ls.order_distinct_views = _o
+cands = {c: [p["url"].rsplit("/", 1)[1] for p in v] for c, v in by_cat.items()}
+check("S8 the selection candidates keep the large photo of each room and drop the small one", cands.get("living") == ["big_room.jpg"] and cands.get("bedrooms") == ["big_bed.jpg"], cands)
+FILES["http://x/up_big.jpg"] = jpeg(upright(1600, 900))
+def _get3(u, timeout=20, **kw):
+    if u.endswith("up_big.jpg"):
+        raise ls.requests.ConnectionError("throttled")
+    return Resp(FILES[u.split("?")[0]])
+ls.requests.get = _get3
+ph3 = [{"url": "http://x/up_big.jpg", "original_url": "http://x/small_room.jpg", "category": "living"}]
+ls.check_photo_size(ph3)
+check("S9 the large URL fails, the small fallback is downloaded: the photo is NOT marked too small (the download step decides)", not ph3[0].get("too_small"), ph3)
 ls.requests.get = _get
 print("FAILS", FAILS); sys.exit(1 if FAILS else 0)
