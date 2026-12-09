@@ -63,9 +63,7 @@ def load_jobs(n):
         seen_names.add(name)
         seen_urls |= urls
         out.append((jid, name, r))
-        if len(out) >= n:
-            break
-    return out
+    return out    # all listings, most recent first; main() stops after n listings with photos that can still be downloaded
 
 
 def pool_for(r, cat):
@@ -78,6 +76,11 @@ def pool_for(r, cat):
             seen.add(u)
             pool.append({"url": u, "original_url": None, "category": cat, "label_it": labels.get(u) or ""})
     return pool[:6]
+
+
+def downloadable(pool):
+    """Old Relinx photo links expire (404) and manual uploads used a temporary local address: such a pool cannot be ranked again. Download only, no cost."""
+    return all(ls.fetch_photo_bytes(p["url"], None, timeout=15)["ok"] for p in pool)
 
 
 def first_url(ranked):
@@ -104,12 +107,19 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     os.chmod(a.out, 0o755)
     ls.reset_claude_usage()
-    results, stopped = [], False
+    results, stopped, used, skipped = [], False, 0, []
     for jid, name, r in load_jobs(a.jobs):
-        for cat, sel in r["selected"].items():
-            pool = pool_for(r, cat)
-            if len(pool) < 2:
-                continue
+        if used >= a.jobs:
+            break
+        pools = {cat: pool_for(r, cat) for cat in r["selected"]}
+        pools = {cat: p for cat, p in pools.items() if len(p) >= 2}
+        if not pools or not all(downloadable(p) for p in pools.values()):
+            skipped.append(jid)
+            print(f"{jid} skipped: photos no longer downloadable", flush=True)
+            continue
+        used += 1
+        for cat, pool in pools.items():
+            sel = r["selected"][cat]
             if ls._claude_usage["extra_cost_eur"] >= a.cap:
                 stopped = True
                 break
@@ -139,7 +149,7 @@ def main():
             print(f"STOP: cap {a.cap} EUR reached")
             break
     n = len(results)
-    summary = {"categories_compared": n, "jobs": sorted({r["job"] for r in results}),
+    summary = {"categories_compared": n, "jobs": sorted({r["job"] for r in results}), "skipped_jobs": skipped,
                "near_differs_from_recorded": sum(r["near_differs_from_recorded"] for r in results),
                "rerun_differs_from_recorded": sum(r["rerun_differs_from_recorded"] for r in results),
                "near_differs_from_rerun": sum(r["near_eye"] != r["current_rerun"] for r in results),
