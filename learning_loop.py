@@ -15,6 +15,8 @@ Rules of the method (written BEFORE looking at data, see LEARNING_LOOP.md):
   * several labels are reported SEPARATELY (QC non-pass, persistent after rework, detector candidate): they are never merged into one number.
 
   python3 learning_loop.py [jobs_dir]     prints the report and writes learning_report.json next to the event files
+  python3 learning_loop.py [jobs_dir] --photo risk_features_prod.json [--out catalogue.json]
+                                          2026-12-09: LOW- and HIGH-risk catalogue with photo-content features; writes only --out
 """
 import hashlib
 import time
@@ -163,6 +165,62 @@ def build_narration_rows(jobs):
     return rows
 
 
+# ── 2026-12-09: photo-content features (exp_risk_features run --prod) and the LOW-risk catalogue ─────────────────────────────────────────
+PHOTO_FLAGS = ("view_out_window", "sky_visible", "mirror_or_glass", "people_or_pets", "street_or_vehicles", "water_plants_curtains", "far_background",
+               "long_depth", "tight_space", "low_light", "busy_clutter", "strong_wide_angle", "empty_room", "complex_architecture",
+               "dark_opening_centre", "thin_object_near", "looking_up", "several_depth_layers")   # = exp_risk_features.FLAGS (checked by a test)
+PHOTO_FEATURES = ("cat", "move", "anchor_kind", "depth", "camera_height") + PHOTO_FLAGS
+
+
+def build_photo_rows(jobs, photo_feats):
+    """One row per production scene with a video QC verdict AND a photo checklist. Label l_qc = the FIRST verdict (previous_verdict when the scene was
+    reworked) is flag/reject/failed. Scenes of a listing sent twice share the checklist (same_photo). Old string rows are skipped."""
+    feats = {}
+    for case, f in (photo_feats or {}).items():
+        if isinstance(f, dict):
+            feats[case] = f
+            for twin in f.get("same_photo") or []:
+                feats.setdefault(twin, f)
+    import scene_risk
+    rows = []
+    for jid, j in jobs.items():
+        sc = (j or {}).get("scenes_config") or []
+        for q in (j or {}).get("qc_results") or []:
+            if not isinstance(q, dict) or q.get("type") != "video":
+                continue
+            try:
+                i = int(q.get("scene"))
+            except (TypeError, ValueError):
+                continue
+            f = feats.get(f"{jid}:{i}")
+            if f is None or not (0 <= i < len(sc)) or not isinstance(sc[i], dict):
+                continue
+            s = sc[i]
+            row = {"job": jid, "scene": i, "split": split_of(jid), **scene_features(s, s.get("pov_movement"), scene_risk.category_of(s), "?"),
+                   "camera_height": str(f.get("camera_height") or "?"), "l_qc": (q.get("previous_verdict") or q.get("verdict")) in BAD_VERDICTS}
+            row.update({k: ("yes" if f.get(k) is True else "no") for k in PHOTO_FLAGS})
+            rows.append(row)
+    return rows
+
+
+def photo_report(jobs, photo_feats):
+    rows = build_photo_rows(jobs, photo_feats)
+    return {"rows": len(rows), "jobs": len({r["job"] for r in rows}),
+            "high": analyse(rows, ("l_qc",), PHOTO_FEATURES), "low": analyse(rows, ("l_qc",), PHOTO_FEATURES, safe=True)}
+
+
+def _print_photo(rep):
+    print(f"== PHOTO CATALOGUE: {rep['rows']} scenes from {rep['jobs']} jobs (label: first QC verdict flag/reject)")
+    for side, title in (("low", "LOW risk"), ("high", "HIGH risk")):
+        d = rep[side]["labels"]["l_qc"]
+        print(f"  {title}: train baseline {d['train_baseline']} (n {d['train_n']}), hold-out baseline {d['hold_baseline']} (n {d['hold_n']}) | "
+              f"found {d['found']} | HOLD: {len(d['holding'])}{' | ' + d['note'] if d['note'] else ''}")
+        for r in d["holding"][:12]:
+            print(f"     HOLDS {r['cond']}: train {r['bad']}/{r['n']} ({r['rate']}), hold-out {r['hold_bad']}/{r['hold_n']} ({r['hold_rate']} vs {r['hold_baseline']})")
+        for r in [x for x in d["all"] if x["status"] != "HOLDS"][:5]:
+            print(f"     {r['status']} {r['cond']}: train {r['bad']}/{r['n']} ({r['rate']}), hold-out {r['hold_bad']}/{r['hold_n']} ({r['hold_rate']})")
+
+
 # ── rule search and hold-out check ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _rate(rows, label):
     xs = [r[label] for r in rows if r.get(label) is not None]
@@ -184,8 +242,9 @@ def candidate_conditions(rows, features):
     return sorted(seen)
 
 
-def find_rules(train_rows, label, features):
-    """Rules found on the TRAIN part only: n >= MIN_TRAIN_N, lift >= MIN_LIFT and a Wilson lower bound above the train baseline."""
+def find_rules(train_rows, label, features, safe=False):
+    """Rules found on the TRAIN part only: n >= MIN_TRAIN_N, lift >= MIN_LIFT and a Wilson lower bound above the train baseline.
+    safe=True (2026-12-09, LOW-risk catalogue): the mirror: rate <= baseline / MIN_LIFT and the Wilson UPPER bound below the train baseline."""
     k0, n0 = _rate(train_rows, label)
     if n0 < 2 * MIN_TRAIN_N or not k0:
         return {"baseline": (k0 / n0 if n0 else None), "n": n0, "rules": [], "note": "not enough data" if n0 < 2 * MIN_TRAIN_N else "no positive case"}
@@ -197,15 +256,19 @@ def find_rules(train_rows, label, features):
         if n < MIN_TRAIN_N or len({r.get("job") for r in sub if r.get(label) is not None}) < MIN_JOBS:
             continue
         rate = k / n
-        lo, _ = wilson(k, n, Z_TRAIN)
-        if rate >= MIN_LIFT * base and lo is not None and lo > base:
+        lo, hi = wilson(k, n, Z_TRAIN)
+        if safe:
+            if rate <= base / MIN_LIFT and hi is not None and hi < base:
+                out.append({"cond": [list(c) for c in cond], "n": n, "bad": k, "rate": round(rate, 3), "lift": round(rate / base, 2), "wilson_high": hi})
+        elif rate >= MIN_LIFT * base and lo is not None and lo > base:
             out.append({"cond": [list(c) for c in cond], "n": n, "bad": k, "rate": round(rate, 3), "lift": round(rate / base, 2), "wilson_low": lo})
-    out.sort(key=lambda r: (-r["wilson_low"], -r["n"]))
+    out.sort(key=(lambda r: (r["wilson_high"], -r["n"])) if safe else (lambda r: (-r["wilson_low"], -r["n"])))
     return {"baseline": round(base, 3), "n": n0, "rules": out, "note": ""}
 
 
-def check_holdout(rules, hold_rows, label):
-    """Each found rule is looked at on jobs it never saw. holds = enough scenes, rate clearly above the hold-out baseline."""
+def check_holdout(rules, hold_rows, label, safe=False):
+    """Each found rule is looked at on jobs it never saw. holds = enough scenes, rate clearly above the hold-out baseline
+    (safe=True: clearly BELOW it: rate <= baseline / HOLDOUT_MIN_RATIO and at least HOLDOUT_MIN_GAP under it)."""
     k0, n0 = _rate(hold_rows, label)
     base = (k0 / n0) if n0 else None
     res = []
@@ -214,20 +277,24 @@ def check_holdout(rules, hold_rows, label):
         sub = [x for x in hold_rows if _matches(x, cond)]
         k, n = _rate(sub, label)
         rate = (k / n) if n else None
-        holds = bool(n >= MIN_HOLD_N and len({x.get("job") for x in sub if x.get(label) is not None}) >= MIN_HOLD_JOBS and base is not None and rate is not None and rate >= HOLDOUT_MIN_RATIO * base and rate - base >= HOLDOUT_MIN_GAP)
+        enough = n >= MIN_HOLD_N and len({x.get("job") for x in sub if x.get(label) is not None}) >= MIN_HOLD_JOBS and base is not None and rate is not None
+        if safe:
+            holds = bool(enough and rate <= base / HOLDOUT_MIN_RATIO and base - rate >= HOLDOUT_MIN_GAP)
+        else:
+            holds = bool(enough and rate >= HOLDOUT_MIN_RATIO * base and rate - base >= HOLDOUT_MIN_GAP)
         res.append({**r, "hold_n": n, "hold_bad": k, "hold_rate": (round(rate, 3) if rate is not None else None),
                     "hold_baseline": (round(base, 3) if base is not None else None), "hold_wilson": list(wilson(k, n, 1.0)),
                     "status": "HOLDS" if holds else ("not enough hold-out data" if n < MIN_HOLD_N else "DOES NOT HOLD")})
     return {"hold_baseline": (round(base, 3) if base is not None else None), "hold_n": n0, "rules": res}
 
 
-def analyse(rows, labels, features):
+def analyse(rows, labels, features, safe=False):
     train = [r for r in rows if r["split"] == "train"]
     hold = [r for r in rows if r["split"] == "holdout"]
     out = {"rows": len(rows), "train_rows": len(train), "holdout_rows": len(hold), "labels": {}}
     for lab in labels:
-        found = find_rules(train, lab, features)
-        checked = check_holdout(found["rules"], hold, lab)
+        found = find_rules(train, lab, features, safe)
+        checked = check_holdout(found["rules"], hold, lab, safe)
         out["labels"][lab] = {"train_baseline": found["baseline"], "train_n": found["n"], "note": found["note"], "found": len(found["rules"]),
                               "holding": [r for r in checked["rules"] if r["status"] == "HOLDS"], "all": checked["rules"],
                               "hold_baseline": checked["hold_baseline"], "hold_n": checked["hold_n"]}
@@ -274,11 +341,20 @@ def export_rules(rep):
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
     data = Path(os.getenv("PVS_DATA_DIR") or HERE)
-    pos = [a for a in argv if not a.startswith("--")]
+    pos = [a for i, a in enumerate(argv) if not a.startswith("--") and not (i and argv[i - 1] in ("--photo", "--out"))]
     jobs_dir = Path(pos[0]) if pos else Path(os.getenv("PVS_JOBS_DIR") or (HERE / "jobs"))
     risk = load_jsonl(os.getenv("PVS_SCENE_RISK_FILE") or data / "scene_risk_events.jsonl")
     shadow = load_jsonl(os.getenv("PVS_STANDARD_SHADOW_FILE") or data / "standard_shadow_events.jsonl")
     jobs = load_jobs(jobs_dir)
+    if "--photo" in argv:
+        # 2026-12-09: catalogue with photo features. Exploratory: writes ONLY the file given with --out (never learning_rules.json, which learning_apply reads)
+        pf = json.loads(Path(argv[argv.index("--photo") + 1]).read_text(encoding="utf-8"))
+        rep = photo_report(jobs, pf)
+        _print_photo(rep)
+        if "--out" in argv:
+            Path(argv[argv.index("--out") + 1]).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+            print("written:", argv[argv.index("--out") + 1])
+        return 0
     seed = "--seed" in argv
     extra = None
     if seed:
