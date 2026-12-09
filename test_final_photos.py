@@ -29,12 +29,21 @@ chk("D1 hash: same picture re-encoded and resized is within threshold",
 chk("D2 hash: different pictures are far apart",
     bin(ls.photo_hash_of_bytes(data["a1"]) ^ ls.photo_hash_of_bytes(data["b"])).count("1") > ls.DUPLICATE_MAX_BITS * 2)
 
+data["am"] = jpg(A.transpose(Image.FLIP_LEFT_RIGHT), q=80)
+chk("D1b hash: a mirrored copy is far apart plain, within threshold mirrored",
+    bin(ls.photo_hash_of_bytes(data["a1"]) ^ ls.photo_hash_of_bytes(data["am"])).count("1") > ls.DUPLICATE_MAX_BITS * 2 and
+    bin(ls.photo_hash_of_bytes(data["a1"]) ^ ls.photo_hash_of_bytes(data["am"], mirrored=True)).count("1") <= ls.DUPLICATE_MAX_BITS)
+
 os.environ.pop("PVS_PHOTO_DEDUPE", None)
-ph = [{"url": u, "category": "kitchen"} for u in ("a1", "b", "a2", "c", "bad")]
+ph = [{"url": u, "category": "kitchen"} for u in ("a1", "b", "a2", "c", "bad", "am")]
 r = ls.mark_duplicate_photos(ph, fetch=fetch)
 by = {p["url"]: p for p in ph}
 chk("D3 later copy marked, first kept", by["a2"].get("duplicate_of") == "a1" and not by["a1"].get("duplicate_of"))
-chk("D4 different photos and unreadable photo are kept", not any(by[u].get("duplicate_of") for u in ("b", "c", "bad")) and r["duplicates"] == 1)
+chk("D3b mirrored copy marked as a duplicate of the first", by["am"].get("duplicate_of") == "a1")
+ph_r = [{"url": u, "category": "kitchen"} for u in ("am", "a1")]
+ls.mark_duplicate_photos(ph_r, fetch=fetch)
+chk("D3c order does not matter: mirrored copy first, the original after it is marked", ph_r[1].get("duplicate_of") == "am" and not ph_r[0].get("duplicate_of"))
+chk("D4 different photos and unreadable photo are kept", not any(by[u].get("duplicate_of") for u in ("b", "c", "bad")) and r["duplicates"] == 2)
 chk("D5 photo_exclusion reports the duplicate", ls.photo_exclusion(by["a2"]) == "foto duplicata" and ls.photo_exclusion(by["a1"]) is None)
 
 def boom(p): raise RuntimeError("x")
