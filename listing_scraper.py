@@ -930,8 +930,8 @@ def photo_turn(content: bytes, label: str = "") -> tuple:
 def check_photo_size(photos: list) -> dict:
     """2026-12-09 (Michele, job 14d49346: "Le foto si scartano prima di selezione e narrazione"): the pixel check of photo_usability on EVERY photo, before
     anything else, so a too-small photo is never selected and never narrated (before, it was found only when the chosen photos were downloaded, after the
-    narration, and the scene was lost while a large photo of the same room existed). Measured on the photo as received (the long side does not depend on
-    a later turn). A photo that cannot be downloaded now is left as it is: the download step still checks it. Sets p["too_small"] = "WxH"."""
+    narration, and the scene was lost while a large photo of the same room existed). Measured on the photo as the video uses it (_photo_as_used, the same
+    bytes download_photo checks); a tall file is left to the orientation check and the download. A photo that cannot be downloaded now is left as it is: the download step still checks it. Sets p["too_small"] = "WxH"."""
     from concurrent.futures import ThreadPoolExecutor
     summary = {"size_checked": 0, "too_small": 0}
     todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan"]
@@ -939,7 +939,14 @@ def check_photo_size(photos: list) -> dict:
     def one(p):
         f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, attempts=DOWNLOAD_ATTEMPTS, as_used=False, apply_turn=False)
         # only the photo itself is judged: a fallback (the page's pre-upgrade, smaller URL) after a transient failure says nothing about it (review 2026-12-09)
-        return photo_usability(f["content"]) if f["ok"] and not f.get("used_fallback") else None
+        if not f["ok"] or f.get("used_fallback"):
+            return None
+        raw = photo_usability(f["content"])
+        if raw.get("width") is None or raw["height"] > raw["width"]:
+            return raw if raw.get("width") is None else None    # a tall file is portrait or a landscape saved sideways: the orientation check and the download decide
+        # 2026-12-09 (job 14d49346, found on the real photos after release): judged on the photo AS THE VIDEO USES IT, the same bytes download_photo
+        # checks. A wide 1024x424 photo becomes 753x424 once cut to 16:9: measured on the whole file it looked large and was dropped only later.
+        return photo_usability(_photo_as_used(f["content"]))
 
     with ThreadPoolExecutor(max_workers=CLASSIFY_WORKERS) as ex:
         results = list(ex.map(one, todo))

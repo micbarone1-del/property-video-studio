@@ -210,6 +210,12 @@ def _get3(u, timeout=20, **kw):
         raise ls.requests.ConnectionError("throttled")
     return Resp(FILES[u.split("?")[0]])
 ls.requests.get = _get3
+FILES["http://x/wide.jpg"] = jpeg(upright(1024, 424)); FILES["http://x/tall_big.jpg"] = jpeg(upright(843, 1500))
+ph4 = [{"url": "http://x/wide.jpg", "category": "living"}, {"url": "http://x/tall_big.jpg", "category": "living"}]
+ls.check_photo_size(ph4)
+check("S10 a wide 1024x424 photo is judged as the video uses it (cut to 16:9, about 754x424): too small, like the download says (job 14d49346)",
+      ph4[0].get("too_small", "").endswith("x424") and ls.photo_usability(ls._photo_as_used(FILES["http://x/wide.jpg"]))["ok"] is False, ph4[0])
+check("S11 a tall file (portrait, or a landscape saved sideways) gets no size verdict here", not ph4[1].get("too_small"), ph4[1])
 ph3 = [{"url": "http://x/up_big.jpg", "original_url": "http://x/small_room.jpg", "category": "living"}]
 ls.check_photo_size(ph3)
 check("S9 the large URL fails, the small fallback is downloaded: the photo is NOT marked too small (the download step decides)", not ph3[0].get("too_small"), ph3)
