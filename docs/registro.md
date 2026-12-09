@@ -926,3 +926,15 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Effect: new deliveries in one encode at about 22 Mbps (peak 25), BT.709, about 80-90 MB per 30 s instead of about 15 MB; same generation cost; operator preview unchanged; videos already delivered unchanged.
 - Rollback: remove that line, then `./start.sh`.
 - Still open: verify the first real delivery with ffprobe (bitrate, tags, size); the short note to Relinx (Michele sends it).
+
+## Block 182 - 2026-12-09 - LEARN-SEL-1 option B: LETTURA and offline comparison tool
+
+- Correction to block 181: the delivered file is still encoded TWICE (assembly, then narration overlay); with PVS_FINAL_QUALITY=high both encodes use the high setting (test Q11 measured 22.1 Mbps on the delivered file). "One encode" was wrong.
+- Michele's decision: option B (offline, on about 10 past listings, up to 2 EUR), not a shadow switch in production. His point: the target must minimise hallucinations and keep speed under control; a target too far makes Luma rush. Check the history before changing anything: the Luma texts took months.
+- LETTURA (history, read-only):
+  - `listing_scraper.QUALITY_RANKING_PROMPT` (commit aa42a44, 2026-10-27) rewards "a clear, fixed point of interest FAR from the camera".
+  - 2026-11-04: blind rounds judged by Michele moved the camera target from FAR to NEAR (`movement_director`, PVS_DIRECTOR_NEAR default ON; fast clips 1/18 near vs 11/57 far), then EYE (`_EYE_NEAR`: fixed vertical feature at eye level, reachable calmly in five seconds; 0/36 clips tilted down). status.md 1351-1373, backlog 1047 and 1066.
+  - So the ranking still rewards the photos whose target makes the camera rush. `vision_analysis` (anchor rule) also still says FAR: noted, not touched.
+  - Existing functions reused, nothing new in the app: `rank_photos_by_quality` (production ranking, Sonnet, pool capped at 6), `fetch_photo_bytes` (photo as used), `_claude_usage` / `reset_claude_usage` (real cost). Past data: `selection_report.candidate_urls`, `photo_audit.excluded`, `selected` in each job_meta.json.
+- New file `tools/learn_sel1_offline.py` (a tool, not app code, run by hand): per category it ranks the same pool twice in the same process, current text (rerun) and NEAR/EYE text (only the FAR line swapped). It stops at the cap from real usage, writes results.json and saves both photos where the two picks differ. It writes nothing in jobs/ and touches no Luma text. One job per listing (same name or more than half of the photos already seen).
+- Dry run without a key (zero cost, every call falls back): 7 listings, 38 categories with 2 or more candidates, plumbing OK. Real run: Michele, as root (key only in production .env).
