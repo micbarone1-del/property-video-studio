@@ -1750,3 +1750,12 @@ Sintesi delle prove: con Luma il testo del prompt sposta poco (giri A/B 1-5: nes
 - PHOTO-MIRROR-DUP (found 2026-12-09, register 183): the same photo mirrored left-right was two candidates for 83bf8b76 living; the duplicate rule (hash) does not catch mirrored copies. Proposal: also compare the hash of the mirrored image. Zero cost; code change, needs Michele's ok.
 - TEST-LINKS: 23 of 33 past listings can no longer be re-ranked, because Relinx photo links expire. Any future offline test on photos must save its photos at selection time, or work on listings from the last few days.
 - SSH: root login with a password is allowed from the internet (sshd_config.d from the provider). Move to keys only once Michele's Termius key works. NOT urgent.
+
+## 2026-12-09 Capacità a volume (obiettivo 1.000-3.200 video/mese)
+Solo definizione del lavoro (Michele, 2026-12-09): nessun codice ora. Test numerati T-V1..T-V4 in AUTOMATION_TEST_PLAN.md (sezione G), tutti NOT RUN; righe FMEA aggiornate: F22 (code/carico), F47 (costi), F12 e F41 (recupero, systemd), F21 (disco), F42 (backup), F05 (limite agenzia).
+1. TEST misura tempi (T-V1): per ogni job registrare la durata di ogni fase (intake, narrazione, clip Luma, upscale, assemblaggio, QC, attesa operatore). Rapporto su 20 job reali: video/ora possibili con 2 in parallelo.
+2. TEST limiti fornitori (T-V2): con clip a 360p e stima di costo prima (ok di Michele), parallelismo Luma/fal 2 -> 4 -> 8, poi Topaz, TTS e Claude; annotare i limiti reali e le risposte 429.
+3. TEST carico (T-V3) con il simulatore Relinx in modalità fake provider (mai in produzione): 50 e 200 richieste, verificare le 4 invarianti (nessun job perso, nessun doppio costo, stato finale corretto e visibile, operatore avvisato una volta), CPU, RAM e disco.
+4. TEST minuti operatore per video (T-V4) su 20 job (approvazione, revisione, consegna).
+5. MODIFICHE da valutare dopo i test: tetto di parallelismo e tetto di spesa giornaliero e mensile per ogni partner; limite agenzia configurabile per partner; servizio sotto systemd; backup fuori dal server; tabella dei tempi di conservazione; narrazione inglese per gli USA; stima CPU del rallentamento clip prima di attivarlo (seconda macchina se serve); QC automatico per togliere l'approvazione manuale (voce 11).
+6. FMEA: righe collegate aggiornate nello stesso commit (vedi sopra), test segnati "not run".
