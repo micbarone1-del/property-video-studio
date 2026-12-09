@@ -268,6 +268,8 @@ def build_photo_audit(photos: list) -> list:
 # One 256-bit difference hash per candidate photo; two photos closer than DUPLICATE_MAX_BITS bits are the same picture (re-encoded or resized copies
 # differ by a few bits, different rooms by about half of them). The first photo in page order stays, the later ones get p["duplicate_of"]; photo_exclusion()
 # then reports "foto duplicata", so the acceptance rule, the selection, the scene order and the dashboard all agree. PVS_PHOTO_DEDUPE=0 switches it off.
+# 2026-12-09 (PHOTO-MIRROR-DUP, register 183/186): the same picture flipped left-right is also a duplicate (83bf8b76 living: plain distance 114 bits,
+# mirrored 2). Each photo is also hashed flipped, and a photo is a copy when either hash is close to a photo already kept.
 DUPLICATE_MAX_BITS = 8
 DUPLICATE_MAX_PHOTOS = 60
 
@@ -276,11 +278,15 @@ def photo_dedupe_enabled() -> bool:
     return os.environ.get("PVS_PHOTO_DEDUPE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
-def photo_hash_of_bytes(content: bytes) -> int:
-    """Pure. 256-bit difference hash (16 rows of 16 left-right comparisons of a 17x16 grey thumbnail) of an image, as an integer."""
+def photo_hash_of_bytes(content: bytes, mirrored: bool = False) -> int:
+    """Pure. 256-bit difference hash (16 rows of 16 left-right comparisons of a 17x16 grey thumbnail) of an image, as an integer.
+    mirrored=True hashes the image flipped left-right (to recognise a mirrored copy)."""
     import io
     from PIL import Image
-    im = Image.open(io.BytesIO(content)).convert("L").resize((17, 16), Image.LANCZOS)
+    im = Image.open(io.BytesIO(content)).convert("L")
+    if mirrored:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    im = im.resize((17, 16), Image.LANCZOS)
     px = list(im.getdata())
     bits = 0
     for row in range(16):
@@ -307,18 +313,19 @@ def mark_duplicate_photos(photos: list, fetch=None) -> dict:
         def one(p):
             try:
                 r = fetch(p)
-                return photo_hash_of_bytes(r["content"]) if r.get("ok") else None
+                return (photo_hash_of_bytes(r["content"]), photo_hash_of_bytes(r["content"], mirrored=True)) if r.get("ok") else None
             except Exception:
                 return None
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=CLASSIFY_WORKERS) as ex:
             hashes = list(ex.map(one, cands))
         kept, dups = [], 0
-        for p, h in zip(cands, hashes):
-            if h is None:
+        for p, hm in zip(cands, hashes):
+            if hm is None:
                 continue
+            h, m = hm
             p["photo_hash"] = format(h, "064x")
-            twin = next((q for qh, q in kept if bin(qh ^ h).count("1") <= DUPLICATE_MAX_BITS), None)
+            twin = next((q for qh, q in kept if min(bin(qh ^ h).count("1"), bin(qh ^ m).count("1")) <= DUPLICATE_MAX_BITS), None)
             if twin is not None:
                 p["duplicate_of"] = twin.get("url")
                 dups += 1

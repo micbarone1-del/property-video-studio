@@ -960,3 +960,16 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Same job, first real final video with PVS_FINAL_QUALITY=high: 1920x1080, video 21.3 Mbps, BT.709, 26.7 s, 71.6 MB (the delivered copy from 2026-12-02 is 16.2 MB). Spend: Claude + voice, about 0.30 EUR (Michele's ok).
 - TEST-5SCENE closed. PR 35 (5-scene narration) is now heard on a real job.
 - Michele: the test environment has many 360p clips; use them for future tests before touching production jobs.
+
+## Block 186 - 2026-12-09 - PHOTO-MIRROR-DUP: mirrored copies count as duplicates
+
+- Michele's ok in chat ("Ok vai avanti"), zero cost.
+- LETTURA (search: photo_hash, duplicate_of, DUPLICATE_MAX_BITS, mark_duplicate_photos, FLIP_LEFT_RIGHT; backend, frontend, both flows):
+  - The only duplicate-by-image rule is `listing_scraper.mark_duplicate_photos` (2026-11-06), called only from `finish_photo_classification`, the one step both flows (URL and Relinx) run. It hashes each photo with `photo_hash_of_bytes` (difference hash, compares left with right pixel) and marks a later photo within DUPLICATE_MAX_BITS (8) of a kept one. `photo_exclusion` turns that into "foto duplicata" for acceptance, selection, scene order and dashboard.
+  - `photo_hash` is stored but not read anywhere else; `duplicate_of` is read only through `photo_exclusion`. No frontend code computes hashes. No other place flips images.
+  - Extended, not duplicated: `photo_hash_of_bytes` gets `mirrored=False` (hash of the image flipped left-right); `mark_duplicate_photos` computes both hashes and calls a photo a copy when either is within the threshold of a kept photo. Stored `photo_hash` stays the plain hash. No new function, file, switch or constant; PVS_PHOTO_DEDUPE=0 still turns the whole rule off.
+- Evidence on the real pair (83bf8b76 living, photos from block 183): plain distance 114 bits (missed today), mirrored 2 (caught). False-positive check on the 16 real photos of block 183 (120 pairs): after that pair the closest two different photos are 88 bits apart, threshold 8.
+- Tests: test_final_photos.py, new D1b (mirrored copy far apart plain, within threshold mirrored) and D3b (mirrored copy marked as duplicate of the first), D4 now counts 2 duplicates. All PASS, FAILS 0.
+- Cost of the change at run time: one more small thumbnail per photo (no download, no paid call).
+- Not a risk area of the review rule point 3 (no Relinx field, delivery, cost, job state, narration, Luma text, QC threshold): review by a new sub-agent, result in the PR. Release: only after Michele's ok for pvs-deploy.
+- Review by a new sub-agent: OK, no blocking issue. Order symmetry confirmed (a kept mirrored copy also catches the original): test D3c added, PASS. Noted, not changed: each image is decoded twice (at most 60 photos, small CPU cost); a room that looks the same flipped (twin bedrooms shot from opposite corners) could in theory match, not seen on the 16 real photos (closest different pair 88 bits).
