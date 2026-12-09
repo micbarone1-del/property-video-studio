@@ -952,3 +952,11 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Michele, after looking at the 8 pairs: "Lontano meglio perche troppo vicine vanno in rotazione. Il problema con lontano è su esterni se il target è lontano e luma corre per raggiungerlo."
 - Decision: the ranking text keeps the FAR rule. No change to QUALITY_RANKING_PROMPT, nothing to release. LEARN-SEL-1 closed.
 - What stays open is exteriors with a far target (Luma rushes to reach it). That is the existing item PREV-1 (exterior with a "deep" facade: shorter movement); no new item.
+
+## Block 185 - 2026-12-09 - TEST-5SCENE done on 0ad424d8; first real high-quality output measured
+
+- Michele removed one scene from job 0ad424d8 (an older version of the Orvinio listing; Relinx has b263110d; the delivered copy is frozen, and the job was NOT released again). Verdict from Michele: "Narrazione molto buona".
+- Evidence (job_meta.json, read only): 5 scenes (exterior, living, kitchen, bedrooms, outdoor), narration_mode anchored, blocks [3, 2], sentence_sync true, no fallback, no rejections. Voice 24.5 s, video 24.7 s; anchor offsets about -0.1 s; speeds 1.0 / 1.0 / 0.98 / 0.93 / 0.80.
+- Same job, first real final video with PVS_FINAL_QUALITY=high: 1920x1080, video 21.3 Mbps, BT.709, 26.7 s, 71.6 MB (the delivered copy from 2026-12-02 is 16.2 MB). Spend: Claude + voice, about 0.30 EUR (Michele's ok).
+- TEST-5SCENE closed. PR 35 (5-scene narration) is now heard on a real job.
+- Michele: the test environment has many 360p clips; use them for future tests before touching production jobs.
