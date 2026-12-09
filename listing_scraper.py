@@ -210,7 +210,8 @@ def derive_available_category_order(photos: list, priority_order: list = None) -
 
 # 2026-11-03 (Michele): "teniamo i motivi delle selezioni per capire se funziona e come". For every photo: where its category came from and why it left the selection.
 EXCLUSION_REASONS = {"vision_illustration": "illustrazioni o render", "vision_aerial": "viste aeree o dall'alto", "vision_hall": "ingressi o corridoi",
-                     "vision_refine": "esterni non confermati", "vision_label_mismatch": "etichetta del partner non corrisponde alla foto", "vision_quality": "scarsa qualit\u00e0", "duplicate": "foto duplicata", "partner_floorplan": "planimetria", "vision_banner": "banner o scritta sulla foto (es. venduto)", "overlay": "watermark o logo sulla foto", "portrait": "foto verticale"}
+                     "vision_refine": "esterni non confermati", "vision_label_mismatch": "etichetta del partner non corrisponde alla foto", "vision_quality": "scarsa qualit\u00e0", "duplicate": "foto duplicata", "partner_floorplan": "planimetria", "vision_banner": "banner o scritta sulla foto (es. venduto)", "overlay": "watermark o logo sulla foto", "portrait": "foto verticale",
+                     "too_small": "foto troppo piccola"}
 
 
 def flagged_exclusion(p: dict):
@@ -218,6 +219,8 @@ def flagged_exclusion(p: dict):
     only this part, because a photo in a category outside CATEGORIES (premium: laundry, office, garage) is usable there."""
     if p.get("duplicate_of"):
         return EXCLUSION_REASONS["duplicate"]
+    if p.get("too_small"):                  # 2026-12-09 (Michele, job 14d49346): under MIN_PHOTO_LONG_SIDE, out BEFORE selection and narration (check_photo_size)
+        return EXCLUSION_REASONS["too_small"]
     if p.get("portrait_rejected"):          # 2026-12-02 (Michele): landscape only; a portrait photo, also one saved sideways, is out (check_photo_orientation)
         return EXCLUSION_REASONS["portrait"]
     if p.get("overlay_rejected"):
@@ -924,16 +927,43 @@ def photo_turn(content: bytes, label: str = "") -> tuple:
     return (90 * "abcd".index(word), True) if len(word) == 1 and word in "abcd" else (None, True)
 
 
+def check_photo_size(photos: list) -> dict:
+    """2026-12-09 (Michele, job 14d49346: "Le foto si scartano prima di selezione e narrazione"): the pixel check of photo_usability on EVERY photo, before
+    anything else, so a too-small photo is never selected and never narrated (before, it was found only when the chosen photos were downloaded, after the
+    narration, and the scene was lost while a large photo of the same room existed). Measured on the photo as received (the long side does not depend on
+    a later turn). A photo that cannot be downloaded now is left as it is: the download step still checks it. Sets p["too_small"] = "WxH"."""
+    from concurrent.futures import ThreadPoolExecutor
+    summary = {"size_checked": 0, "too_small": 0}
+    todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan"]
+
+    def one(p):
+        f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False, apply_turn=False)
+        return photo_usability(f["content"]) if f["ok"] else None
+
+    with ThreadPoolExecutor(max_workers=CLASSIFY_WORKERS) as ex:
+        results = list(ex.map(one, todo))
+    for p, use in zip(todo, results):
+        if use is None or use.get("width") is None:      # not downloaded, or not an image: the later steps decide, as before
+            continue
+        summary["size_checked"] += 1
+        if not use["ok"]:
+            p["too_small"] = f"{use['width']}x{use['height']}"
+            summary["too_small"] += 1
+            log.info(f"[Scraper] photo too small, out before selection: {use['width']}x{use['height']} {p['url'][:90]}")
+    return summary
+
+
 def check_photo_orientation(photos: list) -> dict:
     """The FIRST photo check of both workflows (URL and partner), on the WHOLE photo (every later stage sees the 16:9 cut). For each photo: which way is up.
     Right way up and portrait -> p["portrait_rejected"] (photo_exclusion: "foto verticale"); landscape but turned -> the turn is registered for its URL and every
     later download (fetch_photo_bytes) gets it the right way up. A failed call or an unclear answer changes nothing (the photo is used as today)."""
     summary = {"checked": 0, "portrait_out": 0, "turned": 0, "not_clear": 0}
+    summary.update(check_photo_size(photos))      # 2026-12-09: the size check runs first, in both workflows, also with the orientation check switched off
     if not orientation_check_enabled():
         return summary
     import photo_format
     from concurrent.futures import ThreadPoolExecutor
-    todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan"][:MAX_SOURCE_CHECK]
+    todo = [p for p in photos if p.get("url") and p.get("category_source") != "partner_floorplan" and not p.get("too_small")][:MAX_SOURCE_CHECK]   # no vision call on a photo already out
 
     def one(p):
         f = fetch_photo_bytes(p["url"], p.get("original_url"), timeout=15, as_used=False, apply_turn=False)   # the photo as received

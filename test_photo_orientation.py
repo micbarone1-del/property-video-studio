@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.pop("PVS_ORIENTATION_CHECK", None)
 from PIL import Image, ImageDraw
 import listing_scraper as ls
+ls.MIN_PHOTO_LONG_SIDE = 500     # 2026-12-09: the test photos are small (800 px); the size check (check_photo_size, S1-S8 below) is tested on its own
 
 FAILS = 0
 
@@ -169,4 +170,35 @@ tall = Image.new("RGB", (900, 1200), (255, 255, 255)); tall.paste(upright(900, 5
 FILES["http://x/tall.jpg"] = jpeg(tall); ph = [{"url": "http://x/tall.jpg", "category": "living"}]
 ls.check_photo_orientation(ph)
 check("O28 a landscape photo inside a tall white frame (equal bars above and below) is landscape: kept", not ph[0].get("portrait_rejected"))
+# 2026-12-09 (Michele, job 14d49346): too-small photos are out BEFORE selection and narration
+ls.MIN_PHOTO_LONG_SIDE = 1000
+for name, (w, h) in {"big_room": (1024, 576), "small_room": (688, 387), "big_bed": (1500, 843), "small_bed": (807, 454)}.items():
+    FILES[f"http://x/{name}.jpg"] = jpeg(upright(w, h))
+FILES["http://x/notimage.jpg"] = b"not an image"
+ph = [{"url": "http://x/small_room.jpg", "category": "living"}, {"url": "http://x/big_room.jpg", "category": "living"},
+      {"url": "http://x/small_bed.jpg", "category": "bedrooms"}, {"url": "http://x/big_bed.jpg", "category": "bedrooms"},
+      {"url": "http://x/notimage.jpg", "category": "kitchen"}, {"url": "http://x/missing.jpg", "category": "kitchen"}]
+_get = ls.requests.get
+def _get2(u, timeout=20, **kw):
+    if u.endswith("missing.jpg"):
+        raise ls.requests.ConnectionError("down")
+    return Resp(FILES[u.split("?")[0]])
+ls.requests.get = _get2
+CALLS.clear()
+s = ls.check_photo_orientation(ph)
+by = {p["url"].rsplit("/", 1)[1]: p for p in ph}
+check("S1 a photo under 1000 px is marked too small, with its size", by["small_room.jpg"].get("too_small") == "688x387" and by["small_bed.jpg"].get("too_small") == "807x454", ph)
+check("S2 its exclusion reason is 'foto troppo piccola' (the selection and the acceptance read it)", ls.photo_exclusion(by["small_room.jpg"]) == "foto troppo piccola" and ls.flagged_exclusion(by["small_bed.jpg"]) == "foto troppo piccola")
+check("S3 large photos are untouched", not by["big_room.jpg"].get("too_small") and ls.photo_exclusion(by["big_room.jpg"]) is None and ls.photo_exclusion(by["big_bed.jpg"]) is None)
+check("S4 a file that is not an image or not downloadable is left to the later steps", not by["notimage.jpg"].get("too_small") and not by["missing.jpg"].get("too_small"))
+check("S5 no vision (orientation) call on a too-small photo: only the 2 large ones are asked", len(CALLS) == 2, len(CALLS))
+check("S6 the summary counts the size check", s.get("size_checked") == 4 and s.get("too_small") == 2, s)
+os.environ["PVS_ORIENTATION_CHECK"] = "0"
+ph2 = [{"url": "http://x/small_room.jpg", "category": "living"}]
+CALLS.clear(); ls.check_photo_orientation(ph2); os.environ.pop("PVS_ORIENTATION_CHECK")
+check("S7 the size check runs also with the orientation check switched off (and no vision call)", ph2[0].get("too_small") == "688x387" and not CALLS)
+by_cat = ls.select_photos_for_scene_count([dict(p) for p in ph if not p["url"].endswith(("notimage.jpg", "missing.jpg"))], 2) if hasattr(ls, "select_photos_for_scene_count") else None
+chosen = [p["url"].rsplit("/", 1)[1] for ps in (by_cat or {}).get("selected", {}).values() for p in ps]
+check("S8 the selection picks the large photo of each room, never the small one", "small_room.jpg" not in chosen and "small_bed.jpg" not in chosen, by_cat and by_cat.get("selected"))
+ls.requests.get = _get
 print("FAILS", FAILS); sys.exit(1 if FAILS else 0)
