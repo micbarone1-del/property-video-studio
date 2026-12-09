@@ -985,3 +985,13 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Reading: on a DEEP facade the EYE rule makes the director aim at the building, which is far; that matches Michele's observation. Interiors and terraces are not the problem.
 - Also corrected while reading: the Luma price at 720p is already measured (cost_tracker: 360p 0.06, 720p 0.30, 1080p 1.20 USD per clip, block 143). Backlog item "measure the 720p price" is done.
 - Next: proposal to Michele for a 360p blind A/B on deep facade photos (cost estimate first). No Luma text changed.
+
+## Block 188 - 2026-12-09 - PREV-1 round 7: blind A/B on deep facades (tool ready, run by Michele)
+
+- Michele's ok: "Ok" to the proposal of block 187 (up to 4 EUR).
+- LETTURA: the blind facade tool already exists (`exp_facade.py`, rounds 1-5: production chain run unchanged, only the final Luma call intercepted; clips at 360p, 0.06 USD each; blind 3-letter codes; `reveal`). Extended with round 7 (`--set f`), no new file. F1 reuses the production fallback exactly (`camera_plan.CENTRE_ANCHOR` + `movement_director.forward_sentence(..., slow=True)`, as `safe_plan` does).
+  - F0 = production today (EYE director). F1 = same chain, a forward plan aims at the centre of the frame. Static plans unchanged.
+  - Scenes given as JOB:SCENE (`given_scenes`). 8 deep facades, one per job, mixed outcome in production: b263110d:4, 0ad424d8:0, 12940f6f:0, 6b334403:1, 5e7f80bd:0, de122695:0, bd033576:0, ac81fedd:0 (8d16bad9:1 dropped: that scene is now a replaced photo, space "small"). All 8 source images found (read only).
+  - Fix found while reading: the spend cap compared the cap with the TOTAL of spend.json (all rounds, about 19 USD), so any cap under that would stop at once. The cap is now per run (`base` read at the start). Director Claude calls (2 per scene, a few cents each) are not in that cap.
+- Tests: test_exp_facade F32-F35 added, all PASS. Dry plan: 32 clips x 0.06 = 1.92 USD.
+- Nothing written in a job folder: the director's sidecar history goes next to the temporary capture file in the scratch folder. No Luma text of production changed.

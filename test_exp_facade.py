@@ -91,4 +91,11 @@ check("F28 C3 for a still plan keeps the production prompt (no conversion to a p
 check("F29 C1: still plan -> Luma's recipe, forward plan -> C0 unchanged", ef.c1_prompt({"move": "static"}, "PRODUCTION", "bathrooms") == "Stationary view of the bathroom. Locked off camera." and ef.c1_prompt(fwd, "PRODUCTION", "living") == "PRODUCTION")
 check("F30 skip: the first N scenes of each category are left out (hold-out)", ef.pick_scenes(["j3"], 1, 1) == [("j3", 1, "living")] and ef.pick_scenes(["j3"], 2, 0) == [("j3", 0, "living"), ("j3", 1, "living"), ("j3", 3, "kitchen")])
 check("F31 round 5 plan: 4 configurations", ef.VARIANTS_C == ("C0", "C1", "C2", "C3") and ef.run(["j3"], 2, 4.5, 12, False, ef.VARIANTS_C, 2) == 0)
+# round 7 (PREV-1: deep facades, centre target)
+import camera_plan as _cp, movement_director as _md
+cp7 = ef.centre_plan({"move": "forward", "target": "brick wall of the house", "travel": "medium", "risk": "low"})
+check("F32 F1: a forward plan aims at the centre of the frame with the production fallback sentence", cp7["target"] == _cp.CENTRE_ANCHOR and cp7["sentence"] == _md.forward_sentence(_cp.CENTRE_ANCHOR, True) and cp7["travel"] == "short" and cp7["risk"] == "low")
+check("F33 F1: a static plan is left as it is", ef.centre_plan({"move": "static", "sentence": "S"}) == {"move": "static", "sentence": "S"})
+check("F34 JOB:SCENE list parsed, bad items dropped", ef.given_scenes(["ab12:4", "cd34:0", "bad", "ef56:x"]) == [("ab12", 4), ("cd34", 0)])
+check("F35 round 7 plan: 2 configurations, nothing spent without --go", ef.VARIANTS_F == ("F0", "F1") and ef.run(["j3:0"], 2, 3.0, 12, False, ef.VARIANTS_F) == 0)
 sys.exit(1 if fails else 0)

@@ -20,6 +20,11 @@ Round 3 (2026-11-04, Michele: "dobbiamo usare tutte le raccomandazioni"): L = th
   move/movement/down words, no names of things that can move, no rotation: a static plan becomes "Stationary view of the [room]. Locked off camera."), P = the production prompt of today.
   The anchor stays what the director chooses for each scene (not one fixed target). Compare with the G/B/S judgements already given.
 
+Round 7 (2026-12-09, PREV-1, register 187-188, Michele's ok up to 4 EUR): production data show DEEP facades with the EYE target on the building rush (judge "fast" 17/24) while
+  the same kind of scene with the target "centre of the frame" did not (0/8; small, not random). F0 = the production chain of today; F1 = the same chain, but a forward plan aims at
+  camera_plan.CENTRE_ANCHOR with the slow sentence (exactly the production fallback, safe_plan). Scenes are given as JOB:SCENE (deep facades of real jobs, only read).
+  python3 exp_facade.py run JOB:SCENE,JOB:SCENE,... --set f [--reps 2] [--cap 3.0] --go
+
   python3 exp_facade.py plan   JOB1,JOB2,... [--set d]            free: lists the facade scenes found ('exterior' scenes)
   python3 exp_facade.py run    JOB1,JOB2,... [--set d] [--reps 2] [--cap 4.5] [--max-scenes 12] --go     --set d = round 2 (D1, D2); --set c [--skip N] = round 5, the loop (C0..C3); --set e = round 4 (E1, E2, E3: eye-level anchor, words cleaned, camera only + height); --set l [--per-cat 2] = round 3 (P production vs L Luma-recommended, scenes of ALL categories); default = round 1 (G, B, S)
   python3 exp_facade.py reveal RUN_ID
@@ -43,6 +48,7 @@ VARIANTS = ("G", "B", "S")
 VARIANTS_D = ("D1", "D2")
 VARIANTS_E = ("E1", "E2", "E3")      # round 4: E1 = production + eye-level director, E2 = E1 with the words Luma advised against removed, E3 = camera-only + same height/direction + eye-level director
 VARIANTS_C = ("C0", "C1", "C2", "C3")   # round 5 (the loop): C0 = E1 reference, C1 = Luma recipe for still scenes, C2 = words cleaned, C3 = short camera-only WITH the speed words
+VARIANTS_F = ("F0", "F1")   # round 7 (PREV-1): F0 = production today, F1 = forward plans aim at the centre of the frame (the production fallback)
 SKIP = 0              # --skip N: take the scenes after the first N of each category (hold-out)
 VARIANTS_L = ("P", "L")      # round 3: P = production prompt as it is today, L = the prompt Luma's support recommended (camera only)
 ROOM_LABEL = {"living": "living room", "kitchen": "kitchen", "bedrooms": "bedroom", "bathrooms": "bathroom", "exterior": "building facade", "outdoor": "terrace"}
@@ -270,9 +276,44 @@ def build_cases_e(scenes):
     return cases
 
 
+def centre_plan(plan: dict) -> dict:
+    """F1: a forward plan keeps everything but aims at the centre of the frame, with the slow sentence: the same text safe_plan (production) sends."""
+    import camera_plan
+    import movement_director as md
+    p = dict(plan)
+    if p.get("move") == "forward":
+        p.update(target=camera_plan.CENTRE_ANCHOR, slow=True, travel="short", scale=md._clip_scale("short"), sentence=md.forward_sentence(camera_plan.CENTRE_ANCHOR, True))
+    return p
+
+
+def given_scenes(items) -> list:
+    """['JOB:SCENE', ...] -> [(job, scene)]."""
+    out = []
+    for x in items:
+        job, _, sc = x.partition(":")
+        if job and sc.isdigit():
+            out.append((job, int(sc)))
+    return out
+
+
+def build_cases_f(scenes):
+    """Round 7: F0 (production) and F1 (centre target) for each given deep facade scene. Two director calls per scene (each variant gets its own, as production would)."""
+    cases = []
+    for job, i in scenes:
+        f0, f0plan, img = capture_prompt(job, i)
+        f1, f1plan, _ = capture_prompt(job, i, transform=centre_plan)
+        if not f0 or not f1:
+            ev.say(f"{job}:{i} no production prompt captured: skipped"); continue
+        ev.say(f"{job}:{i} F0 plan: {f0plan}\n{job}:{i} F1 plan: {f1plan}\n    F1 prompt starts: {f1[:170]}")
+        cases.append({"job": job, "scene": i, "img": str(img), "prompts": {"F0": f0, "F1": f1}, "plans": {"F0": f0plan, "F1": f1plan}})
+    return cases
+
+
 def build_cases(job_ids, max_scenes, variants=VARIANTS, per_cat=2):
     import exp_prompt_ab as ab
     cases = []
+    if variants == VARIANTS_F:
+        return build_cases_f(given_scenes(job_ids)[:max_scenes])
     if variants == VARIANTS_E:
         return build_cases_e(pick_scenes(job_ids, per_cat)[:max_scenes])
     if variants == VARIANTS_C:
@@ -301,7 +342,10 @@ def build_cases(job_ids, max_scenes, variants=VARIANTS, per_cat=2):
 
 
 def run(job_ids, reps, cap, max_scenes, go, variants=VARIANTS, per_cat=2):
-    scenes = pick_scenes(job_ids, per_cat, SKIP) if variants in (VARIANTS_L, VARIANTS_E, VARIANTS_C) else facade_scenes(job_ids)
+    if variants == VARIANTS_F:
+        scenes = given_scenes(job_ids)
+    else:
+        scenes = pick_scenes(job_ids, per_cat, SKIP) if variants in (VARIANTS_L, VARIANTS_E, VARIANTS_C) else facade_scenes(job_ids)
     ev.say(f"{len(scenes)} facade scene(s): {scenes}")
     n_clips = min(len(scenes), max_scenes) * len(variants) * reps
     ev.say(f"{n_clips} clips x {ev.CLIP_USD} = {round(n_clips * ev.CLIP_USD, 2)} USD (cap {cap})")
@@ -311,6 +355,8 @@ def run(job_ids, reps, cap, max_scenes, go, variants=VARIANTS, per_cat=2):
     load_dotenv(ev.HERE / ".env")
     ev.OUT = OUT; ev.SPEND = OUT / "spend.json"
     import exp_prompt_ab as ab
+    base = ev.spent()      # 2026-12-09: the cap is for THIS run (spend.json keeps the total of every round, about 19 USD already)
+    ev.say(f"spend.json total before this run: {base:.2f} USD; cap for this run: {cap} USD of Luma clips")
     cases = build_cases(job_ids, max_scenes, variants, per_cat)
     tasks = []
     for c in cases:
@@ -331,7 +377,7 @@ def run(job_ids, reps, cap, max_scenes, go, variants=VARIANTS, per_cat=2):
 
     def one(t):
         cd, c, v, r = t
-        if ev.spent() + ev.CLIP_USD > cap:
+        if ev.spent() - base + ev.CLIP_USD > cap:
             return {"code": cd, "case": f"{c['job']}:{c['scene']}", "variant": v, "rep": r, "ok": False, "why": "cap"}
         ev.add_spend(ev.CLIP_USD, f"{c['job']}:{c['scene']} {v}")
         out = run_dir / f"{cd}.mp4"
@@ -374,7 +420,7 @@ if __name__ == "__main__":
         return a[a.index(name) + 1] if name in a else default
     SKIP = int(opt("--skip", "0"))
     if len(a) >= 2 and a[0] in ("plan", "run"):
-        sys.exit(run([x for x in a[1].split(",") if x], int(opt("--reps", "2")), float(opt("--cap", "4.5")), int(opt("--max-scenes", "12")), a[0] == "run" and "--go" in a, {"d": VARIANTS_D, "l": VARIANTS_L, "e": VARIANTS_E, "c": VARIANTS_C}.get(opt("--set", ""), VARIANTS), int(opt("--per-cat", "2"))))
+        sys.exit(run([x for x in a[1].split(",") if x], int(opt("--reps", "2")), float(opt("--cap", "4.5")), int(opt("--max-scenes", "12")), a[0] == "run" and "--go" in a, {"d": VARIANTS_D, "l": VARIANTS_L, "e": VARIANTS_E, "c": VARIANTS_C, "f": VARIANTS_F}.get(opt("--set", ""), VARIANTS), int(opt("--per-cat", "2"))))
     elif len(a) >= 2 and a[0] == "reveal":
         sys.exit(reveal(a[1]))
     print(__doc__)
