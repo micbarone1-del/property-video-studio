@@ -938,3 +938,11 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
   - Existing functions reused, nothing new in the app: `rank_photos_by_quality` (production ranking, Sonnet, pool capped at 6), `fetch_photo_bytes` (photo as used), `_claude_usage` / `reset_claude_usage` (real cost). Past data: `selection_report.candidate_urls`, `photo_audit.excluded`, `selected` in each job_meta.json.
 - New file `tools/learn_sel1_offline.py` (a tool, not app code, run by hand): per category it ranks the same pool twice in the same process, current text (rerun) and NEAR/EYE text (only the FAR line swapped). It stops at the cap from real usage, writes results.json and saves both photos where the two picks differ. It writes nothing in jobs/ and touches no Luma text. One job per listing (same name or more than half of the photos already seen).
 - Dry run without a key (zero cost, every call falls back): 7 listings, 38 categories with 2 or more candidates, plumbing OK. Real run: Michele, as root (key only in production .env).
+
+## Block 183 - 2026-12-09 - LEARN-SEL-1 option B: result
+
+- Run by Michele as root (nohup), cap 2 EUR. Spent 1.40 EUR (real usage). 10 listings used; 23 older listings skipped because their photos can no longer be downloaded (expired Relinx links, temporary upload addresses). 46 categories with 2 or more candidates, 0 fallbacks.
+- NEAR/EYE text picks a different first photo than the current text (same pool, same moment) in 8 of 46 categories (17%). Rerun of the current text vs the recorded pick: 19 of 46 differ. That number is not pure model noise, because the recorded pick also went through the later filters (room feature, quality, distinct views); still, it says one ranking call is not stable.
+- The 8 pairs were sent to Michele as one image (A current, B NEAR/EYE). Seen while preparing it: pair 4 (83bf8b76 living) shows the same photo mirrored as two candidates, a duplicate that the hash rule does not catch.
+- Output: /home/pvsdev/demo/learn_sel1 (results.json, the photos as used, run.log), outside the repo. Nothing changed in production. Decision: Michele, after looking at the pairs.
+- Termius: Michele's ED25519 key is on its own line in root's authorized_keys (checked by Michele). Termius still answers "No more authentication methods to try". Cause open.
