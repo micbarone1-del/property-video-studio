@@ -101,7 +101,7 @@ def load_scene(job: str, index: int) -> dict:
     cands += [jd / "images" / f"{sid}{e}" for e in (".jpg", ".jpeg", ".png", ".webp")] if sid else []
     cands += [jd / "images" / f"scene_{index:03d}{e}" for e in (".jpg", ".jpeg", ".png", ".webp")]
     img = next((c for c in cands if c.exists()), None)
-    qc = [q for q in (meta.get("qc_results") or []) if q.get("scene") == index and q.get("type") == "video"]
+    qc = [q for q in (meta.get("qc_results") or []) if isinstance(q, dict) and q.get("scene") == index and q.get("type") == "video"]   # old jobs hold plain strings too
     return {"scene": sc, "image": img, "qc": qc, "meta": meta}
 
 

@@ -21,5 +21,19 @@ check("F6 sorted by the gap, the biggest first", rf.compare(rows, feats)[0][0] =
 d = Path(tempfile.mkdtemp()); rf.OUT = d
 (d / "key_a.json").write_text(json.dumps([{"case": "j:1", "ok": True}, {"case": "j:1", "ok": True}, {"case": "j:2", "ok": False}, {"case": "k:0", "ok": True}]))
 check("F7 scene_cases: unique, only clips that exist", rf.scene_cases() == ["j:1", "k:0"], rf.scene_cases())
+check("F8 the scene-7 hazards are in the checklist", {"dark_opening_centre", "thin_object_near", "looking_up", "several_depth_layers"} <= set(rf.FLAGS))
+import exp_luma
+j = Path(tempfile.mkdtemp())
+def mk(job, scenes, qc, photos):
+    (j / job / "images").mkdir(parents=True)
+    (j / job / "job_meta.json").write_text(json.dumps({"scenes_config": [{"scene_id": s} for s in scenes], "qc_results": qc}))
+    for s, b in photos.items():
+        (j / job / "images" / f"{s}.jpg").write_bytes(b)
+mk("a1", ["s0", "s1", "s2"], [{"type": "video", "scene": 0}, {"type": "video", "scene": 1}, {"type": "photo", "scene": 2}], {"s0": b"A", "s1": b"B", "s2": b"C"})
+mk("b2", ["t0", "t1"], [{"type": "video", "scene": 0}, {"type": "video", "scene": 1}, "old-string"], {"t0": b"A"})
+(j / "_test_scratch").mkdir()
+exp_luma.JOBS_DIR = j
+pc = rf.prod_cases(j)
+check("F9 prod_cases: video verdict + photo only; same photo listed once with its twin", pc == {"a1:0": ["b2:0"], "a1:1": []}, pc)
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

@@ -4,6 +4,8 @@ scene we produced clips for with ONE fixed checklist (Claude vision, one call pe
 of the scenes that have the feature with the scenes that do not.
 
   python3 exp_risk_features.py run [--cap 0.6] [--go]    asks Claude for the checklist of every scene photo (prints the cost estimate first; needs --go); saves risk_features.json
+  python3 exp_risk_features.py run --prod [--cap 3.5] [--go]   2026-12-09: the same checklist on PRODUCTION scenes that have a QC verdict (one call per
+                                                         distinct photo; a listing sent twice is described once); saves risk_features_prod.json
   python3 exp_risk_features.py report                    FREE: joins the features with the flagged share per scene (risk_table) and prints the comparison
   PVS_VOLUME_SCRATCH = where the runs are, PVS_JOBS_DIR = where the jobs are
 Honest limits: about 20 scenes, so a difference between groups is a LEAD to check on new scenes, not a proof; a feature seen in fewer than 3 scenes on either side is marked weak.
@@ -18,12 +20,15 @@ sys.path.insert(0, str(HERE))
 SCRATCH = Path(os.environ.get("PVS_VOLUME_SCRATCH") or (HERE / "jobs" / "_test_scratch"))
 OUT = SCRATCH / "facade"
 FEATURES_FILE = OUT / "risk_features.json"
+PROD_FEATURES_FILE = OUT / "risk_features_prod.json"
 IN_USD_PER_M, OUT_USD_PER_M = 3.0, 15.0
 EST_USD_PER_PHOTO = 0.012
 MIN_SIDE = 3                    # fewer scenes than this on either side = weak evidence
 
 FLAGS = ("view_out_window", "sky_visible", "mirror_or_glass", "people_or_pets", "street_or_vehicles", "water_plants_curtains",
-         "far_background", "long_depth", "tight_space", "low_light", "busy_clutter", "strong_wide_angle", "empty_room", "complex_architecture")
+         "far_background", "long_depth", "tight_space", "low_light", "busy_clutter", "strong_wide_angle", "empty_room", "complex_architecture",
+         # 2026-12-09, PREV-1 round 7 scene 7 (bd033576, Michele: "dedurre criteri di scarto"): hazards seen on the photo that bred the bad clips
+         "dark_opening_centre", "thin_object_near", "looking_up", "several_depth_layers")
 
 PROMPT = """This is the source photo of one scene of a real-estate video. An AI video model will turn it into a 5 second clip with the camera gliding slowly forward, and it tends to INVENT things that are not in the photo (new rooms, buildings, people) or to drift (rotate, go backward).
 Describe the photo with this fixed checklist. Answer with JSON only, true/false for every flag, no extra keys except the three text fields:
@@ -41,6 +46,10 @@ Describe the photo with this fixed checklist. Answer with JSON only, true/false 
  "strong_wide_angle": visible perspective stretching or distortion typical of a wide-angle lens,
  "empty_room": an empty room without furniture,
  "complex_architecture": many balconies, arches, repeated windows or several building parts (typical of a facade),
+ "dark_opening_centre": a dark opening (garage ramp, open door, dark passage, tunnel) sits in the lower or central part of the frame,
+ "thin_object_near": a thin tall object close to the camera (lamp post, pole, railing, tree trunk, column) stands at the side or in front,
+ "looking_up": the camera points clearly upward (converging vertical lines, much ceiling or sky, building seen from below),
+ "several_depth_layers": three or more clearly separate depth layers (near object, middle wall or building, far background),
  "dominant_subject": "what dominates the frame, 5 words max",
  "camera_height": "eye" or "high" or "low",
  "model_might_invent": "one short sentence: what a video model might invent beyond the edges of the frame"}}"""
@@ -72,6 +81,39 @@ def scene_cases() -> list:
     return seen
 
 
+def prod_cases(jobs_dir=None) -> dict:
+    """{case: [same-photo cases]} of every PRODUCTION scene with a video QC verdict and a photo on disk; a photo seen again (same bytes: a listing sent twice)
+    is listed under its first case only. Read-only."""
+    import hashlib
+    import exp_luma
+    jd = Path(jobs_dir) if jobs_dir else exp_luma.JOBS_DIR
+    by_hash, out = {}, {}
+    for f in sorted(jd.glob("*/job_meta.json")):
+        job = f.parent.name
+        if job.startswith("_"):
+            continue
+        try:
+            m = json.loads(f.read_text())
+        except Exception:
+            continue
+        idx = sorted({q.get("scene") for q in (m.get("qc_results") or []) if isinstance(q, dict) and q.get("type") == "video" and isinstance(q.get("scene"), int)})
+        for i in idx:
+            try:
+                img = exp_luma.load_scene(job, i)["image"]
+            except Exception:
+                img = None
+            if not img:
+                continue
+            c = f"{job}:{i}"
+            h = hashlib.md5(Path(img).read_bytes()).hexdigest()
+            if h in by_hash:
+                out[by_hash[h]].append(c)
+            else:
+                by_hash[h] = c
+                out[c] = []
+    return out
+
+
 def compare(rows: dict, features: dict) -> list:
     """rows: {case: flagged share 0..1}; features: {case: cleaned dict}. -> [(flag, n_with, rate_with, n_without, rate_without, weak)] sorted by the gap."""
     out = []
@@ -86,12 +128,14 @@ def compare(rows: dict, features: dict) -> list:
     return sorted(out, key=lambda t: -((t[2] - t[4]) if t[2] is not None else -9))
 
 
-def run(cap, go):
+def run(cap, go, prod=False):
     from dotenv import load_dotenv
     load_dotenv(HERE / ".env")
     import exp_volume as ev
     import exp_director as dr
-    cases = scene_cases()
+    same = prod_cases() if prod else {}
+    cases = list(same) if prod else scene_cases()
+    target = PROD_FEATURES_FILE if prod else FEATURES_FILE
     est = round(len(cases) * EST_USD_PER_PHOTO, 2)
     print(f"{len(cases)} scene photos, estimated cost about {est} USD (cap {cap} USD).")
     if not go:
@@ -99,7 +143,7 @@ def run(cap, go):
         return 0
     feats, usage = {}, {}
     try:
-        feats = json.loads(FEATURES_FILE.read_text())
+        feats = json.loads(target.read_text())
     except Exception:
         pass
     for c in cases:
@@ -111,12 +155,15 @@ def run(cap, go):
         try:
             img, _kw, _sc = ev.scene_args(job, int(i))
             feats[c] = clean(dr.ask_claude(PROMPT, [str(img)], usage))
+            if same.get(c):
+                feats[c]["same_photo"] = same[c]
             print(c, "ok", flush=True)
         except Exception as e:
             print(c, "ERROR", str(e)[:120], flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    FEATURES_FILE.write_text(json.dumps(feats, ensure_ascii=False, indent=1))
-    print(f"saved {len(feats)} scenes in {FEATURES_FILE}; spent about {spend_usd(usage)} USD")
+    target.write_text(json.dumps(feats, ensure_ascii=False, indent=1))
+    os.chmod(target, 0o644)
+    print(f"saved {len(feats)} scenes in {target}; spent about {spend_usd(usage)} USD")
     ev.add_spend(spend_usd(usage), "exp_risk_features run")
     return 0
 
@@ -142,7 +189,7 @@ def report():
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["run"]:
-        sys.exit(run(float(a[a.index("--cap") + 1]) if "--cap" in a else 0.6, "--go" in a))
+        sys.exit(run(float(a[a.index("--cap") + 1]) if "--cap" in a else 0.6, "--go" in a, "--prod" in a))
     if a[:1] == ["report"]:
         sys.exit(report())
     print(__doc__)
