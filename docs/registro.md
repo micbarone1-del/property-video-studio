@@ -995,3 +995,21 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
   - Fix found while reading: the spend cap compared the cap with the TOTAL of spend.json (all rounds, about 19 USD), so any cap under that would stop at once. The cap is now per run (`base` read at the start). Director Claude calls (2 per scene, a few cents each) are not in that cap.
 - Tests: test_exp_facade F32-F35 added, all PASS. Dry plan: 32 clips x 0.06 = 1.92 USD.
 - Nothing written in a job folder: the director's sidecar history goes next to the temporary capture file in the scratch folder. No Luma text of production changed.
+
+## Block 189 - 2026-12-09 - PREV-1 round 7 result (run 1209_142409), learning loop, watermark recall
+
+- Run by Michele as root (nohup): 32 of 32 clips done, 0 failed, 1.92 USD of Luma (per-run cap 3.0) plus 16 director calls (a few cents). Three of the eight comparison videos did not open on Michele's iPad over HTTPS (server answers 200, same h264 360p format as the others): sent to him as files instead. Cause not found.
+- Michele's blind labels (codes revealed AFTER all labels): bad clips F0 2 (bd033576 smv: backward, rotates, invents an interior; tgj: very fast, flies to the balcony and invents a railing), F1 2 (bd033576 lnp: lamp post deformed; de122695 ref: ghost car). "A bit fast but normal": F0 pqs, crx; F1 lez. Acceptable with rotation risk: F0 cic. Control scene ac81fedd (both variants already aimed at the centre): all acceptable (yie towards the street). 0ad424d8: both variants aim at the corner grille rather than the door; the grille looks deformed at 360p.
+- Measured motion (e_all, scenes 1-7, 14 clips each): F0 mean 16.9, F1 mean 13.7. Large on bd033576 (F0 22.1/19.2 vs F1 5.2/6.4) and 6b334403 (17.0 vs 12.0); opposite on 5e7f80bd (9.6 vs 14.7).
+- Reading: the centre target is a little slower on average and removed the one very fast clip, but bad clips are 2 vs 2: NOT distinguishable at this size. No Luma text changed. bd033576 is a hard photo for any variant (dark garage opening at the bottom centre, camera looking up, lamp post near the camera, wall very close on the left, several depth layers); the director rated it risk "low".
+- Learning loop (learning_loop.py, free, run on a COPY of the event files, nothing written in production): 137 video rows (train 113 / hold-out 24); baseline QC non-pass 17.7%; 7 candidate rules on train (exterior + forward 4/10, outward_view 6/17), none holds on the hold-out: not enough hold-out data. Its features today are category, movement, tier, plan kind, anchor kind, depth: none describes the photo content Michele pointed at; it looks only for HIGH-risk rules.
+- Watermark (recall, status BK 2026-10-29 and backlog 2026-12-03): our removal smeared the tree in cc33f8af scene 1; the original kept the portal watermark in the clip. Decision 2026-12-03: photos with watermark/logo/banner stay discarded; removal parked until its quality is measured.
+
+## Block 190 - 2026-12-09 - PREV-1 round 7: QC judge vs Michele's labels (run 1209_142409)
+
+- Michele's request: "valuta anche con agente QC per verificare se concorda con me". Cost given first (about 1.3 USD, cap 2.0); run by Michele as root (`exp_judge.py run 1209_142409 --cap 2.0`). Real cost: about 0.41 USD, 32 clips.
+- Judge verdicts: pass 21, review 10, fail 1.
+- Michele's 4 bad clips: smv FAIL (invented window frames and curtain: agrees); tgj REVIEW fast (agrees on speed, does not see the invented railing); ref REVIEW (mentions a possible car at the far end: agrees); lnp PASS (lamp post deformation on the right NOT seen: miss).
+- Michele's "a bit fast but normal": crx REVIEW fast (same observation, stricter outcome); pqs and lez PASS slow.
+- Clips Michele found acceptable but the judge sent to review: 7, all for the DIRECTION rule, none for invented content: de122695 cic, ndx, poa ("along the street"), ac81fedd pto, ukn, yww ("sideways"), 12940f6f mfp ("sideways"). On ac81fedd Michele saw yie going toward the street; the judge passed yie.
+- Reading: the judge catches 3 of 4 bad clips (1 as fail, 2 as review) and misses the deformation of a thin object (lamp post), the same kind of hazard listed for the scene-7 criteria. Its false alarms come from the direction rule on facades along a street. No QC threshold or production rule changed.
