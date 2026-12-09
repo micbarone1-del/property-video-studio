@@ -4,9 +4,9 @@ from pathlib import Path
 import learning_loop as ll
 
 fails = 0
-def check(name, ok):
+def check(name, ok, info=""):
     global fails
-    print(("PASS " if ok else "FAIL ") + name)
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok or info == "" else f" -- {info}"))
     if not ok: fails += 1
 
 def make_rows(n_jobs, signal, seed):
@@ -113,5 +113,37 @@ two = ll.find_rules(_rows(2, 7), "l_qc", ll.FEATURES)
 six = ll.find_rules(_rows(6, 3), "l_qc", ll.FEATURES)
 check("L13a 14 scenes from only 2 jobs: no rule", not any(("cat", "kitchen") in [tuple(c) for c in r["cond"]] for r in two["rules"]))
 check("L13b 18 scenes from 6 jobs: the rule is found", any([tuple(c) for c in r["cond"]] == [("cat", "kitchen")] for r in six["rules"]))
+# 2026-12-09: LOW-risk catalogue with photo features (exp_risk_features --prod)
+import exp_risk_features as rf
+check("L14 photo flags of the loop = the checklist flags", tuple(ll.PHOTO_FLAGS) == tuple(rf.FLAGS))
+def _srows(n_jobs, per_job, safe_rate_bad):
+    out = []
+    for j in range(n_jobs):
+        for k in range(per_job):
+            sp = "holdout" if j % 3 == 0 else "train"
+            out.append({"job": f"s{j}", "scene": k, "split": sp, "cat": "bath", "l_qc": k < safe_rate_bad})          # the safe group
+            out.append({"job": f"r{j}", "scene": k, "split": sp, "cat": "exterior", "l_qc": k < 2})                 # the risky group: 2 of 4 bad
+    return out
+rows = _srows(12, 4, 0)
+safe = ll.find_rules([r for r in rows if r["split"] == "train"], "l_qc", ("cat",), safe=True)
+check("L15 safe mode finds the group with no bad clip", [[tuple(c) for c in r["cond"]] for r in safe["rules"]] == [[("cat", "bath")]], safe)
+an = ll.analyse(rows, ("l_qc",), ("cat",), safe=True)["labels"]["l_qc"]
+check("L16 the safe rule holds on the hold-out jobs", [[tuple(c) for c in r["cond"]] for r in an["holding"]] == [[("cat", "bath")]], an["all"])
+high = ll.analyse(rows, ("l_qc",), ("cat",))["labels"]["l_qc"]
+check("L17 the normal mode still finds the risky group, not the safe one", [[tuple(c) for c in r["cond"]] for r in high["holding"]] == [[("cat", "exterior")]], high["all"])
+rows2 = _srows(12, 4, 2)
+an2 = ll.analyse(rows2, ("l_qc",), ("cat",), safe=True)["labels"]["l_qc"]
+check("L18 no safe rule when every group fails as often", an2["found"] == 0, an2)
+jobs = {"a1": {"scenes_config": [{"category": "bathroom", "pov_movement": "walk_in_explore", "depth": "shallow"}, {"category": "living"}],
+               "qc_results": ["old", {"type": "video", "scene": "0", "verdict": "pass", "previous_verdict": "flag"}, {"type": "video", "scene": 1, "verdict": "pass"},
+                              {"type": "photo", "scene": 0, "verdict": "flag"}]},
+        "b2": {"scenes_config": [{"category": "bathroom"}], "qc_results": [{"type": "video", "scene": 0, "verdict": "reject"}]}}
+pf = {"a1:0": {"thin_object_near": True, "camera_height": "low", "same_photo": ["b2:0"]}}
+pr = ll.build_photo_rows(jobs, pf)
+check("L19 photo rows: first verdict used, twin shares the checklist, scene without checklist skipped",
+      [(r["job"], r["scene"], r["l_qc"], r["thin_object_near"], r["camera_height"], r["sky_visible"]) for r in pr] == [("a1", 0, True, "yes", "low", "no"), ("b2", 0, True, "yes", "low", "no")], pr)
+d = Path(tempfile.mkdtemp()); (d / "pf.json").write_text(json.dumps(pf)); os.environ["PVS_DATA_DIR"] = str(d)
+ll.main([str(d / "nojobs"), "--photo", str(d / "pf.json"), "--out", str(d / "cat.json")])
+check("L20 --photo writes only --out, never learning_rules.json / learning_report.json", (d / "cat.json").exists() and not (d / "learning_rules.json").exists() and not (d / "learning_report.json").exists())
 print("test_learning_loop FAILS", fails)
 sys.exit(1 if fails else 0)

@@ -1021,3 +1021,14 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - Fix found while reading: `exp_luma.load_scene` crashed on old jobs whose qc_results hold plain strings; it now skips non-dict rows (same guard as block 187).
 - Tests: test_exp_risk_features F8-F9 added, all PASS; test_exp_volume, test_exp_facade, test_exp_judge PASS. Dry run on production: 287 photos, 3.44 USD, nothing spent without --go.
 - Nothing written in a job folder (output in the scratch folder only). No production code, Luma text or selection changed. Step C (learning loop with photo features and a low-risk mode) is free and comes after the run.
+
+## Block 192 - 2026-12-09 - Low-risk scene catalogue, step C: learning loop with photo features and a LOW-risk search (free, offline)
+
+- Request (Michele): "Usa il 'learning loop' per catalogare le scene a basso rischio e informare la selezione scene".
+- LETTURA: `learning_loop.py` already has the method (split by job, rule found on train, kept only if it holds on the hold-out, Wilson bounds, minimum jobs). Extended, no new tool:
+  - `find_rules` / `check_holdout` / `analyse` take `safe=True`: the mirror of the high-risk test (rate <= baseline / MIN_LIFT, Wilson UPPER bound under the baseline; on the hold-out rate <= baseline / HOLDOUT_MIN_RATIO and at least HOLDOUT_MIN_GAP under it). Default False: the existing report is unchanged.
+  - `build_photo_rows`: one row per production scene with a video QC verdict (first verdict = previous_verdict when reworked) AND a photo checklist from `exp_risk_features run --prod`; scene features from the shared `scene_features` and `scene_risk.category_of`.
+  - `--photo FILE [--out FILE]`: prints the LOW- and HIGH-risk catalogue and writes ONLY the --out file. It never writes learning_rules.json (the file learning_apply reads), so nothing reaches production.
+- Not imported by api_server (checked: no learning_loop / learning_cycle import there). Offline tool: no production code, Luma text or selection changed. Using the catalogue in the selection is a later step (proposal, review, Opus, Michele's ok).
+- Tests: test_learning_loop L14-L20 added, all PASS (L14: the loop's photo flags equal the checklist flags; L20: --photo writes nothing else). test_learning_apply, _cycle, _replay, _seed, test_narration_log, test_exp_risk_features PASS.
+- Step B run started by Michele as root at the time of this block (287 photos, cap 3.5 USD); the catalogue is run after it ends.
