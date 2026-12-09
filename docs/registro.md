@@ -946,3 +946,9 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - The 8 pairs were sent to Michele as one image (A current, B NEAR/EYE). Seen while preparing it: pair 4 (83bf8b76 living) shows the same photo mirrored as two candidates, a duplicate that the hash rule does not catch.
 - Output: /home/pvsdev/demo/learn_sel1 (results.json, the photos as used, run.log), outside the repo. Nothing changed in production. Decision: Michele, after looking at the pairs.
 - Termius: Michele's ED25519 key is on its own line in root's authorized_keys (checked by Michele). Termius still answers "No more authentication methods to try". Cause open.
+
+## Block 184 - 2026-12-09 - LEARN-SEL-1 decision (Michele)
+
+- Michele, after looking at the 8 pairs: "Lontano meglio perche troppo vicine vanno in rotazione. Il problema con lontano è su esterni se il target è lontano e luma corre per raggiungerlo."
+- Decision: the ranking text keeps the FAR rule. No change to QUALITY_RANKING_PROMPT, nothing to release. LEARN-SEL-1 closed.
+- What stays open is exteriors with a far target (Luma rushes to reach it). That is the existing item PREV-1 (exterior with a "deep" facade: shorter movement); no new item.
