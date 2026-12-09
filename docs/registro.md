@@ -917,3 +917,12 @@ Scritto nel backlog (2026-12-04, LEARN-SEL-1..4). Nessun codice cambiato.
 - The team default asked for a Netlify login on every version (401). Changed to login only for non-production versions; the public version is open.
 - Check: page, 3 videos, posters and photos all HTTP 200; video sizes match the local files (81.7 / 90.1 / 90.0 MB). The page is noindex, English, no agency or partner name.
 - Done: page live, evidence above. Not done: the Orvinio Relinx example (separate site, still to do).
+
+## Block 181 - 2026-12-09 - Delivered quality switched to high in production
+
+- Checked first: no new partner request since 2026-12-03 (last `POST /v1/videos` in the log is job 9da3088e); no job running.
+- Michele's decision in chat ("Aggiorniamo le impostazioni subito per togliere la compressione"): Relinx is sending test listings from other agencies to judge quality. Michele (root) added `PVS_FINAL_QUALITY=high` to the overrides file and ran `./start.sh`.
+- Evidence: `pvs-status` shows a new process (started 2026-12-09 08:26), http 200, and `PVS_FINAL_QUALITY=high` among the effective settings. Commit unchanged (9c65b67).
+- Effect: new deliveries in one encode at about 22 Mbps (peak 25), BT.709, about 80-90 MB per 30 s instead of about 15 MB; same generation cost; operator preview unchanged; videos already delivered unchanged.
+- Rollback: remove that line, then `./start.sh`.
+- Still open: verify the first real delivery with ffprobe (bitrate, tags, size); the short note to Relinx (Michele sends it).
