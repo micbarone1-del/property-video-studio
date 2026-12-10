@@ -2625,7 +2625,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
         selection_report["classification"] = classification_summary
         total_downloaded = sum(len(ps) for ps in selection["selected"].values())
         if selection["gaps"] or total_downloaded == 0:
-            shutil.rmtree(str(job_dir), ignore_errors=True)
+            shutil.rmtree(str(img_dir), ignore_errors=True)   # 2026-12-10 (block 199): only the photos just downloaded; a rebuilt draft keeps its old files
             if selection["gaps"]:
                 gap_desc = "; ".join(selection["gaps"])
             else:
@@ -2674,7 +2674,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
         elif valid_img_paths:
             job_format = _decide_job_format_from_bytes([p.read_bytes() for p in valid_img_paths])
             if job_format == "portrait":   # 2026-11-17 (Michele): portrait is not supported for partner jobs: a clear refusal, not a video that hallucinates
-                shutil.rmtree(str(job_dir), ignore_errors=True)
+                shutil.rmtree(str(img_dir), ignore_errors=True)   # 2026-12-10 (block 199): only the photos just downloaded
                 _msg = scraper.PORTRAIT_REFUSAL_MESSAGE   # 2026-12-02: one text, shared with the acceptance rule (check_listing_acceptance)
                 JOBS[job_id].update({"status": "failed", "message": _msg, "failure_code": "unsupported_format", "failure_public_message": _msg})
                 _save_job(job_id)
@@ -2759,6 +2759,58 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
                 body_html=f"<p><b>{payload.property_name}</b> - errore interno: {e}</p>"
                           f"<p>Job ID: {job_id}, external_ref: {payload.external_ref}</p>",
                 push_message=f"{payload.property_name} - fallito (errore interno)", tags=["x"])
+
+
+@app.post("/jobs/{job_id}/rebuild-draft")
+async def rebuild_partner_draft(job_id: str, background_tasks: BackgroundTasks):
+    """2026-12-10 (block 199, Michele): build a Relinx DRAFT again from scratch with the current code, from the request Relinx already sent
+    (partner_payload), without Relinx resending it. Same job id and external_ref: Relinx sees in_review -> processing -> then the usual path
+    (auto-start, completed or failed), the states of every partner draft. The SAME builder as a new partner job (_build_relinx_job_in_background).
+    Nothing is deleted: the old images folder and narration are renamed, a short summary of the old draft goes to draft_rebuilds."""
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("source") != "relinx" or job.get("status") != "draft":
+        raise HTTPException(status_code=400, detail=f"Only a Relinx draft can be rebuilt (source: {job.get('source')}, status: {job.get('status')})")
+    raw = job.get("partner_payload")
+    if not isinstance(raw, dict) or raw.get("_truncated"):
+        raise HTTPException(status_code=400, detail="The request Relinx sent is not stored in full: ask Relinx to send it again")
+    try:
+        payload = RelinxVideoRequest(**raw)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"The stored request cannot be read: {str(e)[:200]}")
+    if payload.external_ref != job.get("external_ref"):
+        raise HTTPException(status_code=400, detail="The stored request belongs to another external_ref")
+    agency = cost_model.get_agency(job.get("agency_id"))
+    if not agency:
+        raise HTTPException(status_code=400, detail="The job's agency is not found")
+    if not _acquire_job_lock(job_id, "rebuild draft"):
+        lock = _job_lock_status(job_id)
+        raise HTTPException(status_code=409, detail=f"Job is busy ({lock.get('operation')})")
+    try:
+        now_iso = datetime.utcnow().isoformat()
+        stamp = now_iso.replace(":", "").replace("-", "").split(".")[0]
+        job_dir = JOBS_DIR / job_id
+        kept = []
+        for name, new_name in (("images", f"images_before_rebuild_{stamp}"), ("narration.mp3", f"narration_before_rebuild_{stamp}.mp3")):
+            src = job_dir / name
+            if src.exists():
+                src.rename(job_dir / new_name)   # renamed, never deleted
+                kept.append(new_name)
+        job.setdefault("draft_rebuilds", []).append({
+            "at": now_iso, "kept_files": kept, "scenes": len(job.get("scenes_config") or []),
+            "narration_secs": job.get("narration_duration_secs"), "auto_start": job.get("auto_start")})
+        for k in ("auto_start", "failure_code", "failure_reason", "failure_public_message"):
+            job.pop(k, None)
+        job.update({"status": "queued", "progress": 0, "scenes_config": [], "total_scenes": 0,
+                    "message": f"Bozza ricostruita dalla richiesta di Relinx (external_ref={payload.external_ref}) -- elaborazione in corso"})
+        _AUTO_START_CHECKED.pop(job_id, None)   # the cached check was for the old draft
+        _save_job(job_id)
+    finally:
+        _release_job_lock(job_id)
+    log.info(f"[Job {job_id}] partner draft rebuild started (old files kept: {kept})")
+    background_tasks.add_task(_build_relinx_job_in_background, job_id, payload, agency)
+    return {"job_id": job_id, "status": "queued", "kept_files": kept}
 
 
 def _resolve_real_relinx_job(job_id: str, job: dict):
@@ -3696,7 +3748,10 @@ async def operator_status(q: str = ""):
                      "review_pending": bool(j.get("review_pending")), "released": bool(j.get("released")), "delivered_count": int(j.get("delivered_count") or 0), "stops": len(det), "stops_detail": det,
                      "auto_approved_scenes": [a.get("scene") for a in (j.get("auto_approved") or [])],
                      "needs_operator": bool(j.get("needs_operator")), "listing": _listing_number(j, jid),
-                     "missing_rooms": _missing_rooms_italian(j, 1), "agency_pending": j.get("agency_id") in _ag_pending})
+                     "missing_rooms": _missing_rooms_italian(j, 1), "agency_pending": j.get("agency_id") in _ag_pending,
+                     "can_rebuild": j.get("source") == "relinx" and j.get("status") == "draft" and isinstance(j.get("partner_payload"), dict)
+                                    and not j["partner_payload"].get("_truncated"),   # 2026-12-10 (block 199): "Ricostruisci bozza"
+                     "draft_rebuilds": len(j.get("draft_rebuilds") or [])})
     rows.sort(key=lambda r: r["created_at"] or "", reverse=True)
     on = lambda n: os.getenv(n, "0").strip().lower() in ("1", "true", "yes", "on")
     return {"now": now.isoformat(), "active": auto_start.active_count(JOBS), "max_active": auto_start.max_active(),

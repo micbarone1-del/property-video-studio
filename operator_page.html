@@ -119,6 +119,12 @@ async function releaseJob(id) {
   try { const r = await fetch('/jobs/' + id + '/release', { method: 'POST', headers: { 'X-Access-Key': getKey() } }); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 100)); load(); }
   catch (e) { document.getElementById('err').textContent = 'Errore: ' + e.message; }
 }
+// 2026-12-10 (block 199): a Relinx draft built again from the request Relinx already sent, with the current code (same job, same external_ref)
+async function rebuildDraft(id) {
+  if (!confirm('Ricostruire questa bozza da capo con il codice attuale, dalla richiesta gia\' inviata da Relinx? Foto, narrazione e scene vengono rifatte (pochi centesimi); poi l\'avvio automatico decide come per ogni bozza. I file della bozza vecchia restano nella cartella del job.')) return;
+  try { const r = await fetch('/jobs/' + id + '/rebuild-draft', { method: 'POST', headers: { 'X-Access-Key': getKey() } }); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160)); load(); }
+  catch (e) { document.getElementById('err').textContent = 'Errore: ' + e.message; }
+}
 async function reviewDone(id) { try { await api('/jobs/' + id + '/review-done', { method: 'POST', headers: { 'X-Access-Key': getKey() } }); load(); } catch (e) { document.getElementById('err').textContent = e.message; } }
 function nameCell(j) {
   const links = [];
@@ -208,6 +214,8 @@ function autoCell(j) {
   if (j.agency_pending && j.status === 'done' && j.source === 'relinx' && !j.released) t.push('<span class="tag attn" title="La pronuncia del nome dell\'agenzia non e\' validata: il rilascio automatico e\' fermo">agenzia da validare</span>');
   if (j.status === 'failed' && j.failure_code === 'rejected_by_operator') t.push('<span class="tag attn" title="' + esc(j.operator_note || '') + '">rifiutato da te</span>');
   if (j.stops) t.push('<span class="tag attn">in attesa di te: ' + j.stops + ' scene</span>');
+  if (j.draft_rebuilds) t.push('<span class="tag">bozza ricostruita: ' + j.draft_rebuilds + '</span>');
+  if (j.can_rebuild) t.push('<button onclick="rebuildDraft(\'' + j.job_id + '\')">Ricostruisci bozza</button>');
   return t.join('') || '<span class="mute">-</span>';
 }
 let AG_SIG = '';
