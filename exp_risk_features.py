@@ -303,7 +303,7 @@ def risk_of(feat, cat):
 
 def simulate(data):
     """Per listing and category: production pick vs the provisional-rule pick. Pure, no I/O."""
-    out = {"listings": 0, "categories": 0, "changed": 0, "picked_excluded": 0, "rooms_skipped": 0, "rooms_kept_risky": 0, "rows": []}
+    out = {"listings": 0, "listings_with_photos": 0, "categories": 0, "changed": 0, "picked_excluded": 0, "rooms_skipped": 0, "rooms_kept_risky": 0, "rows": []}
     for jid, j in data["jobs"].items():
         out["listings"] += 1
         rooms = {c: v for c, v in j["cats"].items()}
@@ -316,7 +316,10 @@ def simulate(data):
             out["categories"] += 1
             scored = [(m,) + risk_of(f, cat) for m, f in known]
             ok = [x for x in scored if not x[1]]
-            new = min(ok, key=lambda x: (x[2], v["pool"].index(x[0])))[0] if ok else None
+            best = min(x[2] for x in ok) if ok else None
+            # production's own pick stays when it is among the lowest risk (the rules only move a pick when a SAFER photo exists)
+            tied = [x for x in ok if x[2] == best]
+            new = (v["picked"] if any(x[0] == v["picked"] for x in tied) else min(tied, key=lambda x: v["pool"].index(x[0]))[0]) if ok else None
             prod_ex = next((x[1] for x in scored if x[0] == v["picked"]), None)
             out["picked_excluded"] += bool(prod_ex)
             if new is None and cat not in EXTERIOR_CATS:
@@ -327,6 +330,8 @@ def simulate(data):
                 out["changed"] += 1
             out["rows"].append({"job": jid, "cat": cat, "picked": v["picked"], "new": new,
                                 "picked_score": next((x[2] for x in scored if x[0] == v["picked"]), None), "new_score": next((x[2] for x in scored if x[0] == new), None)})
+        if any(r["job"] == jid for r in out["rows"]):
+            out["listings_with_photos"] += 1
         rooms_left = len({c for c in rooms if c not in skipped})
         if skipped and rooms_left >= MIN_ROOMS:
             out["rooms_skipped"] += len(skipped)

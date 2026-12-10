@@ -1161,3 +1161,9 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - LETTURA: the checklist exists (exp_risk_features PROMPT/FLAGS, ask_claude, add_spend); production ranking pools are rebuilt the same way as tools/learn_sel1_offline.py (candidate_urls minus photo_audit exclusions, first 6, one job per listing). Extended, no new tool: FLAGS + mirror_near_camera (learning_loop.PHOTO_FLAGS kept equal, test L14); `cand` (paid, one call per candidate photo, photo AS USED via fetch_photo_bytes, saves risk_features_cand.json, cap) and `candreport` / `simulate` (free). Experiment tool only: production selection is NOT changed.
 - Dry run: 30 listings, 425 candidate photos, about 5.1 USD. Nothing spent.
 - Tests: test_exp_risk_features F10-F15 (pick by risk score, exclusion, room skip with >= 3 rooms, mirror only deprioritized, exterior never skipped), FAILS 0; test_learning_loop FAILS 0.
+
+## Block 210 - 2026-12-10 - candidate-photo measurement: result
+- Run by Michele as root (`exp_risk_features.py cand --jobs 30 --cap 5.5 --go`): spent about 1.40 USD (estimate 5.1: most old photo links no longer download). 425 candidate photos of 30 listings; 130 described, the rest unavailable (expired Relinx links / temporary upload addresses). Only 7 listings have usable pools.
+- Fix in the simulation (experiment code): with equal risk the production pick stays (the first count moved picks between photos of the same score). Test F16. test_exp_risk_features FAILS 0.
+- Result (`candreport`, free) on 7 listings, 37 room choices: 13 picks would change (35%) to a photo with fewer risk flags; 2 production picks show people (fd52a881 exterior and bedroom); 0 interior rooms skipped (1 exterior with people only, kept: exteriors are never skipped).
+- Limits: 7 listings is very little; the effect on clip quality is NOT measured (a changed pick is not yet a better clip). Confirmation needs new jobs.
