@@ -2504,7 +2504,8 @@ async def create_video_from_partner(
     _save_job(job_id)
 
     # 2026-11-20 (decided with Michele): the same listing sent again with a DIFFERENT external_ref is created as usual and the operator is told.
-    # The same external_ref is answered by the idempotency check above. Never blocks, never raises, never changes the job's status.
+    # 2026-12-10 (Michele): it is no longer STARTED by itself: auto_start.decide holds a draft with possible_duplicate_of until the operator starts it.
+    # The same external_ref is answered by the idempotency check above. Never blocks the request, never raises, never changes the job's status.
     try:
         _dups = partner_duplicates.find_possible_duplicates(job_id, JOBS)
         if _dups:
@@ -2515,6 +2516,16 @@ async def create_video_from_partner(
                                       push_message=f"Possibile doppione ({_dups[0]['reason']}): job {job_id[:8]} e {_dups[0]['job_id'][:8]}", priority="high", tags=["warning"])
     except Exception as e:
         log.warning(f"[Job {job_id}] duplicate check failed (non-fatal): {e}")
+        # 2026-12-10 (Opus review of block 225): a check that fails must not let a possible duplicate spend: held like a duplicate, operator told
+        try:
+            JOBS[job_id]["possible_duplicate_of"] = [{"job_id": "?", "external_ref": None, "status": None, "reason": "controllo doppioni non riuscito"}]
+            _save_job(job_id)
+            background_tasks.add_task(_notify_operator, job_id, "Possible duplicate", subject=f"Controllo doppioni non riuscito: {payload.property_name}",
+                                      body_html=f"<p>Il controllo doppioni non e' riuscito per il job {job_id} ({payload.property_name}). Per prudenza il video NON parte da solo: "
+                                                "controlla e avvialo dalla dashboard (Genera Video).</p>",
+                                      push_message=f"Controllo doppioni non riuscito: job {job_id[:8]} in attesa", priority="high", tags=["warning"])
+        except Exception as e2:
+            log.warning(f"[Job {job_id}] could not hold the job after the failed duplicate check: {e2}")
 
     background_tasks.add_task(_build_relinx_job_in_background, job_id, payload, agency)
 
@@ -3674,6 +3685,13 @@ async def _auto_start_tick():
                         jid, "Daily cap", subject=f"Video in attesa: tetto di spesa raggiunto - {job.get('property_name') or jid}",
                         body_html=f"<p>Il video {job.get('property_name') or jid} non parte perche' il tetto di spesa delle ultime 24 ore e' raggiunto.</p><p>{a['reason']}</p><p>Parte da solo appena rientra nel tetto. Se vuoi farlo partire subito, avvialo a mano o alza PVS_AUTO_START_CAP_EUR.</p><p>Job ID: {jid}</p>",
                         push_message=f"Tetto di spesa raggiunto: {job.get('property_name') or jid} aspetta", priority="high", tags=["warning"], kind="cap_wait")
+        elif a["action"] == "hold":
+            # 2026-12-10 (Michele): a possible duplicate waits for the operator. The operator was already told at creation (the duplicate alert
+            # says it does not start by itself): no second message. Only the operator's "Genera Video" starts it.
+            if prev.get("state") != "held":
+                job["auto_start"] = {"state": "held", "reason": a["reason"], "at": now_iso}
+                _save_job(jid)
+                log.info(f"[Job {jid}] auto-start held: {a['reason']}")
         elif a["action"] == "refuse":
             job["auto_start"] = {"state": "refused", "reason": a["reason"], "at": now_iso}
             _save_job(jid)

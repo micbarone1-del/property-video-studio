@@ -2,7 +2,10 @@
 A draft (source relinx, status draft) is started by the system when ALL of these hold:
   1. the draft passes draft_check (the ONE draft criterion also used by the pilot tests): no FAIL;
   2. fewer than MAX_ACTIVE jobs are generating;
-  3. money spent in the last 24 h + the estimate for this video stays under the daily cap.
+  3. money spent in the last 24 h + the estimate for this video stays under the daily cap;
+  4. (2026-12-10, Michele: "segnaliamo doppione e chiediamo ad operatore conferma prima di partire") it is NOT flagged as a possible duplicate
+     of an earlier partner request (possible_duplicate_of, set at creation by partner_duplicates): such a draft is held ("held") and only the
+     operator starts it (the same "Genera Video" path). Relinx sees nothing new: a draft shows as in_review, as while waiting for the cap.
 Anything else: refused (operator told once, job stays draft) or waiting (re-evaluated later). Switch PVS_AUTO_START, default off."""
 import os
 from datetime import datetime, timedelta
@@ -98,7 +101,7 @@ def active_count(jobs):
 
 def decide(jobs, now, check, cap=None, max_act=None, est=EST_VIDEO_EUR):
     """jobs: {job_id: job dict}; check(job_id) -> [(level, id, message)] (draft_check results).
-    Returns a list of {"job_id", "action": "start" | "refuse" | "wait", "reason", "checks"?}, oldest draft first."""
+    Returns a list of {"job_id", "action": "start" | "refuse" | "wait" | "hold", "reason", "checks"?}, oldest draft first."""
     cap = cap_eur() if cap is None else cap
     max_act = max_active() if max_act is None else max_act
     spent = spent_24h(jobs, now, est)
@@ -107,10 +110,15 @@ def decide(jobs, now, check, cap=None, max_act=None, est=EST_VIDEO_EUR):
     cands = sorted(((jid, j) for jid, j in jobs.items()
                     if j.get("source") == "relinx" and j.get("status") == "draft"
                     and not (nb and (j.get("created_at") or "") < nb)
-                    and (j.get("auto_start") or {}).get("state") not in ("refused", "started")),
+                    and (j.get("auto_start") or {}).get("state") not in ("refused", "started", "held")),
                    key=lambda kv: kv[1].get("created_at") or "")
     out = []
     for jid, j in cands:
+        dups = j.get("possible_duplicate_of")
+        if dups:     # 2026-12-10: a possible duplicate never starts by itself (about 7-8 USD lost on f3c15388): held for the operator
+            ids = ", ".join(str((d or {}).get("job_id") or "")[:8] for d in dups if isinstance(d, dict)) or "?"
+            out.append({"job_id": jid, "action": "hold", "reason": f"possible duplicate of {ids}: waits for the operator"})
+            continue
         results = check(jid)
         fails = [f"{i}: {m}" for lvl, i, m in results if lvl == "FAIL"]
         if fails:
