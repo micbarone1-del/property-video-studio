@@ -1149,7 +1149,7 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - Control plan: run test_narration_5_7.py, test_draft_check.py and test_scene_script.py before any merge touching selection reuse, `_block_count_ok` or draft_check C3/C4.
 - LIMITS: not run end to end (the fake instance classifies every photo as living, so it cannot produce a 5-photo listing); no real 5-scene narration heard yet.
 
-## 2026-12-08 (DOC-2026-12-08) - quality of the delivered video, switch PVS_FINAL_QUALITY (NOT merged, NOT deployed)
+## 2026-12-08 (DOC-2026-12-08) - quality of the delivered video, switch PVS_FINAL_QUALITY (NOT merged, NOT deployed) [superseded for "high" by DOC-2026-12-10d: 8 Mbps]
 - Change (register blocks 175-178): one function `video_assembly.final_video_encode_args()` gives the encoder settings of both encodes of the delivered file (assembly and `api_server._overlay_narration_audio`). `standard` (default, unset) = the fixed 4000k used since 2026-07-03, unchanged. `high` = 22 Mbps average, 25 Mbps peak, BT.709 colour tags.
 - Partner effect (rule 4): with `high` the file Relinx downloads is ~85-90 MB per 30 s instead of ~17 MB, sharper, and slightly different in colour (correct BT.709 conversion). Switch on only after Relinx agrees. The operator preview (preview_proxy.py) is unchanged.
 - Tests: test_final_quality.py Q1-Q11 (11/11): defaults, unknown value, wiring of both encodes, real assembly standard (~4-5 Mbps, no tags) and high (>12 Mbps, BT.709), real narration overlay with high (22.1 Mbps, BT.709, 1920x1080).
@@ -1181,3 +1181,9 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: PROPOSED row, no score: a generation billed by the provider with no .lost.json (time-out before the id came back) is now NOT priced: the cost may be ~0.37 EUR low per such case (before: always priced, also when not billed). Which one is right needs Luma's usage page.
 - Review fixes (block 205): billed calls recorded also after a poll exception once Luma returned the id, and on a failed download; mask built from the run's own clip list (no stale files). Tests C1-C15.
 - LIMITS: not run on a real job; past job costs unchanged; a time-out before Luma returns an id is treated as not billed (UNVERIFIED).
+
+## 2026-12-10 (DOC-2026-12-10d) - PVS_FINAL_QUALITY "high" = 8 Mbps, about 30 MB per 30 s (FINAL-30MB, NOT merged, NOT deployed)
+- Change (register block 213): final_video_encode_args "high" 22000k/25M/50M -> 8000k/12M/16M, BT.709 tags unchanged. Asked by Relinx (size) and Michele (1080p at about 30 MB).
+- Partner effect: the next delivered files are about one third of the size; a re-delivered video sends "completed" again with updated_at (versioned delivery).
+- Tests: test_final_quality.py Q1-Q11 (11/11).
+- LIMITS: measured on 14d49346 and on synthetic test clips only.

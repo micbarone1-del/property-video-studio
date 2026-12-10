@@ -425,13 +425,15 @@ if __name__ == "__main__":
 
 # 2026-12-08 (register block 177, Michele): ONE place for the encoder settings of the delivered video. Used by the assembly below and by
 # api_server._overlay_narration_audio (the second and last encode). PVS_FINAL_QUALITY=standard (default) keeps the 4 Mbps of 2026-07-03;
-# "high" = about 22 Mbps (25 Mbps peak) with the BT.709 colour tags the source clips carry. Visible to Relinx (file size): switched on
+# "high" = 8 Mbps (12 Mbps peak; 22 Mbps until 2026-12-10, register 213) with the BT.709 colour tags the source clips carry. Visible to Relinx (file size): switched on
 # only after they agree. The light preview for the operator (preview_proxy.py) is a separate file and does not change.
 def final_video_encode_args() -> dict:
     q = (os.environ.get("PVS_FINAL_QUALITY", "standard") or "").strip().lower()
     if q == "high":
-        return {"bitrate": "22000k",
-                "ffmpeg_params": ["-maxrate", "25M", "-bufsize", "50M",
+        # 2026-12-10 (register 213, Relinx "riduciamo size", Michele "1080 a 30MB"): was 22000k (about 90 MB per 30 s); 8 Mbps = about 30 MB
+        # per 30 s, SSIM 0.987 against the 22 Mbps file of 14d49346 (our clips are 720p upscaled: above 8 Mbps adds size, not detail)
+        return {"bitrate": "8000k",
+                "ffmpeg_params": ["-maxrate", "12M", "-bufsize", "16M",
                                   "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]}
     return {"bitrate": "4000k"}
 
