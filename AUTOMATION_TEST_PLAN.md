@@ -1181,3 +1181,9 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: PROPOSED row, no score: a generation billed by the provider with no .lost.json (time-out before the id came back) is now NOT priced: the cost may be ~0.37 EUR low per such case (before: always priced, also when not billed). Which one is right needs Luma's usage page.
 - Review fixes (block 205): billed calls recorded also after a poll exception once Luma returned the id, and on a failed download; mask built from the run's own clip list (no stale files). Tests C1-C15.
 - LIMITS: not run on a real job; past job costs unchanged; a time-out before Luma returns an id is treated as not billed (UNVERIFIED).
+
+## 2026-12-10 (DOC-2026-12-10d) - PVS_FINAL_QUALITY "high" = 8 Mbps, about 30 MB per 30 s (FINAL-30MB, NOT merged, NOT deployed)
+- Change (register block 213): final_video_encode_args "high" 22000k/25M/50M -> 8000k/12M/16M, BT.709 tags unchanged. Asked by Relinx (size) and Michele (1080p at about 30 MB).
+- Partner effect: the next delivered files are about one third of the size; a re-delivered video sends "completed" again with updated_at (versioned delivery).
+- Tests: test_final_quality.py Q1-Q11 (11/11).
+- LIMITS: measured on 14d49346 and on synthetic test clips only.

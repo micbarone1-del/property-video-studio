@@ -34,8 +34,8 @@ os.environ["PVS_FINAL_QUALITY"] = "standard"
 check("Q2 standard = 4000k", va.final_video_encode_args() == {"bitrate": "4000k"})
 os.environ["PVS_FINAL_QUALITY"] = " HIGH "
 a = va.final_video_encode_args()
-check("Q3 high = 22000k, peak 25M, BT.709 tags", a.get("bitrate") == "22000k" and "-maxrate" in a["ffmpeg_params"]
-      and a["ffmpeg_params"][a["ffmpeg_params"].index("-maxrate") + 1] == "25M" and "bt709" in a["ffmpeg_params"])
+check("Q3 high = 8000k (about 30 MB per 30 s, register 213), peak 12M, BT.709 tags", a.get("bitrate") == "8000k" and "-maxrate" in a["ffmpeg_params"]
+      and a["ffmpeg_params"][a["ffmpeg_params"].index("-maxrate") + 1] == "12M" and "bt709" in a["ffmpeg_params"])
 os.environ["PVS_FINAL_QUALITY"] = "nonsense"
 check("Q4 unknown value falls back to standard", va.final_video_encode_args() == {"bitrate": "4000k"})
 
@@ -71,7 +71,7 @@ h_ok, h_out = outs["high"]
 ps, ph = probe(s_out), probe(h_out)
 bs, bh = int(ps.get("bit_rate", 0)), int(ph.get("bit_rate", 0))
 check("Q7 standard assembly stays near 4 Mbps", s_ok and bs < 6_000_000, f"{bs/1e6:.1f} Mbps")
-check("Q8 high assembly well above 4 Mbps and at most ~25 Mbps", h_ok and 12_000_000 < bh <= 26_000_000, f"{bh/1e6:.1f} Mbps")
+check("Q8 high assembly above 4 Mbps and at most ~12 Mbps (about 30 MB per 30 s)", h_ok and 5_000_000 < bh <= 12_500_000, f"{bh/1e6:.1f} Mbps")
 check("Q9 high carries BT.709 tags, standard unchanged (no tags)",
       ph.get("color_primaries") == "bt709" and ph.get("color_space") == "bt709" and ps.get("color_primaries") in (None, "unknown"))
 check("Q10 resolution 1920x1080 in both", (ps["width"], ps["height"]) == (ph["width"], ph["height"]) == (1920, 1080))
@@ -88,8 +88,8 @@ os.environ["PVS_FINAL_QUALITY"] = "high"
 A._overlay_narration_audio(str(ov), str(nar), "fade")
 po = probe(ov)
 bo = int(po.get("bit_rate", 0))
-check("Q11 narration overlay (delivered file) with high: >12 Mbps, BT.709, 1920x1080",
-      12_000_000 < bo <= 26_000_000 and po.get("color_primaries") == "bt709" and (po["width"], po["height"]) == (1920, 1080),
+check("Q11 narration overlay (delivered file) with high: 5-12.5 Mbps, BT.709, 1920x1080",
+      5_000_000 < bo <= 12_500_000 and po.get("color_primaries") == "bt709" and (po["width"], po["height"]) == (1920, 1080),
       f"{bo/1e6:.1f} Mbps")
 
 os.environ.pop("PVS_FINAL_QUALITY", None)

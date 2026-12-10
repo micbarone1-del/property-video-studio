@@ -430,8 +430,10 @@ if __name__ == "__main__":
 def final_video_encode_args() -> dict:
     q = (os.environ.get("PVS_FINAL_QUALITY", "standard") or "").strip().lower()
     if q == "high":
-        return {"bitrate": "22000k",
-                "ffmpeg_params": ["-maxrate", "25M", "-bufsize", "50M",
+        # 2026-12-10 (register 213, Relinx "riduciamo size", Michele "1080 a 30MB"): was 22000k (about 90 MB per 30 s); 8 Mbps = about 30 MB
+        # per 30 s, SSIM 0.987 against the 22 Mbps file of 14d49346 (our clips are 720p upscaled: above 8 Mbps adds size, not detail)
+        return {"bitrate": "8000k",
+                "ffmpeg_params": ["-maxrate", "12M", "-bufsize", "16M",
                                   "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]}
     return {"bitrate": "4000k"}
 
