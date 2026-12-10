@@ -1818,6 +1818,7 @@ def build_selection_report(photos: list, selection: dict, scene_count_requested=
             "quality": p.get("quality"), "overlay": p.get("overlay"), "overlay_vision": p.get("overlay_vision"), "quality_by_model": p.get("quality_by_model"),
             "blockiness": p.get("blockiness"),
             "feature_visible": p.get("feature_visible"),      # 2026-11-12: answer of the room-feature check (fixtures / bed / kitchen visible); None = not asked
+            "risk": p.get("risk"), "risk_score": p.get("risk_score"),   # 2026-12-10: flags of the provisional risk checklist (None = not described)
             "same_view_as_first": p.get("same_view_as_first"),   # 2026-11-12: True = the same view as the category's best photo (only used when nothing else existed)      # 2026-11-12: answer of the room-feature check (fixtures / bed / kitchen visible); None = not asked
         } for p in plist]
 
@@ -3355,6 +3356,10 @@ def _categorize_and_rank_photos(photos: list, categories: list) -> dict:
     # bad photo is never selected and the next candidate takes its place
     filter_poor_quality_candidates(by_category)
 
+    # 2026-12-10 (Michele, Tor di Quinto bathroom with a mirrored door): PROVISIONAL risk criteria: a photo with people out, risky photos behind safer ones,
+    # an interior room with only excluded photos skipped while the video keeps 3 rooms (see filter_risky_candidates)
+    filter_risky_candidates(by_category)
+
     # 2026-11-12 (Michele, listing 105: first and last scene were the same garden shot from a few steps apart): a SECOND photo of a room must show a
     # different view than the first. The hash duplicate rule only catches the same picture re-encoded; this one asks the model (see order_distinct_views).
     order_distinct_views(by_category)
@@ -3455,6 +3460,152 @@ def filter_missing_feature_candidates(by_category: dict, check=None) -> dict:
             by_category[cat] = keep + failed
         summary[cat] = {"checked": asked, "failed": len(failed), "passed": passed}
     return summary
+
+
+# ── 2026-12-10 (register 207-209, 221; Michele: "Salta scena rischiosa, va nella selezione iniziale"): PROVISIONAL risk criteria in the selection ──────
+# One fixed checklist per candidate photo (the same text measured on 336 scenes / 61 jobs and on 130 candidate photos, exp_risk_features.py, which now imports
+# it from here). PROVISIONAL: each rule is to be confirmed statistically by the learning loop as videos accumulate (memory: provisional-risk-criteria).
+# EXCLUDE = the photo is not used; DEPRIORITIZE = each flag adds 1 to a risk score and the category's candidates are ordered by it, the ranking breaking ties.
+# An interior room whose candidates are ALL excluded is skipped only if the video keeps at least RISK_MIN_ROOMS rooms; exteriors are never skipped.
+RISK_FLAGS = ("view_out_window", "sky_visible", "mirror_or_glass", "people_or_pets", "street_or_vehicles", "water_plants_curtains",
+         "far_background", "long_depth", "tight_space", "low_light", "busy_clutter", "strong_wide_angle", "empty_room", "complex_architecture",
+         # 2026-12-09, PREV-1 round 7 scene 7 (bd033576, Michele: "dedurre criteri di scarto"): hazards seen on the photo that bred the bad clips
+         "dark_opening_centre", "thin_object_near", "looking_up", "several_depth_layers",
+         # 2026-12-10 (14d49346 bathroom, Michele: "lo specchio la vedo rischiosa"): the broad mirror_or_glass flag is on almost every bathroom
+         "mirror_near_camera")
+
+RISK_PROMPT = """This is the source photo of one scene of a real-estate video. An AI video model will turn it into a 5 second clip with the camera gliding slowly forward, and it tends to INVENT things that are not in the photo (new rooms, buildings, people) or to drift (rotate, go backward).
+Describe the photo with this fixed checklist. Answer with JSON only, true/false for every flag, no extra keys except the three text fields:
+{{"view_out_window": a window, glass door or balcony opening that shows the OUTSIDE takes a clear part of the frame,
+ "sky_visible": sky is visible,
+ "mirror_or_glass": a mirror, glass shower or other reflective surface shows reflections,
+ "people_or_pets": a person or an animal is visible (also in a reflection),
+ "street_or_vehicles": a street, road, car or other vehicle is visible,
+ "water_plants_curtains": things that can sway or flow: water, trees, plants, curtains, flags,
+ "far_background": an open scene with a distant background (skyline, street, landscape, far building),
+ "long_depth": a deep room or corridor whose far end is far from the camera,
+ "tight_space": the camera is very close to walls or furniture, little free floor in front,
+ "low_light": dark or low light,
+ "busy_clutter": many small objects or a very busy scene,
+ "strong_wide_angle": visible perspective stretching or distortion typical of a wide-angle lens,
+ "empty_room": an empty room without furniture,
+ "complex_architecture": many balconies, arches, repeated windows or several building parts (typical of a facade),
+ "dark_opening_centre": a dark opening (garage ramp, open door, dark passage, tunnel) sits in the lower or central part of the frame,
+ "thin_object_near": a thin tall object close to the camera (lamp post, pole, railing, tree trunk, column) stands at the side or in front,
+ "looking_up": the camera points clearly upward (converging vertical lines, much ceiling or sky, building seen from below),
+ "several_depth_layers": three or more clearly separate depth layers (near object, middle wall or building, far background),
+ "mirror_near_camera": a LARGE mirror, mirrored door or mirrored wardrobe is close to the camera or fills a large part of the frame (a small mirror far away above a sink does not count),
+ "dominant_subject": "what dominates the frame, 5 words max",
+ "camera_height": "eye" or "high" or "low",
+ "model_might_invent": "one short sentence: what a video model might invent beyond the edges of the frame"}}"""
+
+
+
+RISK_EXCLUDE_ALL = ("people_or_pets",)
+RISK_DEPRIO_EXT = ("street_or_vehicles", "far_background", "several_depth_layers", "thin_object_near")
+RISK_DEPRIO_INT = ("mirror_near_camera", "dark_opening_centre", "busy_clutter", "several_depth_layers")
+RISK_EXTERIOR_CATS = ("exterior", "facade", "outdoor", "garden", "balcony", "terrace", "outdoor_early", "outdoor_late")
+RISK_MIN_ROOMS = 3
+RISK_CHECK_PER_CATEGORY = 6     # the same pool the ranking compares
+RISK_MODEL = os.environ.get("PVS_RISK_MODEL", "claude-sonnet-5-5")   # the model the checklist was measured with (exp_director.MODEL)
+
+
+def risk_selection_enabled() -> bool:
+    return os.environ.get("PVS_RISK_SELECTION", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def risk_clean(r: dict) -> dict:
+    """Keeps the checklist only: every flag as a real bool (missing = False), the text fields as short strings."""
+    out = {k: (r.get(k) is True or str(r.get(k)).lower() == "true") for k in RISK_FLAGS}
+    out["dominant_subject"] = str(r.get("dominant_subject") or "")[:60]
+    out["camera_height"] = str(r.get("camera_height") or "")[:10]
+    out["model_might_invent"] = str(r.get("model_might_invent") or "")[:160]
+    return out
+
+
+def risk_of(feat, cat):
+    """-> (excluded, score) for one candidate photo under the provisional rules; (False, None) when the photo was not described."""
+    if not feat or feat.get("unavailable"):
+        return (False, None)
+    excl = any(feat.get(k) for k in RISK_EXCLUDE_ALL)
+    flags = RISK_DEPRIO_EXT if cat in RISK_EXTERIOR_CATS else RISK_DEPRIO_INT
+    return (excl, sum(1 for k in flags if feat.get(k)))
+
+
+def _risk_checklist(cat: str, photo: dict):
+    """The checklist of one candidate photo AS USED (fetch_photo_bytes cuts it to the video shape), or None when the photo or the call failed."""
+    fetched = fetch_photo_bytes(photo.get("url"), photo.get("original_url"), timeout=15)
+    if not fetched["ok"]:
+        return None
+    b64 = _image_b64_for_vision(fetched["content"], max_side=1568)     # the size the checklist was measured at (exp_director._b64)
+    client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}}, {"type": "text", "text": RISK_PROMPT}]
+    for _ in range(2):      # one more try when the answer is not valid JSON
+        r = _track_claude(client.messages.create(model=RISK_MODEL, max_tokens=1000, messages=[{"role": "user", "content": content}]), RISK_MODEL)
+        text = "".join(b.text for b in r.content if getattr(b, "type", None) == "text")
+        m = re.search(r"\{.*\}", text, re.S)
+        try:
+            return risk_clean(json.loads(m.group(0))) if m else None
+        except Exception:
+            continue
+    return None
+
+
+def filter_risky_candidates(by_category: dict, describe=None) -> dict:
+    """PROVISIONAL risk criteria of the SELECTION (inside _categorize_and_rank_photos: standard AND premium, URL AND Relinx path), after the room-feature
+    and quality filters, before order_distinct_views. Each candidate of the ranked pool (first RISK_CHECK_PER_CATEGORY) gets the checklist (p["risk"]).
+    A photo with an EXCLUDE flag leaves the pool (p["risk_excluded"] = True). The pool is then ordered by (room feature missing, risk score), the ranking
+    breaking ties, so a photo moves only when a SAFER one exists. A category whose candidates are all excluded: an interior room is emptied (the selection
+    fills the slot from other rooms) only if at least RISK_MIN_ROOMS categories keep a photo; otherwise, and always for exteriors, its photos stay and
+    the report says so. A failed description keeps the photo with score 0. Never raises."""
+    if not risk_selection_enabled():
+        return {"enabled": False}
+    describe = describe or _risk_checklist
+    try:
+        items = [(cat, p) for cat, plist in by_category.items() for p in plist[:RISK_CHECK_PER_CATEGORY]]
+
+        def one(item):
+            try:
+                return describe(*item)
+            except Exception as e:
+                log.warning(f"[Scraper] Risk checklist failed for {item[0]}: {e}")
+                return None
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=CLASSIFY_WORKERS) as ex:
+            results = list(ex.map(one, items))
+        for (cat, p), feat in zip(items, results):
+            excl, score = risk_of(feat, cat)
+            p["risk"] = {k: True for k in RISK_FLAGS if feat and feat.get(k)} if feat else None
+            p["risk_score"] = score
+            p["risk_excluded"] = bool(excl)
+        summary = {"enabled": True, "described": sum(1 for r in results if r), "failed": sum(1 for r in results if not r),
+                   "excluded": sum(1 for _c, p in items if p.get("risk_excluded")), "rooms_skipped": [], "kept_risky": [], "moved": []}
+        all_excluded = [c for c, pl in by_category.items() if pl and all(p.get("risk_excluded") for p in pl)]
+        with_photos = [c for c, pl in by_category.items() if pl]
+        can_skip = [c for c in all_excluded if c not in RISK_EXTERIOR_CATS]
+        skip = can_skip if len(with_photos) - len(can_skip) >= RISK_MIN_ROOMS else []
+        for cat, plist in by_category.items():
+            if not plist:
+                continue
+            first = plist[0]
+            if cat in skip:
+                by_category[cat] = []
+                summary["rooms_skipped"].append(cat)
+                continue
+            keep = [p for p in plist if not p.get("risk_excluded")]
+            if not keep:     # nothing safe: the room stays with its photos (exterior, or fewer than RISK_MIN_ROOMS rooms otherwise)
+                keep = list(plist)
+                summary["kept_risky"].append(cat)
+            order = {id(p): i for i, p in enumerate(keep)}
+            keep.sort(key=lambda p: (p.get("feature_visible") is False, p.get("risk_score") or 0, order[id(p)]))
+            by_category[cat] = keep      # an excluded photo is not kept as a later candidate (it could be picked as a second photo of the room)
+            if by_category[cat] and by_category[cat][0] is not first:
+                summary["moved"].append(cat)
+        log.info(f"[Scraper] Risk criteria (selection, provisional): {summary}")
+        return summary
+    except Exception as e:
+        log.warning(f"[Scraper] Risk criteria failed as a whole (selection unchanged): {e}")
+        return {"enabled": True, "error": str(e)[:160]}
 
 
 def _room_feature_visible(cat: str, photo: dict, question: str):
