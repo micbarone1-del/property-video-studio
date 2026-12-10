@@ -1787,6 +1787,8 @@ def pick_alternative_photo(report: dict, category: str, exclude_urls=()) -> dict
         by = _categorize_and_rank_photos([{"url": u, "category": category} for u in urls], [category])
         pool = by.get(category) or []
         for p in pool:
+            if p.get("risk_unchecked") and risk_selection_enabled():          # 2026-12-10: the lazy walk left it unchecked: checked now, before it is used
+                _describe_risk(_risk_checklist, category, p)
             if p.get("feature_visible") is False or p.get("risk_excluded"):   # 2026-12-10 (review of block 221): never a photo with people as alternative
                 continue
             return {"photo": p, "reason": "ok", "considered": len(urls)}
@@ -3363,6 +3365,9 @@ def _categorize_and_rank_photos(photos: list, categories: list, skip_risky_rooms
     # different view than the first. The hash duplicate rule only catches the same picture re-encoded; this one asks the model (see order_distinct_views).
     order_distinct_views(by_category)
 
+    # 2026-12-10: a photo the risk walk did not check can reach the head of a room through the view order: it is checked now
+    risk_vet_head(by_category)
+
     return by_category
 
 
@@ -3506,6 +3511,8 @@ RISK_DEPRIO_INT = ("mirror_near_camera", "dark_opening_centre", "busy_clutter", 
 RISK_EXTERIOR_CATS = ("exterior", "facade", "outdoor", "garden", "balcony", "terrace", "outdoor_early", "outdoor_late")
 RISK_MIN_ROOMS = 3
 RISK_CHECK_PER_CATEGORY = 6     # the same pool the ranking compares
+RISK_CLEAN_TARGET = 2           # 2026-12-10 (Michele: "controlla solo le foto che rimangono"): the walk of a room stops at this many safe photos
+RISK_HEAD_DEPTH = 2             # after order_distinct_views, the first photos of every room (what a room uses) are always checked; a deeper backfill pick is checked when taken
 RISK_MODEL = os.environ.get("PVS_RISK_MODEL", "claude-sonnet-5-5")   # the model the checklist was measured with (exp_director.MODEL)
 
 
@@ -3577,24 +3584,33 @@ def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool =
         return {"enabled": False}
     describe = describe or _risk_checklist
     try:
-        items = [(cat, p) for cat, plist in by_category.items() for p in plist[:RISK_CHECK_PER_CATEGORY]]
-
-        def one(item):
-            try:
-                return describe(*item)
-            except Exception as e:
-                log.warning(f"[Scraper] Risk checklist failed for {item[0]}: {e}")
-                return None
+        # 2026-12-10 (Michele: "le domande aggiuntive sulle foto che rimangono"): each room is walked in ranked order and the walk stops at
+        # RISK_CLEAN_TARGET safe photos (not excluded, score 0, room feature not missing); the rest stays unchecked (p["risk_unchecked"]) and goes
+        # behind the checked ones. risk_vet_head checks any unchecked photo that still reaches the head of a room later. Rooms run in parallel.
+        def walk(cat_plist):
+            cat, plist = cat_plist
+            done, clean = [], 0
+            for p in plist[:RISK_CHECK_PER_CATEGORY]:
+                feat = _describe_risk(describe, cat, p)
+                done.append((cat, p, feat))
+                if feat and not p.get("risk_excluded") and not p.get("risk_score") and p.get("feature_visible") is not False:
+                    clean += 1
+                    if clean >= RISK_CLEAN_TARGET:
+                        break
+            return done
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=CLASSIFY_WORKERS) as ex:
-            results = list(ex.map(one, items))
-        for (cat, p), feat in zip(items, results):
-            excl, score = risk_of(feat, cat)
-            p["risk"] = {k: True for k in RISK_FLAGS if feat and feat.get(k)} if feat else None
-            p["risk_score"] = score
-            p["risk_excluded"] = bool(excl)
+            walked = [x for part in ex.map(walk, list(by_category.items())) for x in part]
+        items = [(c, p) for c, p, _f in walked]
+        results = [f for _c, _p, f in walked]
+        checked = {id(p) for _c, p in items}
+        for plist in by_category.values():
+            for p in plist:
+                p["risk_unchecked"] = id(p) not in checked
         summary = {"enabled": True, "described": sum(1 for r in results if r), "failed": sum(1 for r in results if not r),
-                   "excluded": sum(1 for _c, p in items if p.get("risk_excluded")), "rooms_skipped": [], "kept_risky": [], "moved": []}
+                   "excluded": sum(1 for _c, p in items if p.get("risk_excluded")),
+                   "unchecked": sum(1 for pl in by_category.values() for p in pl if p.get("risk_unchecked")),
+                   "rooms_skipped": [], "kept_risky": [], "moved": []}
         # Premium and the alternative-photo pool pass skip_rooms=False: the premium narration is written BEFORE its selection, and one room alone has no
         # "3 rooms" to keep (Opus review of block 221).
         all_excluded = [c for c, pl in by_category.items() if pl and all(p.get("risk_excluded") for p in pl)]
@@ -3619,7 +3635,7 @@ def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool =
                     p["risk_excluded"], p["risk_kept"] = False, True
                 summary["kept_risky"].append(cat)
             order = {id(p): i for i, p in enumerate(keep)}
-            keep.sort(key=lambda p: (p.get("feature_visible") is False, p.get("risk_score") or 0, order[id(p)]))
+            keep.sort(key=lambda p: (p.get("feature_visible") is False, bool(p.get("risk_unchecked")), p.get("risk_score") or 0, order[id(p)]))
             by_category[cat] = keep      # an excluded photo is not kept as a later candidate (it could be picked as a second photo of the room)
             if by_category[cat] and by_category[cat][0] is not first:
                 summary["moved"].append(cat)
@@ -3631,6 +3647,54 @@ def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool =
             for p in plist:
                 p["risk_excluded"] = False
         return {"enabled": True, "error": str(e)[:160]}
+
+
+def _describe_risk(describe, cat: str, p: dict):
+    """Checklist of one photo -> sets p["risk"], p["risk_score"], p["risk_excluded"], p["risk_unchecked"] = False; returns the checklist (None = failed,
+    the photo is kept with score None). The one place that turns a checklist into the photo's risk fields (walk and risk_vet_head)."""
+    try:
+        feat = describe(cat, p)
+    except Exception as e:
+        log.warning(f"[Scraper] Risk checklist failed for {cat}: {e}")
+        feat = None
+    excl, score = risk_of(feat, cat)
+    p["risk"] = {k: True for k in RISK_FLAGS if feat and feat.get(k)} if feat else None
+    p["risk_score"] = score
+    p["risk_excluded"] = bool(excl)
+    p["risk_unchecked"] = False
+    return feat
+
+
+def risk_vet_head(by_category: dict, describe=None, depth: int = RISK_HEAD_DEPTH) -> dict:
+    """After order_distinct_views (which can move a later photo up to second place): every photo in the first `depth` places of a room that the walk of
+    filter_risky_candidates left unchecked is checked now (cached per photo); one with people leaves the room and the next one moves up. Photos deeper
+    than `depth` stay unchecked, as photos beyond RISK_CHECK_PER_CATEGORY always were. Never raises."""
+    if not risk_selection_enabled():
+        return {"enabled": False}
+    describe = describe or _risk_checklist
+    summary = {"checked": 0, "excluded": 0}
+    try:
+        for cat, plist in by_category.items():
+            i = 0
+            while i < min(depth, len(plist)):
+                p = plist[i]
+                if p.get("risk_unchecked"):
+                    _describe_risk(describe, cat, p)
+                    summary["checked"] += 1
+                    if p.get("risk_excluded"):
+                        if not any(not x.get("risk_excluded") for x in plist if x is not p):
+                            p["risk_excluded"], p["risk_kept"] = False, True     # the room's last usable photo stays, as in filter_risky_candidates
+                        else:
+                            plist.pop(i)
+                            summary["excluded"] += 1
+                            continue
+                i += 1
+        if summary["checked"]:
+            log.info(f"[Scraper] Risk check of the room heads after the view order: {summary}")
+        return summary
+    except Exception as e:
+        log.warning(f"[Scraper] Risk check of the room heads failed: {e}")
+        return {"error": str(e)[:160]}
 
 
 def _room_feature_visible(cat: str, photo: dict, question: str):
@@ -3770,6 +3834,8 @@ def select_photos_for_scene_count(photos: list, scene_count: int) -> dict:
                 break
             already = len(selected[cat])
             available = by_category[cat]
+            if len(available) > already and available[already].get("risk_unchecked"):
+                risk_vet_head({cat: available}, depth=already + 1)    # 2026-12-10: a deeper photo is checked when the backfill takes it
             if len(available) > already:
                 selected[cat].append(available[already])
                 remaining -= 1
@@ -3848,6 +3914,8 @@ def select_photos_for_scene_count_premium(photos: list, scene_count: int) -> dic
                 break
             already = len(selected[cat])
             available = _expand_pool.get(cat, [])
+            if len(available) > already and available[already].get("risk_unchecked"):
+                risk_vet_head({cat: available}, depth=already + 1)    # 2026-12-10: a deeper photo is checked when taken
             if len(available) > already:
                 selected[cat].append(available[already])
                 remaining -= 1
@@ -3873,6 +3941,8 @@ def select_photos_for_scene_count_premium(photos: list, scene_count: int) -> dic
                 break
             already = len(selected[cat])
             available = _expand_pool.get(cat, by_category.get(cat, []))
+            if len(available) > already and available[already].get("risk_unchecked"):
+                risk_vet_head({cat: available}, depth=already + 1)    # 2026-12-10: a deeper photo is checked when taken
             if len(available) > already:
                 selected[cat].append(available[already])
                 remaining -= 1

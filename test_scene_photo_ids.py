@@ -86,8 +86,15 @@ if (real / "job_meta.json").exists():
     m = json.load(open(real / "job_meta.json"))
     got = [cp.image_file_for_scene(real, i, s.get("scene_id"), m.get("director_history")) for i, s in enumerate(m["scenes_config"])]
     hashes = [hashlib.md5(p.read_bytes()).hexdigest()[:8] if p else None for p in got]
-    check("I12 real 14d49346 (read only): 6 different photos, scene 4 = the photo its clip was made from (scene_002.jpg)",
-          None not in hashes and len(set(hashes)) == 6 and got[3].name == "scene_002.jpg", [p and p.name for p in got])
+    # 2026-12-10: independent of the current order (Michele swapped the bedrooms back): each scene = the photo its FIRST clip (scene_NNN.mp4) was made from
+    def first_clip_photo(sid):
+        for h in m.get("director_history") or []:
+            c = isinstance(h, dict) and h.get("scene_id") == sid and str(h.get("clip") or "")
+            if c and c.startswith("scene_"):
+                return hashlib.md5((real / "images" / (c[:-4] + ".jpg")).read_bytes()).hexdigest()[:8]
+    want = [first_clip_photo(s.get("scene_id")) for s in m["scenes_config"]]
+    check("I12 real 14d49346 (read only): 6 different photos, each scene = the photo its first clip was made from",
+          None not in hashes and len(set(hashes)) == 6 and hashes == want, ([p and p.name for p in got], hashes, want))
 else:
     print("SKIP I12 (real job not readable here)")
 
