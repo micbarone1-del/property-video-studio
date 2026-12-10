@@ -290,6 +290,7 @@ def calculate_actual_cost(
     used_models:      list = None,
     resolution:       str  = None,   # 2026-12-03 (block 156)
     actual_monthly_jobs: int = None, # 2026-12-03 (block 159): same rolling count as the estimate (was a fixed 34.79/20 = 1.74 EUR)
+    video_billed:     list = None,   # 2026-12-10 (block 204): per scene, False = no clip and no billed generation -> no video cost; None = all billed
 ) -> dict:
     """Calculates the actual cost after generation completes.
     used_models: per scene, the model that really made the clip (None where unknown) - 2026-10-26.
@@ -305,6 +306,8 @@ def calculate_actual_cost(
     ltx_clips   = 0
 
     for i, scene in enumerate(scenes_generated):
+        if video_billed is not None and i < len(video_billed) and not video_billed[i]:
+            continue
         model    = models_used[i] if i < len(models_used) else model_tier
         duration = int(scene.get("duration", 10))
 
@@ -332,7 +335,7 @@ def calculate_actual_cost(
 
     return {
         "type":          "actual",
-        "scenes":        n,
+        "scenes":        n if video_billed is None else sum(1 for i in range(n) if i >= len(video_billed) or video_billed[i]),   # clips priced (the label)
         "model_tier":    model_tier,
         "veo_clips":     veo_clips,
         "lyra_clips":    lyra_clips,

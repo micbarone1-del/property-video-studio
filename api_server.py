@@ -5248,6 +5248,13 @@ def _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
     # 2026-10-26: price each clip by the model that REALLY made it (sidecar), not by the tier name
     used_models = [clip_provenance.used_model_of(clip_provenance.clip_file_for_scene(JOBS_DIR / job_id, i, (sc or {}).get("scene_id")))
                    for i, sc in enumerate(scenes_config or [])]
+    # 2026-12-10 (block 204, 14d49346): a clip the provider never made is not priced, unless a billed generation was left behind (.lost.json)
+    _clips = JOBS_DIR / job_id / "clips"
+    video_billed = [bool(clip_provenance.clip_file_for_scene(JOBS_DIR / job_id, i, (sc or {}).get("scene_id"))
+                         or (_clips / f"scene_{i:03d}.mp4").exists()
+                         or clip_provenance.read_lost(_clips / f"scene_{i:03d}.mp4")
+                         or ((sc or {}).get("scene_id") and clip_provenance.read_lost(_clips / f"{sc['scene_id']}.mp4")))
+                    for i, sc in enumerate(scenes_config or [])]
     actual = calculate_actual_cost(
         scenes_config, models_used, audio_chars,
         do_upscale=do_upscale, do_vision_qc=enable_vision_qc,
@@ -5255,6 +5262,7 @@ def _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
         used_models=used_models,
         resolution=job_resolution(JOBS[job_id]),   # 2026-12-03 (block 156): priced at the job's resolution, not the current switch
         actual_monthly_jobs=_get_rolling_monthly_job_count(exclude_job=job_id),   # 2026-12-03 (blocks 159, 162): the same server share as the estimate; never itself twice
+        video_billed=video_billed,
     )
     JOBS[job_id]["cost_actual_raw"] = actual
     JOBS[job_id]["cost_actual"] = format_cost_display(actual, previous_reworks=JOBS[job_id].get("reworks", []))
