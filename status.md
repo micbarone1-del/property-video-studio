@@ -1875,3 +1875,9 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Partner path verified in production with a real listing and our test partner (job 0ad424d8, P1-P6 PASS, 8.95 EUR); verified on the fake instance by fake_partner_e2e (11/11), fake_webhook_fail (10/10), fake_idempotency (10/10). NOT verified with a real Relinx callback.
 - Delivery times now measured per step for every new job (`released_at`, `step_times`); one complete job so far.
 - Watermark exclusion seen working on real marks (18 of 18). Uploads over HTTPS up to 420 MB (nginx).
+
+## 2026-12-10 (DOC-2026-12-10j) - state at the end of the day
+- Production 5c49d38 (released 21:18 UTC, Michele ok, register 224): PR 53 photo bound to the scene id (released 13:59), PR 55 + 56 provisional risk criteria in the selection (people excluded; 4 interior and 4 exterior flags push a photo behind a safer one; a room with only people photos skipped while 3 environments and 6 usable photos remain; checklist only on the photos that can be used: measured -28% calls). NOT yet seen on a real job.
+- Tor di Quinto 14d49346: corrected narration delivered 14:09 UTC; Relinx did not re-download it (they had the first version); message to Relinx given to Michele (re-download from the same link). Relinx sent the listing again (f3c15388): auto-started, ~7-8 USD, scene 6 with white floating specks, NOT released (Michele).
+- Open PRs: 58 (DUPLICATE-HOLD, Opus reviewed, no blocker). Docs: this one.
+- Paid measurement data copied out of jobs/_test_scratch (/home/pvsdev/data_keep/risk_measure_2026-12-10).
