@@ -1,3 +1,4 @@
+import re
 """2026-10-12: text sent to TTS must be SSML-safe ('&' in an agency name broke every job of that agency)."""
 import os, sys, types, tempfile, base64, json
 import xml.etree.ElementTree as ET
@@ -89,5 +90,16 @@ for src, want in (("Le unità variano da 1,5 vani a 4 vani.", "Le unità variano
                   ("Sono 3.5 locali.", "Sono 3 locali e mezzo."),
                   ("di 62,5 mq e 2,50 euro", "di 62,5 metri quadri e 2,50 euro")):
     check(f"U14 {src!r}", U(src) == want, U(src))
+# 2026-12-10 (register 217, tools/exp_tts_pause.py on the production voice: "1.5 ettari" = two ~0.5 s pauses): a point decimal goes to the voice
+# with the Italian comma, thousands untouched, "0,5 vani" -> "mezzo vano"
+for src, want in (("Il giardino misura 1.5 ettari.", "Il giardino misura 1,5 ettari."), ("Costa 3.5 milioni.", "Costa 3,5 milioni."),
+                  ("Sono 1.000 metri e 1.500 euro.", "Sono 1.000 metri e 1.500 euro."), ("Da 1.5 vani a 4 vani.", "Da un vano e mezzo a 4 vani."),
+                  ("Un monolocale di 0,5 vani.", "Un monolocale di mezzo vano.")):
+    check(f"U15 {src!r}", U(src) == want, U(src))
+import voice_generation as _vg, inspect as _in
+_src = _in.getsource(_vg.generate_speech)
+_pat = r"\.(?!(?<=\d\.)\d)"
+check("U16 generate_speech puts no pause after a point BETWEEN two digits (same expression tested here)",
+      _pat in _src and re.sub(_pat, "|", "Sono 1.000 metri. Poi 2.5 ettari. Fine.") == "Sono 1.000 metri| Poi 2.5 ettari| Fine|")
 print(f"RESULT: {'ALL PASS' if not fails else 'FAILURES'} ({total - len(fails)}/{total})")
 sys.exit(1 if fails else 0)
