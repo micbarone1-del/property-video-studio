@@ -2745,6 +2745,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             "selection_report": selection_report,
         })
         _save_job(job_id)
+        _AUTO_START_CHECKED.pop(job_id, None)   # 2026-12-10 (block 199 review): a check cached while the draft was rebuilt is stale
         await _send_new_partner_job_alert(job_id)
     except Exception as e:
         log.exception(f"[Relinx] Background job build failed for {job_id}")
@@ -2791,15 +2792,32 @@ async def rebuild_partner_draft(job_id: str, background_tasks: BackgroundTasks):
         now_iso = datetime.utcnow().isoformat()
         stamp = now_iso.replace(":", "").replace("-", "").split(".")[0]
         job_dir = JOBS_DIR / job_id
-        kept = []
-        for name, new_name in (("images", f"images_before_rebuild_{stamp}"), ("narration.mp3", f"narration_before_rebuild_{stamp}.mp3")):
-            src = job_dir / name
-            if src.exists():
-                src.rename(job_dir / new_name)   # renamed, never deleted
-                kept.append(new_name)
+        keep_dir = job_dir / f"before_rebuild_{stamp}"   # the whole old draft, moved here: nothing is deleted
+        kept, moved = [], []
+        try:
+            if job_dir.exists():
+                keep_dir.mkdir()
+                meta = job_dir / "job_meta.json"
+                if meta.exists():
+                    shutil.copy2(str(meta), str(keep_dir / "job_meta.json"))   # the old record: scenes, photos, narration, costs
+                    kept.append("job_meta.json")
+                for name in ("images", "narration.mp3"):
+                    if (job_dir / name).exists():
+                        (job_dir / name).rename(keep_dir / name)
+                        moved.append(name); kept.append(name)
+        except Exception as e:   # put back what was moved: the draft stays as it was
+            for name in moved:
+                try:
+                    (keep_dir / name).rename(job_dir / name)
+                except Exception:
+                    log.exception(f"[Job {job_id}] could not put back {name} after a failed rebuild start")
+            raise HTTPException(status_code=500, detail=f"The old draft could not be set aside, nothing changed: {str(e)[:200]}")
         job.setdefault("draft_rebuilds", []).append({
-            "at": now_iso, "kept_files": kept, "scenes": len(job.get("scenes_config") or []),
-            "narration_secs": job.get("narration_duration_secs"), "auto_start": job.get("auto_start")})
+            "at": now_iso, "kept_in": keep_dir.name if kept else None, "kept_files": kept, "scenes": len(job.get("scenes_config") or []),
+            "narration_secs": job.get("narration_duration_secs"), "auto_start": job.get("auto_start"),
+            "claude_usage": job.get("claude_usage"), "cost_estimate": job.get("cost_estimate")})
+        for k in ("narration_text", "narration_path", "narration_duration_secs", "timeline", "scene_facts", "selection_report"):
+            job.pop(k, None)   # kept in the copied job_meta.json; a failed rebuild must not show the old narration as current
         for k in ("auto_start", "failure_code", "failure_reason", "failure_public_message"):
             job.pop(k, None)
         job.update({"status": "queued", "progress": 0, "scenes_config": [], "total_scenes": 0,

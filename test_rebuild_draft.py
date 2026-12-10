@@ -1,7 +1,7 @@
 """REBUILD-DRAFT (2026-12-10, register block 199): "Ricostruisci bozza" builds a Relinx draft again from the request Relinx already sent.
 The real endpoint and the real request models are cut out of api_server.py and run with stand-ins (no server, no network, no cost).
 Run with the venv (pydantic): venv/bin/python test_rebuild_draft.py"""
-import os, sys, ast, asyncio, tempfile, types, json, copy
+import os, sys, ast, asyncio, tempfile, types, json, copy, shutil
 from pathlib import Path
 from datetime import datetime
 from pydantic import BaseModel
@@ -36,7 +36,7 @@ def acquire(jid, op):
     if jid in LOCKS: return False
     LOCKS.add(jid); return True
 AGENCIES = {"ag1": {"agency_id": "ag1", "name": "Agenzia Uno"}}
-ns = dict(BaseModel=BaseModel, HTTPException=HTTPException, log=Log(), JOBS=JOBS, JOBS_DIR=tmp, datetime=datetime,
+ns = dict(BaseModel=BaseModel, shutil=shutil, HTTPException=HTTPException, log=Log(), JOBS=JOBS, JOBS_DIR=tmp, datetime=datetime,
           _AUTO_START_CHECKED=CHECKED, _acquire_job_lock=acquire, _release_job_lock=lambda j: LOCKS.discard(j),
           _job_lock_status=lambda j: {"operation": "test"}, _save_job=lambda j: SAVED.append(j),
           _build_relinx_job_in_background=_build_relinx_job_in_background, BackgroundTasks=BG,
@@ -49,9 +49,12 @@ PAYLOAD = {"external_ref": "crm-1", "agency_name": "Agenzia Uno", "description":
 def make(jid, **kw):
     j = {"status": "draft", "source": "relinx", "external_ref": "crm-1", "agency_id": "ag1", "partner_payload": copy.deepcopy(PAYLOAD),
          "scenes_config": [{"category": c} for c in ("exterior", "living", "bathrooms", "exterior")], "narration_duration_secs": 30.2,
-         "auto_start": {"state": "refused", "reason": "C3"}, "failure_code": "old", "message": "old"}
+         "auto_start": {"state": "refused", "reason": "C3"}, "failure_code": "old", "message": "old",
+         "narration_text": "vecchia", "narration_path": "x/narration.mp3", "timeline": [1], "scene_facts": [1], "selection_report": {"a": 1},
+         "claude_usage": {"cost_eur": 0.12}, "cost_estimate": {"total": 5}}
     j.update(kw); JOBS[jid] = j
     d = tmp / jid; (d / "images").mkdir(parents=True)
+    (d / "job_meta.json").write_text(json.dumps({"old": True}))
     for i in range(4): (d / "images" / f"scene_{i:03d}.jpg").write_bytes(b"img%d" % i)
     (d / "narration.mp3").write_bytes(b"mp3")
     return j
@@ -108,24 +111,45 @@ check("R12 the old refusal and failure fields are gone, the cached auto-start ch
       "auto_start" not in j and "failure_code" not in j and "ok1" not in CHECKED)
 check("R13 the old draft scenes are cleared (the page does not show them while it rebuilds)", j["scenes_config"] == [] and j["total_scenes"] == 0)
 after = files("ok1")
-check("R14 NOTHING is deleted: every old file is still there, same content, only renamed",
-      len(after) == len(before) and sorted(x.split(":")[1] for x in after) == sorted(x.split(":")[1] for x in before)
-      and not (tmp / "ok1" / "images").exists() and not (tmp / "ok1" / "narration.mp3").exists(), after)
+kd = [p for p in (tmp / "ok1").iterdir() if p.name.startswith("before_rebuild_")]
+check("R14 NOTHING is deleted: the old images, narration and job_meta.json are all in before_rebuild_<time>, same content",
+      len(kd) == 1 and not (tmp / "ok1" / "images").exists() and not (tmp / "ok1" / "narration.mp3").exists()
+      and sorted(x.split(":", 1)[1] for x in before) == sorted(x.split(":", 1)[1] for x in after if x.startswith("before_rebuild_"))
+      and (kd[0] / "job_meta.json").exists() and len(list((kd[0] / "images").iterdir())) == 4, after)
 h = j.get("draft_rebuilds") or []
-check("R15 the history keeps a summary of the old draft", len(h) == 1 and h[0]["scenes"] == 4 and h[0]["narration_secs"] == 30.2
-      and h[0]["auto_start"]["state"] == "refused" and len(h[0]["kept_files"]) == 2 and r["kept_files"] == h[0]["kept_files"])
+check("R15 the history keeps a summary of the old draft, its costs and where it was kept", len(h) == 1 and h[0]["scenes"] == 4 and h[0]["narration_secs"] == 30.2
+      and h[0]["auto_start"]["state"] == "refused" and h[0]["kept_in"] == kd[0].name and h[0]["claude_usage"] == {"cost_eur": 0.12}
+      and sorted(h[0]["kept_files"]) == ["images", "job_meta.json", "narration.mp3"] and r["kept_files"] == h[0]["kept_files"])
+check("R15b the old narration is no longer shown as current (a failed rebuild would show nothing stale)",
+      not any(k in j for k in ("narration_text", "narration_path", "narration_duration_secs", "timeline", "scene_facts", "selection_report")))
 check("R16 the lock is released and the job saved", "ok1" not in LOCKS and "ok1" in SAVED)
 check("R17 the stored request itself is unchanged", j["partner_payload"] == PAYLOAD)
 _, bg2, e2 = call("ok1")
 check("R18 while it rebuilds (queued) a second press is refused", e2 and e2.status_code == 400 and not bg2.tasks)
 
-j2 = make("nofiles"); import shutil; shutil.rmtree(tmp / "nofiles")   # scratch folder of this test only
+j2 = make("nofiles"); shutil.rmtree(tmp / "nofiles")   # scratch folder of this test only
 r, bg, e = call("nofiles")
-check("R19 a draft without files on disk is still rebuilt (nothing to rename)", e is None and r["kept_files"] == [] and len(bg.tasks) == 1)
+check("R19 a draft without files on disk is still rebuilt (nothing to set aside)", e is None and r["kept_files"] == [] and len(bg.tasks) == 1)
+
+# a move that fails half way: what was moved goes back, the draft stays as it was, nothing is started
+j3 = make("half"); before = files("half")
+real_rename = Path.rename
+def bad_rename(self, target):
+    if self.name == "narration.mp3" and "before_rebuild_" in str(target): raise OSError("disk says no")
+    return real_rename(self, target)
+Path.rename = bad_rename
+r, bg, e = call("half")
+Path.rename = real_rename
+check("R24 a failed move puts back what was moved: the draft is unchanged, nothing started, lock released",
+      e and e.status_code == 500 and not bg.tasks and j3["status"] == "draft" and (tmp / "half" / "images").exists()
+      and (tmp / "half" / "narration.mp3").exists() and j3.get("auto_start") and "half" not in LOCKS
+      and sorted(x.split(":", 1)[1] for x in files("half") if not x.startswith("before_rebuild_")) == sorted(x.split(":", 1)[1] for x in before))
 
 # the builder: on a photo gap / portrait photos it removes only the photos it just downloaded, never the job folder
 b = cut("_build_relinx_job_in_background")
 check("R20 the builder never removes the whole job folder any more", "rmtree(str(job_dir)" not in b and b.count("rmtree(str(img_dir)") == 2)
+check("R20b the builder drops the cached auto-start check when the new draft is saved",
+      b.index("_AUTO_START_CHECKED.pop(job_id, None)") > b.index('"status": "draft"') and b.index("_AUTO_START_CHECKED.pop(job_id, None)") < b.index("_send_new_partner_job_alert"))
 check("R21 one builder: rebuild and new partner job call the same function",
       SRC.count("async def _build_relinx_job_in_background") == 1 and SRC.count("add_task(_build_relinx_job_in_background") == 2)
 st = cut("operator_status")

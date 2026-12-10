@@ -121,7 +121,7 @@ async function releaseJob(id) {
 }
 // 2026-12-10 (block 199): a Relinx draft built again from the request Relinx already sent, with the current code (same job, same external_ref)
 async function rebuildDraft(id) {
-  if (!confirm('Ricostruire questa bozza da capo con il codice attuale, dalla richiesta gia\' inviata da Relinx? Foto, narrazione e scene vengono rifatte (pochi centesimi); poi l\'avvio automatico decide come per ogni bozza. I file della bozza vecchia restano nella cartella del job.')) return;
+  if (!confirm('Ricostruire questa bozza da capo con il codice attuale, dalla richiesta gia\' inviata da Relinx? Foto, narrazione e scene vengono rifatte (pochi centesimi); poi l\'avvio automatico decide come per ogni bozza. Se l\'annuncio non passa i controlli, Relinx riceve "rifiutato". I file della bozza vecchia restano nella cartella del job.')) return;
   try { const r = await fetch('/jobs/' + id + '/rebuild-draft', { method: 'POST', headers: { 'X-Access-Key': getKey() } }); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160)); load(); }
   catch (e) { document.getElementById('err').textContent = 'Errore: ' + e.message; }
 }
