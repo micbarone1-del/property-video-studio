@@ -29,50 +29,12 @@ IN_USD_PER_M, OUT_USD_PER_M = 3.0, 15.0
 EST_USD_PER_PHOTO = 0.012
 MIN_SIDE = 3                    # fewer scenes than this on either side = weak evidence
 
-FLAGS = ("view_out_window", "sky_visible", "mirror_or_glass", "people_or_pets", "street_or_vehicles", "water_plants_curtains",
-         "far_background", "long_depth", "tight_space", "low_light", "busy_clutter", "strong_wide_angle", "empty_room", "complex_architecture",
-         # 2026-12-09, PREV-1 round 7 scene 7 (bd033576, Michele: "dedurre criteri di scarto"): hazards seen on the photo that bred the bad clips
-         "dark_opening_centre", "thin_object_near", "looking_up", "several_depth_layers",
-         # 2026-12-10 (14d49346 bathroom, Michele: "lo specchio la vedo rischiosa"): the broad mirror_or_glass flag is on almost every bathroom
-         "mirror_near_camera")
-
-PROMPT = """This is the source photo of one scene of a real-estate video. An AI video model will turn it into a 5 second clip with the camera gliding slowly forward, and it tends to INVENT things that are not in the photo (new rooms, buildings, people) or to drift (rotate, go backward).
-Describe the photo with this fixed checklist. Answer with JSON only, true/false for every flag, no extra keys except the three text fields:
-{{"view_out_window": a window, glass door or balcony opening that shows the OUTSIDE takes a clear part of the frame,
- "sky_visible": sky is visible,
- "mirror_or_glass": a mirror, glass shower or other reflective surface shows reflections,
- "people_or_pets": a person or an animal is visible (also in a reflection),
- "street_or_vehicles": a street, road, car or other vehicle is visible,
- "water_plants_curtains": things that can sway or flow: water, trees, plants, curtains, flags,
- "far_background": an open scene with a distant background (skyline, street, landscape, far building),
- "long_depth": a deep room or corridor whose far end is far from the camera,
- "tight_space": the camera is very close to walls or furniture, little free floor in front,
- "low_light": dark or low light,
- "busy_clutter": many small objects or a very busy scene,
- "strong_wide_angle": visible perspective stretching or distortion typical of a wide-angle lens,
- "empty_room": an empty room without furniture,
- "complex_architecture": many balconies, arches, repeated windows or several building parts (typical of a facade),
- "dark_opening_centre": a dark opening (garage ramp, open door, dark passage, tunnel) sits in the lower or central part of the frame,
- "thin_object_near": a thin tall object close to the camera (lamp post, pole, railing, tree trunk, column) stands at the side or in front,
- "looking_up": the camera points clearly upward (converging vertical lines, much ceiling or sky, building seen from below),
- "several_depth_layers": three or more clearly separate depth layers (near object, middle wall or building, far background),
- "mirror_near_camera": a LARGE mirror, mirrored door or mirrored wardrobe is close to the camera or fills a large part of the frame (a small mirror far away above a sink does not count),
- "dominant_subject": "what dominates the frame, 5 words max",
- "camera_height": "eye" or "high" or "low",
- "model_might_invent": "one short sentence: what a video model might invent beyond the edges of the frame"}}"""
+# 2026-12-10 (register 221): the checklist and the provisional rules now live in production (listing_scraper); this tool uses the same definitions.
+from listing_scraper import RISK_FLAGS as FLAGS, RISK_PROMPT as PROMPT, risk_clean as clean, risk_of   # noqa: E402
 
 
 def spend_usd(usage: dict) -> float:
     return round((usage.get("in", 0) * IN_USD_PER_M + usage.get("out", 0) * OUT_USD_PER_M) / 1e6, 3)
-
-
-def clean(r: dict) -> dict:
-    """Keeps the checklist only: every flag as a real bool (missing = False), the text fields as short strings."""
-    out = {k: (r.get(k) is True or str(r.get(k)).lower() == "true") for k in FLAGS}
-    out["dominant_subject"] = str(r.get("dominant_subject") or "")[:60]
-    out["camera_height"] = str(r.get("camera_height") or "")[:10]
-    out["model_might_invent"] = str(r.get("model_might_invent") or "")[:160]
-    return out
 
 
 def scene_cases() -> list:
@@ -197,11 +159,7 @@ def report():
 # ── 2026-12-10 (register 209): candidate photos of past listings, provisional rules ─────────────────────────────────────────────────────────────
 # Provisional rules from the data to date (register 207, Michele 2026-12-10). EXCLUDE = the photo is not used; an interior room whose photos are all excluded is
 # skipped when the video keeps at least MIN_ROOMS rooms. DEPRIORITIZE = each flag adds to a risk score; the pick is the lowest score, production order breaks ties.
-EXCLUDE_ALL = ("people_or_pets",)
-DEPRIO_EXT = ("street_or_vehicles", "far_background", "several_depth_layers", "thin_object_near")
-DEPRIO_INT = ("mirror_near_camera", "dark_opening_centre", "busy_clutter", "several_depth_layers")
-EXTERIOR_CATS = ("exterior", "facade", "outdoor", "garden", "balcony", "terrace")
-MIN_ROOMS = 3
+from listing_scraper import RISK_EXCLUDE_ALL as EXCLUDE_ALL, RISK_DEPRIO_EXT as DEPRIO_EXT, RISK_DEPRIO_INT as DEPRIO_INT, RISK_EXTERIOR_CATS as EXTERIOR_CATS, RISK_MIN_ROOMS as MIN_ROOMS   # noqa: E402
 
 
 def cand_listings(n, jobs_dir=None):
@@ -290,15 +248,6 @@ def cand(n, cap, go):
     print(f"saved {len(data['photos'])} photos, {len(data['jobs'])} listings in {CAND_FILE}; spent about {spend_usd(usage)} USD")
     ev.add_spend(spend_usd(usage), "exp_risk_features cand")
     return 0
-
-
-def risk_of(feat, cat):
-    """-> (excluded, score) for one candidate photo under the provisional rules."""
-    if not feat or feat.get("unavailable"):
-        return (False, None)
-    excl = any(feat.get(k) for k in EXCLUDE_ALL)
-    flags = DEPRIO_EXT if cat in EXTERIOR_CATS else DEPRIO_INT
-    return (excl, sum(1 for k in flags if feat.get(k)))
 
 
 def simulate(data):
