@@ -3600,7 +3600,10 @@ def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool =
         all_excluded = [c for c, pl in by_category.items() if pl and all(p.get("risk_excluded") for p in pl)]
         with_photos = [c for c, pl in by_category.items() if pl]
         can_skip = [c for c in all_excluded if c not in RISK_EXTERIOR_CATS]
-        skip = can_skip if skip_rooms and len(with_photos) - len(can_skip) >= RISK_MIN_ROOMS else []
+        left_photos = sum(len(by_category[c]) for c in with_photos if c not in can_skip)
+        # Opus review of block 222: also the PHOTOS left must still fill a full standard video, or the narration asks for more scenes than there are
+        # photos and the job fails (Relinx: insufficient_photos) where today it is made with the risky room
+        skip = can_skip if skip_rooms and len(with_photos) - len(can_skip) >= RISK_MIN_ROOMS and left_photos >= STANDARD_SCENES else []
         for cat, plist in by_category.items():
             if not plist:
                 continue
@@ -3624,6 +3627,9 @@ def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool =
         return summary
     except Exception as e:
         log.warning(f"[Scraper] Risk criteria failed as a whole (selection unchanged): {e}")
+        for plist in by_category.values():       # a half-done pass must not leave a room in the pool that the narration's room order drops
+            for p in plist:
+                p["risk_excluded"] = False
         return {"enabled": True, "error": str(e)[:160]}
 
 

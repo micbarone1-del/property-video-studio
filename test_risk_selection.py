@@ -28,8 +28,16 @@ bc = {"living": [P("living", "l1", people_or_pets=True), P("living", "l2", busy_
 ls.filter_risky_candidates(bc, describe=describe)
 check("R5 a photo with people leaves the pool even when it ranked first", names(bc)["living"] == ["l2"] and bc["living"][0]["risk_excluded"] is False)
 
+# R7c (Opus review of block 222): skipping must leave enough photos for a full standard video
+bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "kitchen": [P("kitchen", "k1")], "bedrooms": [P("bedrooms", "r1")],
+      "bathrooms": [P("bathrooms", "b1", people_or_pets=True), P("bathrooms", "b2", people_or_pets=True)]}
+s = ls.filter_risky_candidates(bc, describe=describe, skip_rooms=True)
+check("R7c 4 photos would be left (fewer than a 6-scene video): the room is kept, the job is not failed for missing photos",
+      names(bc)["bathrooms"] == ["b1", "b2"] and s["rooms_skipped"] == [] and s["kept_risky"] == ["bathrooms"], s)
+
 # R6-R9: skipping a room (phase 2, Michele: "3 ambienti compresi esterni"), only in the standard selection (skip_rooms)
-bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "kitchen": [P("kitchen", "k1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
+bc = {"exterior": [P("exterior", "e1"), P("exterior", "e2")], "living": [P("living", "l1"), P("living", "l2")], "kitchen": [P("kitchen", "k1"), P("kitchen", "k2")],
+      "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
 s = ls.filter_risky_candidates(bc, describe=describe, skip_rooms=True)
 check("R6 an interior room with only excluded photos is skipped when 3 environments (exterior included) remain", bc["bathrooms"] == [] and s["rooms_skipped"] == ["bathrooms"], s)
 bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
