@@ -116,10 +116,18 @@ def freeze_ids(job_dir, scenes_config):
     import shutil
     job_dir = Path(job_dir)
     done = []
+    positions_true = legacy_allowed(job_dir)   # 2026-12-10 (block 219): only the FIRST freeze may trust positions for the photos
     for i, sc in enumerate(scenes_config or []):
         sid = (sc or {}).get("scene_id")
         if not sid:
             continue
+        if positions_true and not any((job_dir / "images" / f"{sid}{e}").exists() for e in IMAGE_EXTS):
+            for e in IMAGE_EXTS:   # the original photo follows its scene too (job 14d49346: after a swap two cards showed the same photo)
+                src = job_dir / "images" / f"scene_{i:03d}{e}"
+                if src.exists():
+                    shutil.copy2(str(src), str(job_dir / "images" / f"{sid}{e}"))
+                    done.append(f"{sid}{e}")
+                    break
         for sub, ext in (("clips", ".mp4"), ("audio", ".mp3")):
             dst = job_dir / sub / f"{sid}{ext}"
             src = job_dir / sub / f"scene_{i:03d}{ext}"
@@ -144,6 +152,39 @@ def clip_file_for_scene(job_dir, scene_index, scene_id=None):
         return None
     p = clips / f"scene_{int(scene_index):03d}.mp4"
     return p if p.exists() else None
+
+
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def image_file_for_scene(job_dir, scene_index, scene_id=None, director_history=None):
+    """2026-12-10 (block 219): the ONE resolver for 'which file is this scene's ORIGINAL photo'. Same rule as the clips:
+    the scene_id file first; the photo saved by position (scene_NNN) only while the scene order never changed. On a job
+    already frozen before photos were bound (14d49346), the position the scene had when its first clip was made
+    (director_history: scene_id + scene_NNN.mp4) is still true. Otherwise None: no photo is better than another scene's photo."""
+    images = Path(job_dir) / "images"
+    if scene_id:
+        for e in IMAGE_EXTS:
+            p = images / f"{scene_id}{e}"
+            if p.exists():
+                return p
+    if legacy_allowed(job_dir):
+        idx = int(scene_index)
+    else:
+        import re
+        idx = None
+        for h in (director_history or []):
+            m = re.fullmatch(r"scene_(\d{3})\.mp4", str((h or {}).get("clip") or ""))
+            if scene_id and m and (h or {}).get("scene_id") == scene_id:
+                idx = int(m.group(1))
+                break
+        if idx is None:
+            return None
+    for e in IMAGE_EXTS:
+        p = images / f"scene_{idx:03d}{e}"
+        if p.exists():
+            return p
+    return None
 
 
 def summarize(job_dir, scenes_config, resolution=None):   # resolution: the job's (2026-12-03, block 156); None = instance

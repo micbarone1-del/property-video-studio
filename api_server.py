@@ -681,16 +681,14 @@ def _pipeline_kwargs(job_id: str) -> dict:
     job_dir = JOBS_DIR / job_id
     scenes_config = job.get("scenes_config", [])
     image_paths = []
-    for scene in scenes_config:
-        sid = scene.get("scene_id")
-        for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-            candidate = job_dir / "images" / f"{sid}{ext}"
-            if candidate.exists():
-                image_paths.append(str(candidate))
-                break
+    import clip_provenance as _cp
+    for idx, scene in enumerate(scenes_config):
+        # 2026-12-10 (block 219): the shared resolver; after a reorder the position no longer says whose photo it is
+        p = _cp.image_file_for_scene(job_dir, idx, scene.get("scene_id"), job.get("director_history"))
+        if p is not None:
+            image_paths.append(str(p))
         else:
-            # Fallback to old index-based naming for the same scene
-            idx = scenes_config.index(scene)
+            log.warning(f"[Job {job_id}] scene {idx + 1}: no photo of its own found (scene order changed); old by-position file used")
             for ext in [".jpg", ".jpeg", ".png", ".webp"]:
                 candidate = job_dir / "images" / f"scene_{idx:03d}{ext}"
                 if candidate.exists():
@@ -2974,15 +2972,16 @@ def get_scene_image(job_id: str, scene_index: int):
     # Original upload FIRST — enhanced version only as last-resort fallback
     candidates = []
     # 2026-10-09: current jobs store originals as images/<scene_id>.<ext>, not scene_NNN.<ext>
+    # 2026-12-10 (block 219): one shared resolver; once the scene order changed, a by-position file may be ANOTHER scene's photo
+    import clip_provenance as _cp
     scenes_cfg = JOBS[job_id].get("scenes_config", [])
     sid = scenes_cfg[scene_index].get("scene_id") if 0 <= scene_index < len(scenes_cfg) else None
-    if sid:
-        for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-            candidates.append(job_dir / "images" / f"{sid}{ext}")
-    for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-        candidates.append(job_dir / "images" / f"scene_{scene_index:03d}{ext}")
-    candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced.jpg")
-    candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced_lit.jpg")
+    own = _cp.image_file_for_scene(job_dir, scene_index, sid, JOBS[job_id].get("director_history"))
+    if own is not None:
+        candidates.append(own)
+    if _cp.legacy_allowed(job_dir):
+        candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced.jpg")
+        candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced_lit.jpg")
 
 
     for path in candidates:
