@@ -60,8 +60,11 @@ chk("B14 direct approval only when nothing else is pending (no reject, no missin
 chk("B14b with a reject or a missing clip the approval is applied once, inside the rework branch",
     _gate.count("await _apply_auto_approval(job_id, _cleared, qc_results)") == 2
     and _gate.index("if _cleared:\n                    await _apply_auto_approval") > _gate.index('if _ap["scene_ids"] and _acquire_job_lock'))
-chk("B14c missing clip + minor flags already cleared -> the missing clip is redone", ar.plan({}, [], [], [], [2], sc, ok)["scene_ids"] == ["s2"])
-chk("B14d missing clip + flags NOT approvable (passed on) -> stop for the operator", ar.plan({}, [], [], [1], [2], sc, ok)["scene_ids"] == [])
+chk("B14e after the approval in the rework branch the approved flags leave awaiting_scenes",
+    "_awaiting_payload(rejected_scenes, [], failed_scenes)" in _gate
+    and _gate.index("_awaiting_payload(rejected_scenes, [], failed_scenes)") > _gate.index("if _cleared:\n                    await _apply_auto_approval"))
+chk("B14c planner only: missing clip with the flags already cleared by the gate (passed as []) -> redone", ar.plan({}, [], [], [], [2], sc, ok)["scene_ids"] == ["s2"])
+chk("B14d planner only: missing clip with flags the gate could not clear (passed on) -> stop for the operator", ar.plan({}, [], [], [1], [2], sc, ok)["scene_ids"] == [])
 chk("B15 rework QC gate: minor flags left after a rework are auto-approved, then reassembly",
     "_arq.approvable_flags(job.get(\"qc_results\") or [], qc[\"flagged\"])" in src and "if not qc[\"rejected\"] and qc[\"flagged\"]:" in src)
 chk("B16 auto-approval record merges, does not overwrite", "_prev + _ar.review_record" in src)

@@ -1172,4 +1172,5 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - Partner effect: none (the job stays "processing" during the rework).
 - Tests: test_auto_rework.py B13-B14d (wiring, approval applied once, plan with missing clip and cleared/not cleared flags), FAILS 0; test_failed_clips, test_rework_stop, test_rework_safety, test_alt_photo_rework, test_rework_qc, test_scene_rework PASS.
 - FMEA: PROPOSED row, no score: a missing clip redone while a flagged scene the operator would have refused is approved by the system (same risk as today's auto-approval without a missing clip; listed for later review).
+- Review (block 203): also widens rejected + missing + minor flags to an automatic rework; approved flags removed from awaiting_scenes in the rework branch (B14e).
 - LIMITS: the gate is checked by source wiring and by the pure planner, not by running run_pipeline (no fake run of a Luma time-out).

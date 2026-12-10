@@ -5596,6 +5596,7 @@ async def run_pipeline(
             if _ap["scene_ids"] and _acquire_job_lock(job_id, f"Auto rework {len(_ap['scene_ids'])} scene(s)"):
                 if _cleared:
                     await _apply_auto_approval(job_id, _cleared, qc_results)
+                    JOBS[job_id]["awaiting_scenes"] = _awaiting_payload(rejected_scenes, [], failed_scenes)   # 2026-12-10 (block 203): approved flags no longer listed as waiting
                 JOBS[job_id].setdefault("auto_reworked", []).extend(_ap["scene_ids"])
                 JOBS[job_id].update({"status": "running", "progress": 76,
                                      "message": f"Rework automatico (misura): {', '.join(_ap['scene_ids'])}"})

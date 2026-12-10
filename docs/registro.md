@@ -1117,3 +1117,10 @@ Search:
 - Missing clip retries inside a rework: PVS_REWORK_NOGEN_RETRIES (status.md 1535); a rework that again gives no clip does not count.
 Change (one shared path, no new function/switch/constant): (1) compute `_cleared` also when a clip is missing; (2) the direct approval block also requires no missing clip (`and not failed_scenes`), so with a missing clip the approval is applied once, inside the rework branch, exactly like the rejected case. If the plan refuses (budget, already redone) the job stops as today with the flags still open for the operator.
 Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per scene, under the existing rework budget. Relinx: nothing visible (the job stays "processing" during the rework, as for a rejected scene).
+
+## Block 203 - 2026-12-10 - AUTO-REDO-MISSING: review (new sub-agent) and fixes
+- Review of register-201..61de998: no blocker. Checked every combination at the gate: approval never applied twice; flags not approvable -> stop as before; plan refused -> nothing approved, flags stay for the operator; after the rework a clip still missing parks the job ({failed:[i]}, _MissingClips), never an assembly without a clip; no loop.
+- Widening not named in block 202 (now stated): with a REJECTED scene + a missing clip + minor approvable flags the system now also reworks both and approves the flags (before: stop for the operator).
+- Cost: a missing clip can be tried up to 1 + PVS_REWORK_NOGEN_RETRIES (default 2) times, as in the existing "missing clip only" path; lost billed generations are recorded.
+- Fixed: after the approval in the rework branch, awaiting_scenes is rebuilt without the approved flags (they were still listed as "flagged" during the rework and after a crash park); auto_rework.py docstring updated; tests B14c/B14d renamed "planner only", B14e added. test_auto_rework FAILS 0, test_failed_clips 20/20, test_rework_stop PASS.
+- Open, minor: if the clip is still missing after the retries the operator gets "scene auto-approvate, il video prosegue" and then "clip mancanti".

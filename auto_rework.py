@@ -3,7 +3,8 @@ Pure planning only: decides whether the QC gate may send scenes to the ONE share
 rework runner (_run_redo) instead of pausing for the operator. It never runs anything.
 Scope: every REJECTED scene (measured geometry rule OR the existing clip QC, e.g. invented structure).
 Widened 2026-11-06: in production 7 of 9 rejects were confirmed by the operator's own redo (22% approved), and a rework costs ~1.1 EUR.
-Flagged scenes are cleared first by auto_rework.approvable_flags (or keep the pause); failed (no clip) always keep it.
+Flagged scenes are cleared first by auto_rework.approvable_flags (or keep the pause). A clip not generated is redone once like a reject
+(2026-11-11), also when the other stops are minor flags the system approves (2026-12-10, register 202-203).
 One automatic rework per scene (job['auto_reworked']); if the reworked clip is
 still rejected the shared rework QC gate parks the job for the operator."""
 import os
