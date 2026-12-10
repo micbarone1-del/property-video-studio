@@ -49,12 +49,32 @@ check("I9 freezing that job again does NOT copy the wrong by-position photo", no
 check("I10 history entries made later under the scene_id name are ignored (only scene_NNN.mp4 says the position)",
       cp.image_file_for_scene(d, 2, "sc_3", [{"scene_id": "sc_3", "clip": "sc_3.mp4"}]) is None)
 
+# I13-I15: the rework (Rifai scena / automatic rework / QC of a redone scene) uses the same resolver
+import scene_rework as sr
+d, cfg, h = job()
+(d / "clips" / cp.FROZEN_MARKER).write_text("frozen\n")
+p = sr.find_source_image(d, "sc_3", 2, None, h)
+check("I13 frozen job, swapped, rework of scene 3 (sc_3): its OWN photo (photo3), not the one at its new position", img(p) == "photo3", p)
+check("I14 ...and the by-position photo is NOT copied to sc_3.jpg on a frozen job (no wrong photo saved for good)", not (d / "images" / "sc_3.jpg").exists())
+check("I15 no history on a frozen job -> None (the rework reports a missing photo, no clip paid on another scene's photo)",
+      sr.find_source_image(d, "sc_3", 2, None, []) is None)
+d, cfg, h = job()
+p = sr.find_source_image(d, "sc_2", 2)
+check("I16 order never changed: as before, the photo is found by position and copied to the scene_id name", p.name == "sc_2.jpg" and img(p) == "photo2")
+
 # I11: both API users go through the resolver, no by-position photo lookup left before it
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_server.py")).read()
 pk = src[src.index("def _pipeline_kwargs"):src.index("return dict(", src.index("def _pipeline_kwargs"))]
 gi = src[src.index("def get_scene_image"):src.index("def _resolve_clip_path")]
 check("I11 _pipeline_kwargs and get_scene_image both use image_file_for_scene",
-      "image_file_for_scene" in pk and "image_file_for_scene" in gi and 'f"scene_{scene_index:03d}{ext}"' not in gi)
+      "image_file_for_scene" in pk and "image_file_for_scene" in gi and 'f"scene_{scene_index:03d}{ext}"' not in gi and 'scene_{idx:03d}' not in pk)
+rw = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene_rework.py")).read()
+check("I17 both rework callers pass the job history, find_source_image uses the shared resolver",
+      rw.count('job.get("director_history"))') == 2 and "image_file_for_scene" in rw)
+st = src[src.index("async def start_generation_for_draft"):]
+st = st[:st.index("background_tasks.add_task(run_pipeline")]
+check("I18 start refuses (400) when a scene has no photo of its own, instead of starting with a shifted photo list",
+      'len(_kw["image_paths"]) != len(_kw["scenes_config"])' in st)
 
 # I12: the real job 14d49346 (READ ONLY): every scene card resolves to a different photo, scene 4 to its own
 real = Path(os.environ.get("PVS_JOBS_DIR", "/var/www/property-video-studio/jobs")) / "14d49346"

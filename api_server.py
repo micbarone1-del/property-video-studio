@@ -685,15 +685,10 @@ def _pipeline_kwargs(job_id: str) -> dict:
     for idx, scene in enumerate(scenes_config):
         # 2026-12-10 (block 219): the shared resolver; after a reorder the position no longer says whose photo it is
         p = _cp.image_file_for_scene(job_dir, idx, scene.get("scene_id"), job.get("director_history"))
-        if p is not None:
-            image_paths.append(str(p))
-        else:
-            log.warning(f"[Job {job_id}] scene {idx + 1}: no photo of its own found (scene order changed); old by-position file used")
-            for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-                candidate = job_dir / "images" / f"scene_{idx:03d}{ext}"
-                if candidate.exists():
-                    image_paths.append(str(candidate))
-                    break
+        if p is None:   # never another scene's photo: the list comes out shorter and both callers refuse to start (400)
+            log.warning(f"[Job {job_id}] scene {idx + 1}: photo of this scene not found")
+            continue
+        image_paths.append(str(p))
     return dict(
         job_id=job_id,
         job_dir=job_dir,
@@ -1367,13 +1362,17 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
             log.warning(f"[Job {job_id}] estimate not recomputed for {_chosen_res}: {e}")
     elif _chosen_res:
         job["luma_resolution"] = _chosen_res
+    _kw = _pipeline_kwargs(job_id)   # 2026-12-10 (block 219): a scene without its own photo stops the start, as resume does
+    if len(_kw["image_paths"]) != len(_kw["scenes_config"]):
+        _release_job_lock(job_id)
+        raise HTTPException(status_code=400, detail="Foto mancanti: una scena non ha la sua foto, impossibile avviare")
     job["status"]  = "queued"
     job["message"] = "Generazione avviata"
     _save_job(job_id)
     _release_job_lock(job_id)  # run_pipeline manages its own lock internally via its update() calls
 
     # 2026-10-08: arguments come from the single shared helper (also used by resume-interrupted)
-    background_tasks.add_task(run_pipeline, **_pipeline_kwargs(job_id))
+    background_tasks.add_task(run_pipeline, **_kw)
 
 
     return {"job_id": job_id, "status": "queued"}
