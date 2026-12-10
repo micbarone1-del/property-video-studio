@@ -149,6 +149,20 @@ def spoken_units(text):
     # 2026-11-25 (Michele, real job da983c2e: '110,00 metri quadri' was read 'centodieci virgola zero zero'): a decimal part made only of zeros
     # (one or two digits: ',0' ',00' '.00') is never spoken. 'Exactly one or two zeros not followed by a digit' keeps '1.000' (thousands) and '2,50' intact.
     text = re.sub(r"(?<=\d)[.,]0{1,2}(?!\d)", "", text)
+    # 2026-12-10 (register 217, measured with tools/exp_tts_pause.py): a decimal written with a POINT ("1.5", "3.5 milioni") is given to the voice
+    # with the Italian comma; one or two digits after the point only, so thousands ("1.000", "1.500") are untouched
+    # not a time ("alle 10.30", "ore 9.15") nor a date ("12.10.2025": another point follows)
+    def _dec(m):
+        before = text[:m.start()].lower()
+        return m.group(0) if re.search(r"\b(?:ore|alle|dalle|fino alle)\s*$", before) else m.group(1) + "," + m.group(2)
+    text = re.sub(r"(?<![\d.])(\d+)\.(\d{1,2})(?![\d.])", _dec, text)
+    # 2026-12-10 (Michele, 14d49346: "1,5 [PAUSA] vani"): a half room is said the way an agent says it: "un vano e mezzo", "2 vani e mezzo"
+    # ("da 1,5 a 4 vani" -> "da un vano e mezzo a 4 vani"). Only ",5" / ".5" before vani / locali; other decimals unchanged.
+    def _half(n, noun):
+        sing = {"vani": "vano", "locali": "locale"}[noun]
+        return f"un {sing} e mezzo" if n == "1" else (f"mezzo {sing}" if n == "0" else f"{n} {noun} e mezzo")
+    text = re.sub(r"\b(\d+)[.,]5\s+(vani|locali)\b", lambda m: _half(m.group(1), m.group(2).lower()), text, flags=re.I)
+    text = re.sub(r"\b(\d+)[.,]5(\s+(?:a|e|o)\s+\d+\s+)(vani|locali)\b", lambda m: _half(m.group(1), m.group(3).lower()) + m.group(2) + m.group(3), text, flags=re.I)
     return text
 
 
@@ -249,7 +263,8 @@ def generate_speech(
 
     def add_breaks(segment):
         # Replace all periods with period + break
-        processed = segment.replace(".", "." + break_tag)
+        # 2026-12-10 (register 217, measured: "1.5 ettari" got two ~0.5 s pauses): never a pause after a point BETWEEN two digits ("1.000")
+        processed = re.sub(r"\.(?!(?<=\d\.)\d)", lambda m: "." + break_tag, segment)
         # Remove the break if it's at the very end of the string (ignoring whitespace)
         if processed.rstrip().endswith(break_tag.strip()):
             processed = processed[:processed.rfind(break_tag)]
