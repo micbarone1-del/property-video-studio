@@ -75,7 +75,8 @@ def main(argv):
             items.append(a)
     fails = 0
     for num in [i for i in items if i]:
-        j = job_for(num)
+        jdir = Path(lr.PROD_JOBS) / num   # 2026-12-10 (register 211): a job folder name also works (partner jobs have no listing number)
+        j = (None, jdir, json.loads((jdir / "job_meta.json").read_text(encoding="utf-8"))) if re.fullmatch(r"[0-9a-f]{8}", num) and (jdir / "job_meta.json").exists() else job_for(num)
         if not j:
             print("=== %s SALTATO: nessun job con le foto" % num, flush=True)
             continue
@@ -88,7 +89,8 @@ def main(argv):
         try:
             url = "http://127.0.0.1:38613/scene_%03d.jpg"
             photos = [{"url": url % i, "original_url": url % i} for i in range(len(seq))]
-            r = ls.generate_narration_and_derive_scenes(desc, "", "", m.get("voice_id"), False, "GIAL IMMOBILIARE", None, seq, photos)
+            agency = ((m.get("partner_payload") or {}).get("agency_name") if isinstance(m.get("partner_payload"), dict) else None) or "GIAL IMMOBILIARE"
+            r = ls.generate_narration_and_derive_scenes(desc, "", "", m.get("voice_id"), False, agency, None, seq, photos)
         finally:
             srv.terminate()
         text = r.get("narration_text") or ""
@@ -103,6 +105,7 @@ def main(argv):
         else:
             print("  PASS tutte le regole")
         print("  SCENE:", seq)
+        print("  PRIMA (testo del job):", m.get("narration_text"))
         print("  TESTO:", text, flush=True)
     print("TOTALE FAIL:", fails)
     return 1 if fails else 0
