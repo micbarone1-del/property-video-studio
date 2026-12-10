@@ -1179,4 +1179,5 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - Change (register block 204): `_record_actual_cost` passes `video_billed` (clip on disk, or a .lost.json billed generation) to `cost_tracker.calculate_actual_cost`; a scene with neither is not priced. Default None keeps the old behaviour for any other caller.
 - Tests: test_cost_billed.py C1-C11; test_infra_cost (window widened), test_cost_real_model, test_clip_qc, test_failed_clips PASS.
 - FMEA: PROPOSED row, no score: a generation billed by the provider with no .lost.json (time-out before the id came back) is now NOT priced: the cost may be ~0.37 EUR low per such case (before: always priced, also when not billed). Which one is right needs Luma's usage page.
-- LIMITS: not run on a real job; past job costs unchanged.
+- Review fixes (block 205): billed calls recorded also after a poll exception once Luma returned the id, and on a failed download; mask built from the run's own clip list (no stale files). Tests C1-C15.
+- LIMITS: not run on a real job; past job costs unchanged; a time-out before Luma returns an id is treated as not billed (UNVERIFIED).

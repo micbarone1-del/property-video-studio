@@ -5238,7 +5238,7 @@ async def run_redo_audio_only(job_id: str, scene_ids: list):
 
 
 def _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
-                        do_upscale, enable_vision_qc, model_tier):
+                        do_upscale, enable_vision_qc, model_tier, clip_paths=None):
     """Single place that computes and stores a job's actual generation cost
     (2026-10-09). Called when the pipeline pauses at the QC gate AND when it
     finishes without one -- before this, only the second path recorded it."""
@@ -5248,13 +5248,14 @@ def _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
     # 2026-10-26: price each clip by the model that REALLY made it (sidecar), not by the tier name
     used_models = [clip_provenance.used_model_of(clip_provenance.clip_file_for_scene(JOBS_DIR / job_id, i, (sc or {}).get("scene_id")))
                    for i, sc in enumerate(scenes_config or [])]
-    # 2026-12-10 (block 204, 14d49346): a clip the provider never made is not priced, unless a billed generation was left behind (.lost.json)
-    _clips = JOBS_DIR / job_id / "clips"
-    video_billed = [bool(clip_provenance.clip_file_for_scene(JOBS_DIR / job_id, i, (sc or {}).get("scene_id"))
-                         or (_clips / f"scene_{i:03d}.mp4").exists()
-                         or clip_provenance.read_lost(_clips / f"scene_{i:03d}.mp4")
-                         or ((sc or {}).get("scene_id") and clip_provenance.read_lost(_clips / f"{sc['scene_id']}.mp4")))
-                    for i, sc in enumerate(scenes_config or [])]
+    # 2026-12-10 (blocks 204-205, 14d49346): a clip this run did not make is not priced, unless a billed generation was left behind (.lost.json,
+    # written by video_generation next to the clip it was making). Built from THIS run's clip list, not by probing the folder (stale files).
+    video_billed = None
+    if clip_paths is not None:
+        _clips = JOBS_DIR / job_id / "clips"
+        video_billed = [bool((clip_paths[i] if i < len(clip_paths) else None) and Path(clip_paths[i]).exists())
+                        or bool(clip_provenance.read_lost(_clips / f"scene_{i:03d}.mp4"))
+                        for i in range(len(scenes_config or []))]
     actual = calculate_actual_cost(
         scenes_config, models_used, audio_chars,
         do_upscale=do_upscale, do_vision_qc=enable_vision_qc,
@@ -5611,7 +5612,7 @@ async def run_pipeline(
                 _save_job(job_id)
                 try:
                     _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
-                                        do_upscale, enable_vision_qc, model_tier)
+                                        do_upscale, enable_vision_qc, model_tier, clip_paths=video_clip_paths)
                 except Exception as e:
                     log.warning(f"[Job {job_id}] Could not record cost before auto rework (non-fatal): {e}")
                 log.info(f"[Job {job_id}] auto rework on measured reject: {_ap['scene_ids']}")
@@ -5639,7 +5640,7 @@ async def run_pipeline(
             # approved ended 'done' with NO cost recorded at all.
             try:
                 _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
-                                    do_upscale, enable_vision_qc, model_tier)
+                                    do_upscale, enable_vision_qc, model_tier, clip_paths=video_clip_paths)
                 _save_job(job_id)
             except Exception as e:
                 log.warning(f"[Job {job_id}] Could not record cost at the QC gate (non-fatal): {e}")
@@ -5664,7 +5665,7 @@ async def run_pipeline(
         # actually counted in the displayed total. Absent/0 for manual
         # jobs, which never call Claude at all.
         _record_actual_cost(job_id, scenes_config, models_used, audio_chars,
-                            do_upscale, enable_vision_qc, model_tier)
+                            do_upscale, enable_vision_qc, model_tier, clip_paths=video_clip_paths)
         _save_job(job_id)
 
 

@@ -791,6 +791,7 @@ def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_rat
     # doesn't match this API's six values.
     if aspect_ratio == "9:21":
         aspect_ratio = "9:16"
+    gen_id = None   # 2026-12-10 (block 205): known once Luma accepted the generation (billed from then on)
     try:
         log.info(f"[VideoGen] Luma Ray 3.2 DIRECT (Agents API) -- {luma_dur} (requested {duration}s) at 1080p SDR")
         resp = requests.post(
@@ -860,7 +861,9 @@ def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_rat
         _LUMA_STATE.lost_generation = {"id": gen_id, "reason": "timeout", "waited_secs": waited}
         return None
     except Exception as e:
-        log.error(f"[VideoGen] Luma direct exception: {e}")
+        log.error(f"[VideoGen] Luma direct exception: {e}" + (f" (generation {gen_id} already accepted: probably billed)" if gen_id else " (before Luma returned a generation id)"))
+        if gen_id:   # 2026-12-10 (block 205): e.g. a poll that timed out: the generation was accepted, so it counts as a billed call with no clip
+            _LUMA_STATE.lost_generation = {"id": gen_id, "reason": "exception_after_create", "error": str(e)[:200]}
         return None
 
 
@@ -1265,6 +1268,7 @@ def generate_video_single(
             if not download_video(video_url, raw_path):
                 try: os.remove(raw_path)   # review of block 156: no partial file left behind
                 except OSError: pass
+                clip_provenance.write_lost(output_path, {"id": None, "reason": "download_failed", "model": used_model}, duration)   # 2026-12-10 (block 205): made and billed, not downloaded
                 return False
             ok = _upscale_video(raw_path, output_path)
             if not ok:
@@ -1278,6 +1282,7 @@ def generate_video_single(
             except OSError: pass
         else:
             if not download_video(video_url, output_path):
+                clip_provenance.write_lost(output_path, {"id": None, "reason": "download_failed", "model": used_model}, duration)   # 2026-12-10 (block 205)
                 return False
 
         clip_provenance.write(output_path, used_model, model_tier,
