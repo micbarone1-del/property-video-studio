@@ -1174,3 +1174,10 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: PROPOSED row, no score: a missing clip redone while a flagged scene the operator would have refused is approved by the system (same risk as today's auto-approval without a missing clip; listed for later review).
 - Review (block 203): also widens rejected + missing + minor flags to an automatic rework; approved flags removed from awaiting_scenes in the rework branch (B14e).
 - LIMITS: the gate is checked by source wiring and by the pure planner, not by running run_pipeline (no fake run of a Luma time-out).
+
+## 2026-12-10 (DOC-2026-12-10c) - job cost prices only clips made or billed (COST-MADE-CLIPS, NOT merged, NOT deployed)
+- Change (register block 204): `_record_actual_cost` passes `video_billed` (clip on disk, or a .lost.json billed generation) to `cost_tracker.calculate_actual_cost`; a scene with neither is not priced. Default None keeps the old behaviour for any other caller.
+- Tests: test_cost_billed.py C1-C11; test_infra_cost (window widened), test_cost_real_model, test_clip_qc, test_failed_clips PASS.
+- FMEA: PROPOSED row, no score: a generation billed by the provider with no .lost.json (time-out before the id came back) is now NOT priced: the cost may be ~0.37 EUR low per such case (before: always priced, also when not billed). Which one is right needs Luma's usage page.
+- Review fixes (block 205): billed calls recorded also after a poll exception once Luma returned the id, and on a failed download; mask built from the run's own clip list (no stale files). Tests C1-C15.
+- LIMITS: not run on a real job; past job costs unchanged; a time-out before Luma returns an id is treated as not billed (UNVERIFIED).

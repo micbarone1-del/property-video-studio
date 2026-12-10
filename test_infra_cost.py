@@ -20,7 +20,7 @@ a35 = cost_tracker.calculate_actual_cost(sc, ["luma"] * 6, [], model_tier="luma"
 e35 = cost_tracker.estimate_job_cost(sc, model_tier="luma", actual_monthly_jobs=35)
 check("I6 actual infra = estimate infra = monthly cost / 36 (35 others + itself)", abs(a35["infra_eur"] - round(cost_tracker.VPS_MONTHLY_EUR / 36, 4)) < 1e-9 and abs(a35["infra_eur"] - e35["infra_eur"]) < 1e-9)
 check("I7 no fixed constant left; _record_actual_cost passes the rolling count", not hasattr(cost_tracker, "INFRA_COST_PER_JOB")
-      and "actual_monthly_jobs=_get_rolling_monthly_job_count(exclude_job=job_id)" in api.split("def _record_actual_cost")[1][:1800])
+      and "actual_monthly_jobs=_get_rolling_monthly_job_count(exclude_job=job_id)" in api.split("def _record_actual_cost")[1][:3000])
 check("I8 the formatted cost carries its server share (used by the daily cap)", cost_tracker.format_cost_display(a35)["infra_eur"] == round(cost_tracker.VPS_MONTHLY_EUR / 36, 4))
 import importlib, types
 src = open("api_server.py").read().split("def _redo_scene_eur")[1][:700]
@@ -31,7 +31,7 @@ r1080 = cost_tracker.calculate_rework_cost([{"duration": 5}], ["luma"], model_ti
 print("   redo one scene: 720p %.3f EUR, 1080p %.3f EUR" % (r720, r1080))
 check("I10 a 720p scene costs about a third of a 1080p one", 0.3 < r720 < 0.45 and 1.0 < r1080 < 1.2)
 check("I11 the count leaves out the job being priced (never itself twice) and the record passes it", "def _get_rolling_monthly_job_count(exclude_job" in api
-      and "jid == exclude_job" in api and "_get_rolling_monthly_job_count(exclude_job=job_id)" in api.split("def _record_actual_cost")[1][:1800])
+      and "jid == exclude_job" in api and "_get_rolling_monthly_job_count(exclude_job=job_id)" in api.split("def _record_actual_cost")[1][:3000])
 check("I12 1, 2 and 9 other videos -> rent / 2, / 3, / 10 (no jump to the whole rent with one other video)",
       all(abs(cost_tracker.get_infra_cost_per_job(n) - cost_tracker.VPS_MONTHLY_EUR / (n + 1)) < 1e-9 for n in (1, 2, 9)))
 # I13 (review of block 162): the count itself, run on a sample JOBS (the function's own source, no server started)
