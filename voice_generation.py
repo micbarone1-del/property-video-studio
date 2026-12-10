@@ -149,6 +149,13 @@ def spoken_units(text):
     # 2026-11-25 (Michele, real job da983c2e: '110,00 metri quadri' was read 'centodieci virgola zero zero'): a decimal part made only of zeros
     # (one or two digits: ',0' ',00' '.00') is never spoken. 'Exactly one or two zeros not followed by a digit' keeps '1.000' (thousands) and '2,50' intact.
     text = re.sub(r"(?<=\d)[.,]0{1,2}(?!\d)", "", text)
+    # 2026-12-10 (Michele, 14d49346: "1,5 [PAUSA] vani"): a half room is said the way an agent says it: "un vano e mezzo", "2 vani e mezzo"
+    # ("da 1,5 a 4 vani" -> "da un vano e mezzo a 4 vani"). Only ",5" / ".5" before vani / locali; other decimals unchanged.
+    def _half(n, noun):
+        sing = {"vani": "vano", "locali": "locale"}[noun]
+        return f"un {sing} e mezzo" if n == "1" else f"{n} {noun} e mezzo"
+    text = re.sub(r"\b(\d+)[.,]5\s+(vani|locali)\b", lambda m: _half(m.group(1), m.group(2).lower()), text, flags=re.I)
+    text = re.sub(r"\b(\d+)[.,]5(\s+(?:a|e|o)\s+\d+\s+)(vani|locali)\b", lambda m: _half(m.group(1), m.group(3).lower()) + m.group(2) + m.group(3), text, flags=re.I)
     return text
 
 

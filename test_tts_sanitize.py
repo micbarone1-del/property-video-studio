@@ -82,5 +82,12 @@ check("U10 the blocks prompt uses it too", _ss.NUMBERS_RULE in _ss.build_blocks_
 check("U11 zero decimals are never spoken (real job da983c2e: '110,00')", U("Misura 110,00 metri quadri, poi 110.00 mq e 12,0 mq") == "Misura 110 metri quadri, poi 110 metri quadri e 12 metri quadri", U("Misura 110,00 metri quadri, poi 110.00 mq e 12,0 mq"))
 check("U12 thousands and real decimals untouched", U("1.000 e 1.050 e 2,50 e 100,000") == "1.000 e 1.050 e 2,50 e 100,000", U("1.000 e 1.050 e 2,50 e 100,000"))
 check("U13 the shared prompt rule says it", "decimal part made of zeros" in _ss.NUMBERS_RULE)
+# 2026-12-10 (14d49346, Michele: "1,5 [PAUSA] vani"): half rooms said as an agent says them
+for src, want in (("Le unità variano da 1,5 vani a 4 vani.", "Le unità variano da un vano e mezzo a 4 vani."),
+                  ("Le unità variano da 1,5 a 4 vani, alcune su due livelli.", "Le unità variano da un vano e mezzo a 4 vani, alcune su due livelli."),
+                  ("Un appartamento di 2,5 vani.", "Un appartamento di 2 vani e mezzo."),
+                  ("Sono 3.5 locali.", "Sono 3 locali e mezzo."),
+                  ("di 62,5 mq e 2,50 euro", "di 62,5 metri quadri e 2,50 euro")):
+    check(f"U14 {src!r}", U(src) == want, U(src))
 print(f"RESULT: {'ALL PASS' if not fails else 'FAILURES'} ({total - len(fails)}/{total})")
 sys.exit(1 if fails else 0)
