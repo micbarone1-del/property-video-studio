@@ -1149,7 +1149,7 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - Control plan: run test_narration_5_7.py, test_draft_check.py and test_scene_script.py before any merge touching selection reuse, `_block_count_ok` or draft_check C3/C4.
 - LIMITS: not run end to end (the fake instance classifies every photo as living, so it cannot produce a 5-photo listing); no real 5-scene narration heard yet.
 
-## 2026-12-08 (DOC-2026-12-08) - quality of the delivered video, switch PVS_FINAL_QUALITY (NOT merged, NOT deployed)
+## 2026-12-08 (DOC-2026-12-08) - quality of the delivered video, switch PVS_FINAL_QUALITY (NOT merged, NOT deployed) [superseded for "high" by DOC-2026-12-10d: 8 Mbps]
 - Change (register blocks 175-178): one function `video_assembly.final_video_encode_args()` gives the encoder settings of both encodes of the delivered file (assembly and `api_server._overlay_narration_audio`). `standard` (default, unset) = the fixed 4000k used since 2026-07-03, unchanged. `high` = 22 Mbps average, 25 Mbps peak, BT.709 colour tags.
 - Partner effect (rule 4): with `high` the file Relinx downloads is ~85-90 MB per 30 s instead of ~17 MB, sharper, and slightly different in colour (correct BT.709 conversion). Switch on only after Relinx agrees. The operator preview (preview_proxy.py) is unchanged.
 - Tests: test_final_quality.py Q1-Q11 (11/11): defaults, unknown value, wiring of both encodes, real assembly standard (~4-5 Mbps, no tags) and high (>12 Mbps, BT.709), real narration overlay with high (22.1 Mbps, BT.709, 1920x1080).

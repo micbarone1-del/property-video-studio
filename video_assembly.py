@@ -425,7 +425,7 @@ if __name__ == "__main__":
 
 # 2026-12-08 (register block 177, Michele): ONE place for the encoder settings of the delivered video. Used by the assembly below and by
 # api_server._overlay_narration_audio (the second and last encode). PVS_FINAL_QUALITY=standard (default) keeps the 4 Mbps of 2026-07-03;
-# "high" = about 22 Mbps (25 Mbps peak) with the BT.709 colour tags the source clips carry. Visible to Relinx (file size): switched on
+# "high" = 8 Mbps (12 Mbps peak; 22 Mbps until 2026-12-10, register 213) with the BT.709 colour tags the source clips carry. Visible to Relinx (file size): switched on
 # only after they agree. The light preview for the operator (preview_proxy.py) is a separate file and does not change.
 def final_video_encode_args() -> dict:
     q = (os.environ.get("PVS_FINAL_QUALITY", "standard") or "").strip().lower()
