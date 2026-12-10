@@ -62,6 +62,8 @@ d, cfg, h = job()
 p = sr.find_source_image(d, "sc_2", 2)
 check("I16 order never changed: as before, the photo is found by position and copied to the scene_id name", p.name == "sc_2.jpg" and img(p) == "photo2")
 
+check("I19 a broken history entry is skipped, no exception", img(cp.image_file_for_scene(d.parent / "nope", 0, "x", ["bad", None])) is None)
+
 # I11: both API users go through the resolver, no by-position photo lookup left before it
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_server.py")).read()
 pk = src[src.index("def _pipeline_kwargs"):src.index("return dict(", src.index("def _pipeline_kwargs"))]
@@ -75,6 +77,8 @@ st = src[src.index("async def start_generation_for_draft"):]
 st = st[:st.index("background_tasks.add_task(run_pipeline")]
 check("I18 start refuses (400) when a scene has no photo of its own, instead of starting with a shifted photo list",
       'len(_kw["image_paths"]) != len(_kw["scenes_config"])' in st)
+rs = src[src.index("kwargs = _pipeline_kwargs(job_id)"):src.index("background_tasks.add_task(run_pipeline, resume=True")]
+check("I20 resume is refused once the scene order changed (it reuses enhanced photos and clips by position)", "legacy_allowed" in rs)
 
 # I12: the real job 14d49346 (READ ONLY): every scene card resolves to a different photo, scene 4 to its own
 real = Path(os.environ.get("PVS_JOBS_DIR", "/var/www/property-video-studio/jobs")) / "14d49346"

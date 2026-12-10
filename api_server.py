@@ -729,6 +729,9 @@ async def resume_interrupted_job(job_id: str, background_tasks: BackgroundTasks)
         kwargs = _pipeline_kwargs(job_id)
         if not kwargs["scenes_config"] or len(kwargs["image_paths"]) != len(kwargs["scenes_config"]):
             raise HTTPException(status_code=400, detail="Foto mancanti: impossibile riprendere questo job")
+        import clip_provenance as _cp
+        if not _cp.legacy_allowed(JOBS_DIR / job_id):   # 2026-12-10 (block 219 review): resume reuses files BY POSITION, wrong after a reorder
+            raise HTTPException(status_code=400, detail="Le scene sono state spostate: la ripresa riuserebbe file di altre scene. Usa Rifai scena.")
         _clear_old_stop(job_id)   # /stop persisted it; it would stop the resumed run at scene 0
         job["status"] = "queued"
         job["message"] = "Ripresa generazione: riuso delle scene gia' pronte"
@@ -1362,7 +1365,11 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
             log.warning(f"[Job {job_id}] estimate not recomputed for {_chosen_res}: {e}")
     elif _chosen_res:
         job["luma_resolution"] = _chosen_res
-    _kw = _pipeline_kwargs(job_id)   # 2026-12-10 (block 219): a scene without its own photo stops the start, as resume does
+    try:   # 2026-12-10 (block 219): a scene without its own photo stops the start, as resume does
+        _kw = _pipeline_kwargs(job_id)
+    except Exception:
+        _release_job_lock(job_id)
+        raise
     if len(_kw["image_paths"]) != len(_kw["scenes_config"]):
         _release_job_lock(job_id)
         raise HTTPException(status_code=400, detail="Foto mancanti: una scena non ha la sua foto, impossibile avviare")

@@ -174,6 +174,8 @@ def image_file_for_scene(job_dir, scene_index, scene_id=None, director_history=N
         import re
         idx = None
         for h in (director_history or []):
+            if not isinstance(h, dict):
+                continue
             m = re.fullmatch(r"scene_(\d{3})\.mp4", str((h or {}).get("clip") or ""))
             if scene_id and m and (h or {}).get("scene_id") == scene_id:
                 idx = int(m.group(1))
