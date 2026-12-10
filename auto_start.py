@@ -5,7 +5,7 @@ A draft (source relinx, status draft) is started by the system when ALL of these
   3. money spent in the last 24 h + the estimate for this video stays under the daily cap;
   4. (2026-12-10, Michele: "segnaliamo doppione e chiediamo ad operatore conferma prima di partire") it is NOT flagged as a possible duplicate
      of an earlier partner request (possible_duplicate_of, set at creation by partner_duplicates): such a draft is held ("held") and only the
-     operator starts it (the same "Genera Video" path). Relinx sees nothing new: the request stays in processing, as while waiting for the cap.
+     operator starts it (the same "Genera Video" path). Relinx sees nothing new: a draft shows as in_review, as while waiting for the cap.
 Anything else: refused (operator told once, job stays draft) or waiting (re-evaluated later). Switch PVS_AUTO_START, default off."""
 import os
 from datetime import datetime, timedelta

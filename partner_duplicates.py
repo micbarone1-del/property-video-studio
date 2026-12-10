@@ -86,4 +86,4 @@ def alert_html(job_id: str, job: dict, dups: list) -> str:
     return (f"<p>Relinx ha inviato un annuncio che somiglia a uno gia' ricevuto, con un external_ref diverso.</p>"
             f"<p>Nuovo: job {job_id}, external_ref {job.get('external_ref')}, {job.get('property_name') or ''}.</p><ul>{rows}</ul>"
             "<p>La bozza viene preparata ma il video NON parte da solo: se non e' un doppione, avvialo dalla dashboard (Genera Video). "
-            "Se e' un doppione, lascialo in bozza: non spende nulla. Il limite per agenzia nelle 24 ore resta attivo.</p>")
+            "Se e' un doppione, lascialo in bozza (non spende nulla; Relinx lo vede in revisione) oppure rifiutalo. Se ricostruisci la bozza, va riavviata a mano. Il limite per agenzia nelle 24 ore resta attivo.</p>")

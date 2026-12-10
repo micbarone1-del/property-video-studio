@@ -2516,6 +2516,16 @@ async def create_video_from_partner(
                                       push_message=f"Possibile doppione ({_dups[0]['reason']}): job {job_id[:8]} e {_dups[0]['job_id'][:8]}", priority="high", tags=["warning"])
     except Exception as e:
         log.warning(f"[Job {job_id}] duplicate check failed (non-fatal): {e}")
+        # 2026-12-10 (Opus review of block 225): a check that fails must not let a possible duplicate spend: held like a duplicate, operator told
+        try:
+            JOBS[job_id]["possible_duplicate_of"] = [{"job_id": "?", "external_ref": None, "status": None, "reason": "controllo doppioni non riuscito"}]
+            _save_job(job_id)
+            background_tasks.add_task(_notify_operator, job_id, "Possible duplicate", subject=f"Controllo doppioni non riuscito: {payload.property_name}",
+                                      body_html=f"<p>Il controllo doppioni non e' riuscito per il job {job_id} ({payload.property_name}). Per prudenza il video NON parte da solo: "
+                                                "controlla e avvialo dalla dashboard (Genera Video).</p>",
+                                      push_message=f"Controllo doppioni non riuscito: job {job_id[:8]} in attesa", priority="high", tags=["warning"])
+        except Exception as e2:
+            log.warning(f"[Job {job_id}] could not hold the job after the failed duplicate check: {e2}")
 
     background_tasks.add_task(_build_relinx_job_in_background, job_id, payload, agency)
 

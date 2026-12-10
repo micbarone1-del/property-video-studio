@@ -98,6 +98,10 @@ chk("S23 the tick saves the held state once, sends no second message, never call
     'a["action"] == "hold"' in tick and '"state": "held"' in tick
     and tick.index('a["action"] == "hold"') < tick.index('elif a["action"] == "refuse"') < tick.index('elif a["action"] == "start"')
     and "_notify_operator" not in tick[tick.index('a["action"] == "hold"'):tick.index('elif a["action"] == "refuse"')])
+cr = src[src.index("async def create_video_from_partner"):src.index("async def _build_relinx_job_in_background")]
+exc = cr[cr.index("duplicate check failed (non-fatal)"):cr.index("background_tasks.add_task(_build_relinx_job_in_background")]
+chk("S24 a failed duplicate check holds the job (possible_duplicate_of set) and tells the operator (Opus review of block 225)",
+    'possible_duplicate_of"] = [' in exc and "_notify_operator" in exc and exc.index('possible_duplicate_of"] = [') < exc.index("_notify_operator"))
 import py_compile; py_compile.compile("api_server.py", doraise=True)
 chk("S18 api_server compiles", True)
 print("FAILS", F)
