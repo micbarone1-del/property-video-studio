@@ -75,7 +75,7 @@ def main(argv):
             items.append(a)
     fails = 0
     for num in [i for i in items if i]:
-        jdir = Path(lr.PROD_JOBS) / num   # 2026-12-10 (register 211): a job folder name also works (partner jobs have no listing number)
+        jdir = Path(os.environ.get("PVS_JOBS_DIR", "/var/www/property-video-studio/jobs")) / num   # 2026-12-10 (register 211): a job folder name also works (partner jobs have no listing number)
         j = (None, jdir, json.loads((jdir / "job_meta.json").read_text(encoding="utf-8"))) if re.fullmatch(r"[0-9a-f]{8}", num) and (jdir / "job_meta.json").exists() else job_for(num)
         if not j:
             print("=== %s SALTATO: nessun job con le foto" % num, flush=True)
