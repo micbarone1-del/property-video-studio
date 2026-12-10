@@ -1198,3 +1198,6 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 
 ## 2026-12-10 (DOC-2026-12-10g) - risk checklist only on the photos that can be used (RISK-LAZY, on PR 56, NOT deployed)
 - Failure mode: a photo that the lazy walk did not check (people) is used: through the view order, the backfill, premium backfill or the alternative photo. Control: risk_vet_head after order_distinct_views (first 2 of every room) and at every backfill pick; pick_alternative_photo checks before use. Test: test_risk_selection.py R26, R30, R31 PASS (fake checklist). Cost control: R29 (36 photos, 12 checklists instead of 36). Not run: a real listing (paid). Control plan: first real job: count of "Risk criteria" calls and cost in the job's claude_usage.
+
+## 2026-12-10 (DOC-2026-12-10h) - a possible duplicate does not start by itself (DUPLICATE-HOLD, NOT merged, NOT deployed)
+- Failure mode: the same listing sent again by the partner with a new external_ref is generated a second time (f3c15388, ~7-8 USD). Control: auto_start.decide holds a draft with possible_duplicate_of ("held"); only the operator starts it. Test: test_auto_start S19-S23, test_partner_duplicates PD14b, fake_idempotency 10/10 + held state and manual start on the fake instance: PASS. Not covered: a duplicate the detection does not see (different photos AND different text): unchanged.

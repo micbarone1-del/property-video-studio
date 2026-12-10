@@ -34,6 +34,7 @@ chk("PD12 a non-partner job is ignored and a job is never its own duplicate", pd
 chk("PD13 a job without a readable payload does not break anything", pd.find_possible_duplicates("new", {"old": {"source": "relinx", "agency_id": "ag1", "external_ref": "R1", "status": "draft", "partner_payload": "x"}, "new": job("R2")}, NOW) == [])
 html = pd.alert_html("newid", {"external_ref": "R2", "property_name": "Via Roma 12"}, r)
 chk("PD14 the alert names both jobs, both external_refs and the reason, in Italian", "newid" in html and "old" in html and "R1" in html and "R2" in html and "stesse foto" in html and "doppione" in html)
+chk("PD14b the alert says the video does NOT start by itself and how to start it (2026-12-10)", "NON parte da solo" in html and "Genera Video" in html and "creato come sempre" not in html)
 src = open("api_server.py", encoding="utf-8").read()
 i = src.index("async def create_video_from_partner"); j = src.index("async def _build_relinx_job_in_background")
 fn = src[i:j]

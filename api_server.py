@@ -2504,7 +2504,8 @@ async def create_video_from_partner(
     _save_job(job_id)
 
     # 2026-11-20 (decided with Michele): the same listing sent again with a DIFFERENT external_ref is created as usual and the operator is told.
-    # The same external_ref is answered by the idempotency check above. Never blocks, never raises, never changes the job's status.
+    # 2026-12-10 (Michele): it is no longer STARTED by itself: auto_start.decide holds a draft with possible_duplicate_of until the operator starts it.
+    # The same external_ref is answered by the idempotency check above. Never blocks the request, never raises, never changes the job's status.
     try:
         _dups = partner_duplicates.find_possible_duplicates(job_id, JOBS)
         if _dups:
@@ -3674,6 +3675,13 @@ async def _auto_start_tick():
                         jid, "Daily cap", subject=f"Video in attesa: tetto di spesa raggiunto - {job.get('property_name') or jid}",
                         body_html=f"<p>Il video {job.get('property_name') or jid} non parte perche' il tetto di spesa delle ultime 24 ore e' raggiunto.</p><p>{a['reason']}</p><p>Parte da solo appena rientra nel tetto. Se vuoi farlo partire subito, avvialo a mano o alza PVS_AUTO_START_CAP_EUR.</p><p>Job ID: {jid}</p>",
                         push_message=f"Tetto di spesa raggiunto: {job.get('property_name') or jid} aspetta", priority="high", tags=["warning"], kind="cap_wait")
+        elif a["action"] == "hold":
+            # 2026-12-10 (Michele): a possible duplicate waits for the operator. The operator was already told at creation (the duplicate alert
+            # says it does not start by itself): no second message. Only the operator's "Genera Video" starts it.
+            if prev.get("state") != "held":
+                job["auto_start"] = {"state": "held", "reason": a["reason"], "at": now_iso}
+                _save_job(jid)
+                log.info(f"[Job {jid}] auto-start held: {a['reason']}")
         elif a["action"] == "refuse":
             job["auto_start"] = {"state": "refused", "reason": a["reason"], "at": now_iso}
             _save_job(jid)

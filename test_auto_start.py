@@ -80,6 +80,24 @@ chk("S29 review: one video in 30 days (server share 34.79) does NOT block the ca
 chk("S30 old real cost without infra_eur counts whole", au.spent_cost_eur({"cost_actual": {"grand_total_eur": 8.99}}) == 8.99)
 chk("S28 page: redo price from the server, 1.1 only as fallback", "redoRate(j)" in html and "redo_scene_eur" in html and "redo.length * 1.1" not in html
     and '"redo_scene_eur": _redo_scene_eur(j)' in src)
+# S19-S23 (2026-12-10, Michele: a possible duplicate waits for the operator)
+jobs = drafts("a", "b")
+jobs["a"]["possible_duplicate_of"] = [{"job_id": "14d49346xx", "external_ref": "R1", "status": "done", "reason": "stesso titolo e stessa descrizione"}]
+asked = []
+a = au.decide(jobs, now, lambda jid: asked.append(jid) or ok(jid), cap=100, max_act=2)
+act = {x["job_id"]: x for x in a}
+chk("S19 a possible duplicate is held (never started), the reason names the earlier job; the other draft starts",
+    act["a"]["action"] == "hold" and "14d49346" in act["a"]["reason"] and act["b"]["action"] == "start")
+chk("S20 a held draft is not draft-checked and takes no slot nor money", asked == ["b"])
+jobs["a"]["auto_start"] = {"state": "held"}
+chk("S21 once held it is not re-evaluated at every tick", [x["job_id"] for x in au.decide(jobs, now, ok, cap=100, max_act=2)] == ["b"])
+jobs = drafts("a"); jobs["a"]["possible_duplicate_of"] = []
+chk("S22 an empty duplicate list does not hold", au.decide(jobs, now, ok, cap=100, max_act=2)[0]["action"] == "start")
+tick = src[src.index("async def _auto_start_tick"):src.index("async def _auto_start_loop")]
+chk("S23 the tick saves the held state once, sends no second message, never calls start for a hold",
+    'a["action"] == "hold"' in tick and '"state": "held"' in tick
+    and tick.index('a["action"] == "hold"') < tick.index('elif a["action"] == "refuse"') < tick.index('elif a["action"] == "start"')
+    and "_notify_operator" not in tick[tick.index('a["action"] == "hold"'):tick.index('elif a["action"] == "refuse"')])
 import py_compile; py_compile.compile("api_server.py", doraise=True)
 chk("S18 api_server compiles", True)
 print("FAILS", F)

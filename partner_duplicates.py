@@ -1,5 +1,6 @@
 """2026-11-20: possible duplicate of a partner request (same listing sent again with a DIFFERENT external_ref). Pure functions, no network.
-Decided with Michele: the video is created as usual and the operator is told (never blocks the partner, the per-agency 24 h limit stays).
+Decided with Michele: the request is accepted as usual and the operator is told (never blocks the partner, the per-agency 24 h limit stays).
+2026-12-10 (Michele): the draft is built but NOT started by itself (auto_start holds it): the operator starts it if it is not a duplicate.
 The SAME external_ref is already handled elsewhere (the idempotency check at the top of POST /v1/videos, since 2026-10-02).
 Same listing = same agency and either (a) at least 80% of the photos are the same files (URL without its signature/query string, so a re-signed
 URL still matches) with at least 3 photos on each side, or (b) the same normalised title and the same normalised description.
@@ -84,5 +85,5 @@ def alert_html(job_id: str, job: dict, dups: list) -> str:
     rows = "".join(f"<li>job {d['job_id']} (external_ref {d['external_ref']}, stato {d['status']}): {d['reason']}</li>" for d in dups)
     return (f"<p>Relinx ha inviato un annuncio che somiglia a uno gia' ricevuto, con un external_ref diverso.</p>"
             f"<p>Nuovo: job {job_id}, external_ref {job.get('external_ref')}, {job.get('property_name') or ''}.</p><ul>{rows}</ul>"
-            "<p>Il video e' stato creato come sempre: se e' un doppione involontario, fermalo dalla dashboard prima che spenda. "
-            "Il limite per agenzia nelle 24 ore resta attivo.</p>")
+            "<p>La bozza viene preparata ma il video NON parte da solo: se non e' un doppione, avvialo dalla dashboard (Genera Video). "
+            "Se e' un doppione, lascialo in bozza: non spende nulla. Il limite per agenzia nelle 24 ore resta attivo.</p>")
