@@ -151,7 +151,11 @@ def spoken_units(text):
     text = re.sub(r"(?<=\d)[.,]0{1,2}(?!\d)", "", text)
     # 2026-12-10 (register 217, measured with tools/exp_tts_pause.py): a decimal written with a POINT ("1.5", "3.5 milioni") is given to the voice
     # with the Italian comma; one or two digits after the point only, so thousands ("1.000", "1.500") are untouched
-    text = re.sub(r"(?<=\d)\.(\d{1,2})(?!\d)", r",\1", text)
+    # not a time ("alle 10.30", "ore 9.15") nor a date ("12.10.2025": another point follows)
+    def _dec(m):
+        before = text[:m.start()].lower()
+        return m.group(0) if re.search(r"\b(?:ore|alle|dalle|fino alle)\s*$", before) else m.group(1) + "," + m.group(2)
+    text = re.sub(r"(?<![\d.])(\d+)\.(\d{1,2})(?![\d.])", _dec, text)
     # 2026-12-10 (Michele, 14d49346: "1,5 [PAUSA] vani"): a half room is said the way an agent says it: "un vano e mezzo", "2 vani e mezzo"
     # ("da 1,5 a 4 vani" -> "da un vano e mezzo a 4 vani"). Only ",5" / ".5" before vani / locali; other decimals unchanged.
     def _half(n, noun):

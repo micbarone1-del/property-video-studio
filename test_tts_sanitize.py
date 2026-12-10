@@ -94,7 +94,8 @@ for src, want in (("Le unità variano da 1,5 vani a 4 vani.", "Le unità variano
 # with the Italian comma, thousands untouched, "0,5 vani" -> "mezzo vano"
 for src, want in (("Il giardino misura 1.5 ettari.", "Il giardino misura 1,5 ettari."), ("Costa 3.5 milioni.", "Costa 3,5 milioni."),
                   ("Sono 1.000 metri e 1.500 euro.", "Sono 1.000 metri e 1.500 euro."), ("Da 1.5 vani a 4 vani.", "Da un vano e mezzo a 4 vani."),
-                  ("Un monolocale di 0,5 vani.", "Un monolocale di mezzo vano.")):
+                  ("Un monolocale di 0,5 vani.", "Un monolocale di mezzo vano."),
+                  ("Aperto alle 10.30, dal 12.10.2025.", "Aperto alle 10.30, dal 12.10.2025."), ("Costa 1.200.000 euro.", "Costa 1.200.000 euro.")):
     check(f"U15 {src!r}", U(src) == want, U(src))
 import voice_generation as _vg, inspect as _in
 _src = _in.getsource(_vg.generate_speech)
