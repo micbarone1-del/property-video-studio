@@ -35,5 +35,25 @@ mk("b2", ["t0", "t1"], [{"type": "video", "scene": 0}, {"type": "video", "scene"
 exp_luma.JOBS_DIR = j
 pc = rf.prod_cases(j)
 check("F9 prod_cases: video verdict + photo only; same photo listed once with its twin", pc == {"a1:0": ["b2:0"], "a1:1": []}, pc)
+
+# 2026-12-10 (register 209): provisional rules on candidate photos (pure simulation, no I/O)
+F = lambda **k: dict({f: False for f in rf.FLAGS}, **k)
+data = {"photos": {"e1": F(far_background=True, street_or_vehicles=True), "e2": F(), "l1": F(busy_clutter=True), "l2": F(),
+                   "b1": F(people_or_pets=True), "k1": F(), "r1": F(mirror_near_camera=True)},
+        "jobs": {"j1": {"cats": {"exterior": {"pool": ["e1", "e2"], "picked": "e1"}, "living": {"pool": ["l1", "l2"], "picked": "l1"},
+                                 "bathrooms": {"pool": ["b1"], "picked": "b1"}, "kitchen": {"pool": ["k1"], "picked": "k1"},
+                                 "bedrooms": {"pool": ["r1"], "picked": "r1"}}}}}
+sim = rf.simulate(data)
+row = {r["cat"]: r for r in sim["rows"]}
+check("F10 exterior: the photo with fewer risk flags is picked (e1 street+far -> e2)", row["exterior"]["new"] == "e2", row["exterior"])
+check("F11 interior: deprioritized photo replaced by a clean one (l1 clutter -> l2)", row["living"]["new"] == "l2")
+check("F12 a room whose only photo is excluded (people) is skipped when >= 3 rooms remain", row["bathrooms"]["new"] is None and sim["rooms_skipped"] == 1, sim)
+check("F13 a large mirror near the camera is only deprioritized: the only bedroom photo is kept", row["bedrooms"]["new"] == "r1")
+check("F14 counts: 2 picks changed, 1 production pick was an excluded photo", sim["changed"] == 2 and sim["picked_excluded"] == 1, sim)
+small = {"photos": {"b1": F(people_or_pets=True), "k1": F(), "x1": F(people_or_pets=True)},
+         "jobs": {"j2": {"cats": {"bathrooms": {"pool": ["b1"], "picked": "b1"}, "kitchen": {"pool": ["k1"], "picked": "k1"},
+                                  "exterior": {"pool": ["x1"], "picked": "x1"}}}}}
+s2 = rf.simulate(small)
+check("F15 fewer than 3 rooms left: the risky interior room is kept; an exterior is never skipped", s2["rooms_skipped"] == 0 and s2["rooms_kept_risky"] == 2, s2)
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)
