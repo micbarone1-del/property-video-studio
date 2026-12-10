@@ -5572,11 +5572,11 @@ async def run_pipeline(
         _cleared = []
         try:
             import auto_rework as _ar0
-            if not failed_scenes:
-                _cleared = _ar0.approvable_flags(qc_results, flagged_scenes)
+            # 2026-12-10 (block 202, Michele): also with a clip not generated; the approval is then applied once, inside the rework branch below
+            _cleared = _ar0.approvable_flags(qc_results, flagged_scenes)
         except Exception as _e:
             log.warning(f"[Job {job_id}] auto-approve check failed (non-fatal): {_e}")
-        if _cleared and not rejected_scenes:
+        if _cleared and not rejected_scenes and not failed_scenes:
             await _apply_auto_approval(job_id, _cleared, qc_results)
             flagged_scenes = []
         if rejected_scenes or flagged_scenes or failed_scenes:

@@ -50,11 +50,18 @@ chk("B10 no flags -> none", ar.approvable_flags([], []) == [])
 rr = ar.review_record([fq(1)], [1])
 chk("B11 review record", rr == [{"scene": 1, "severity": "minor", "issues": ["x"]}])
 chk("B12 flags cleared + measured reject -> plan ok", ar.plan({}, [qc(1)], [1], [], [], sc, ok)["scene_ids"] == ["s1"])
-chk("B13 wiring: auto-approval in gate, only without failed, endpoints exist",
-    "_ar0.approvable_flags(qc_results, flagged_scenes)" in src and "if not failed_scenes:" in src
+# 2026-12-10 (block 202): the flags are judged also when a clip is missing; with a missing clip the approval goes through the rework branch
+_gate = src[src.index("import auto_rework as _ar0"):src.index('job_id, "QC flagged"')]
+chk("B13 wiring: auto-approval in gate (also with a missing clip), endpoints exist",
+    "_ar0.approvable_flags(qc_results, flagged_scenes)" in src and "if not failed_scenes:" not in _gate
     and '"/operator/review-queue"' in src and '"/jobs/{job_id}/review-done"' in src
     and "([] if _cleared else flagged_scenes)" in src)
-chk("B14 approval only when no reject: reject keeps the pause", "if _cleared and not rejected_scenes:" in src)
+chk("B14 direct approval only when nothing else is pending (no reject, no missing clip)", "if _cleared and not rejected_scenes and not failed_scenes:" in _gate)
+chk("B14b with a reject or a missing clip the approval is applied once, inside the rework branch",
+    _gate.count("await _apply_auto_approval(job_id, _cleared, qc_results)") == 2
+    and _gate.index("if _cleared:\n                    await _apply_auto_approval") > _gate.index('if _ap["scene_ids"] and _acquire_job_lock'))
+chk("B14c missing clip + minor flags already cleared -> the missing clip is redone", ar.plan({}, [], [], [], [2], sc, ok)["scene_ids"] == ["s2"])
+chk("B14d missing clip + flags NOT approvable (passed on) -> stop for the operator", ar.plan({}, [], [], [1], [2], sc, ok)["scene_ids"] == [])
 chk("B15 rework QC gate: minor flags left after a rework are auto-approved, then reassembly",
     "_arq.approvable_flags(job.get(\"qc_results\") or [], qc[\"flagged\"])" in src and "if not qc[\"rejected\"] and qc[\"flagged\"]:" in src)
 chk("B16 auto-approval record merges, does not overwrite", "_prev + _ar.review_record" in src)
