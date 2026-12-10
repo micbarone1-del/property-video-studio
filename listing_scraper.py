@@ -2782,7 +2782,12 @@ def scene_facts_block(facts: list, scene_sequence: list) -> str:
     # giardino and terrazza that the validator would then accept for every listing
     words = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
     lines = [f"Scene {words[i]}: {fact}" for i, fact in enumerate(facts) if fact and i < len(words)]
-    return "WHAT THE PHOTOS PLAINLY SHOW (in the order of the video; true but LAST-RESORT material: use a photo note only when the listing text has nothing usable for that scene, see the SOURCES rule):\n" + "\n".join(lines)
+    # 2026-12-10 (register 211, 14d49346: 35 units, "La camera da letto ha una zona studio"): a photo of one of several rooms or units is ONE of them.
+    # No Italian room word in this header: the description (with this block) is what the room checks read, a room word here would pass for every listing
+    return ("WHAT THE PHOTOS PLAINLY SHOW (in the order of the video; true but LAST-RESORT material: use a photo note only when the listing text has nothing usable for that scene, see the SOURCES rule). "
+            "When the listing has SEVERAL units or several rooms of the same kind (for example many flats, three bedrooms, two bathrooms), a photo shows only ONE of them: "
+            "a photo note used in the text must say so (in Italian 'una delle ...', 'uno dei ...') and must never describe it as THE room of the property:\n"
+            + "\n".join(lines))
 
 
 def standard_scene_photos(selection: dict) -> list:
