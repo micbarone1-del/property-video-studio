@@ -1194,4 +1194,4 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 
 ## 2026-12-10 (DOC-2026-12-10f) - PROVISIONAL risk criteria in the photo selection (RISK-SELECTION, NOT merged, NOT deployed)
 - Failure mode: a photo with people, a mirror near the camera or another measured hazard is chosen while a safer photo of the same room exists (14d49346 bathroom). Control: filter_risky_candidates in the shared selection step; kill switch PVS_RISK_SELECTION=0. Cost: about 0.15-0.45 USD per video (Claude, measured per job).
-- Test: test_risk_selection.py R1-R17 PASS (fake checklist). Not run: real selection on a listing (paid). Control plan: first real jobs checked in selection_report (risk, risk_score, summary in the log); each rule confirmed statistically by the learning loop.
+- Phase 1: no room skipped. Test: test_risk_selection.py R1-R20 PASS (fake checklist). Not run: real selection on a listing (paid). Control plan: first real jobs checked in selection_report (risk, risk_score, summary in the log); each rule confirmed statistically by the learning loop.

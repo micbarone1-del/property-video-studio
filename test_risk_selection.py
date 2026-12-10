@@ -28,13 +28,13 @@ bc = {"living": [P("living", "l1", people_or_pets=True), P("living", "l2", busy_
 ls.filter_risky_candidates(bc, describe=describe)
 check("R5 a photo with people leaves the pool even when it ranked first", names(bc)["living"] == ["l2"] and bc["living"][0]["risk_excluded"] is False)
 
-# R6-R9: skipping a room, minimum 3 rooms, exteriors never skipped
+# R6-R9: phase 1 never skips a room (review of block 221: the narration's room order is decided before the selection)
 bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "kitchen": [P("kitchen", "k1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
 s = ls.filter_risky_candidates(bc, describe=describe)
-check("R6 an interior room with only excluded photos is skipped when 3 rooms remain", bc["bathrooms"] == [] and s["rooms_skipped"] == ["bathrooms"], s)
-bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
+check("R6 a room with only excluded photos is NOT skipped in phase 1 (kept, listed as kept_risky)", names(bc)["bathrooms"] == ["b1"] and s["kept_risky"] == ["bathrooms"], s)
+bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True), P("bathrooms", "b2", people_or_pets=True, busy_clutter=True)]}
 s = ls.filter_risky_candidates(bc, describe=describe)
-check("R7 fewer than 3 rooms would remain: the room is kept with its photo (report: kept_risky)", names(bc)["bathrooms"] == ["b1"] and s["kept_risky"] == ["bathrooms"], s)
+check("R7 a kept room still puts its lower-risk photo first", names(bc)["bathrooms"] == ["b1", "b2"], s)
 bc = {"exterior": [P("exterior", "e1", people_or_pets=True), P("exterior", "e2", people_or_pets=True, street_or_vehicles=True)], "living": [P("living", "l1")],
       "kitchen": [P("kitchen", "k1")], "bedrooms": [P("bedrooms", "r1")]}
 s = ls.filter_risky_candidates(bc, describe=describe)
@@ -62,6 +62,22 @@ pool = [P("living", f"l{i}", busy_clutter=(i == 0)) for i in range(8)]
 asked = []
 ls.filter_risky_candidates({"living": pool}, describe=lambda c, p: asked.append(p["name"]) or describe(c, p))
 check("R14 only the ranking pool is described (6 photos: the cost bound)", len(asked) == 6, asked)
+
+# R18-R20: review of block 221
+ls._RISK_CACHE.clear()
+calls = []
+real_unc = ls._risk_checklist_uncached
+ls._risk_checklist_uncached = lambda p: calls.append(p["url"]) or ls.risk_clean({"busy_clutter": True})
+a = ls._risk_checklist("living", {"url": "https://example.invalid/x.jpg"}); b = ls._risk_checklist("living", {"url": "https://example.invalid/x.jpg"})
+check("R18 a photo is described once per process (the second selection of the same job does not pay again)", len(calls) == 1 and a == b and a["busy_clutter"])
+ls._risk_checklist_uncached = real_unc
+ls._RISK_CACHE.clear()
+check("R19 the gap note names photos left out for people", "people or animals" in ls._quality_gap_note([{"risk_excluded": True}]) and ls._quality_gap_note([{}]) == "")
+real_cr = ls._categorize_and_rank_photos
+ls._categorize_and_rank_photos = lambda photos, cats: {cats[0]: [dict(photos[0], risk_excluded=True), dict(photos[1])]}
+alt = ls.pick_alternative_photo({"candidate_urls": {"bathrooms": ["https://example.invalid/p1.jpg", "https://example.invalid/p2.jpg"]}, "selected": {}}, "bathrooms")
+check("R20 an alternative photo for a rework is never one with people", alt["photo"] and alt["photo"]["url"].endswith("p2.jpg"), alt)
+ls._categorize_and_rank_photos = real_cr
 
 # R15-R16: wiring
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "listing_scraper.py")).read()

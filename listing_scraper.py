@@ -1309,10 +1309,9 @@ QUALITY_GAP_MARKER = "discarded for insufficient image quality"
 def _quality_gap_note(photos: list) -> str:
     """Sentence added to a "not enough photos" gap when photos were discarded for quality, so the operator and the customer get the reason."""
     n = len({id(p) for p in photos if p.get("quality_rejected")})
-    if not n:
-        return ""
-    return (f" {n} photo(s) of the listing were {QUALITY_GAP_MARKER} "
-            f"(blurred or pixelated).")
+    r = len({id(p) for p in photos if p.get("risk_excluded")})     # 2026-12-10 (review of block 221): photos left out for people / pets
+    note = (f" {n} photo(s) of the listing were {QUALITY_GAP_MARKER} (blurred or pixelated).") if n else ""
+    return note + (f" {r} photo(s) were left out because people or animals are visible." if r else "")
 
 
 # 2026-10-27: a photo the listing page labels "living" is sometimes the entrance hall, a corridor or a staircase (villa job e1dccbd4: the only "living" photo
@@ -1788,7 +1787,7 @@ def pick_alternative_photo(report: dict, category: str, exclude_urls=()) -> dict
         by = _categorize_and_rank_photos([{"url": u, "category": category} for u in urls], [category])
         pool = by.get(category) or []
         for p in pool:
-            if p.get("feature_visible") is False:
+            if p.get("feature_visible") is False or p.get("risk_excluded"):   # 2026-12-10 (review of block 221): never a photo with people as alternative
                 continue
             return {"photo": p, "reason": "ok", "considered": len(urls)}
         return {"photo": None, "reason": "no other photo of this room passes the quality / room-feature checks", "considered": len(urls)}
@@ -3357,7 +3356,7 @@ def _categorize_and_rank_photos(photos: list, categories: list) -> dict:
     filter_poor_quality_candidates(by_category)
 
     # 2026-12-10 (Michele, Tor di Quinto bathroom with a mirrored door): PROVISIONAL risk criteria: a photo with people out, risky photos behind safer ones,
-    # an interior room with only excluded photos skipped while the video keeps 3 rooms (see filter_risky_candidates)
+    # a room with only excluded photos kept (phase 1, see filter_risky_candidates)
     filter_risky_candidates(by_category)
 
     # 2026-11-12 (Michele, listing 105: first and last scene were the same garden shot from a few steps apart): a SECOND photo of a room must show a
@@ -3532,8 +3531,21 @@ def risk_of(feat, cat):
     return (excl, sum(1 for k in flags if feat.get(k)))
 
 
+_RISK_CACHE = {}     # url -> checklist (the second selection of a job and the alternative-photo pool do not pay again)
+
+
 def _risk_checklist(cat: str, photo: dict):
     """The checklist of one candidate photo AS USED (fetch_photo_bytes cuts it to the video shape), or None when the photo or the call failed."""
+    key = photo.get("url")
+    if key and key in _RISK_CACHE:
+        return _RISK_CACHE[key]
+    feat = _risk_checklist_uncached(photo)
+    if key and feat:
+        _RISK_CACHE[key] = feat
+    return feat
+
+
+def _risk_checklist_uncached(photo: dict):
     fetched = fetch_photo_bytes(photo.get("url"), photo.get("original_url"), timeout=15)
     if not fetched["ok"]:
         return None
@@ -3545,8 +3557,8 @@ def _risk_checklist(cat: str, photo: dict):
         text = "".join(b.text for b in r.content if getattr(b, "type", None) == "text")
         m = re.search(r"\{.*\}", text, re.S)
         try:
-            return risk_clean(json.loads(m.group(0))) if m else None
-        except Exception:
+            return risk_clean(json.loads(m.group(0)))
+        except Exception:      # no JSON object, or not valid: one more try
             continue
     return None
 
@@ -3555,9 +3567,9 @@ def filter_risky_candidates(by_category: dict, describe=None) -> dict:
     """PROVISIONAL risk criteria of the SELECTION (inside _categorize_and_rank_photos: standard AND premium, URL AND Relinx path), after the room-feature
     and quality filters, before order_distinct_views. Each candidate of the ranked pool (first RISK_CHECK_PER_CATEGORY) gets the checklist (p["risk"]).
     A photo with an EXCLUDE flag leaves the pool (p["risk_excluded"] = True). The pool is then ordered by (room feature missing, risk score), the ranking
-    breaking ties, so a photo moves only when a SAFER one exists. A category whose candidates are all excluded: an interior room is emptied (the selection
-    fills the slot from other rooms) only if at least RISK_MIN_ROOMS categories keep a photo; otherwise, and always for exteriors, its photos stay and
-    the report says so. A failed description keeps the photo with score 0. Never raises."""
+    breaking ties, so a photo moves only when a SAFER one exists. A category whose candidates are ALL excluded keeps them (phase 1, see below) and the
+    summary lists it (kept_risky). A failed description keeps the photo with score 0. The checklist of a photo is asked once per process (_RISK_CACHE:
+    the selection can run twice for one job). Never raises."""
     if not risk_selection_enabled():
         return {"enabled": False}
     describe = describe or _risk_checklist
@@ -3579,19 +3591,14 @@ def filter_risky_candidates(by_category: dict, describe=None) -> dict:
             p["risk_score"] = score
             p["risk_excluded"] = bool(excl)
         summary = {"enabled": True, "described": sum(1 for r in results if r), "failed": sum(1 for r in results if not r),
-                   "excluded": sum(1 for _c, p in items if p.get("risk_excluded")), "rooms_skipped": [], "kept_risky": [], "moved": []}
-        all_excluded = [c for c, pl in by_category.items() if pl and all(p.get("risk_excluded") for p in pl)]
-        with_photos = [c for c, pl in by_category.items() if pl]
-        can_skip = [c for c in all_excluded if c not in RISK_EXTERIOR_CATS]
-        skip = can_skip if len(with_photos) - len(can_skip) >= RISK_MIN_ROOMS else []
+                   "excluded": sum(1 for _c, p in items if p.get("risk_excluded")), "kept_risky": [], "moved": []}
+        # Review of block 221 (Opus): skipping a room HERE is not safe yet: the acceptance check and the room order the narration is written from are
+        # decided BEFORE this selection, so the voice could describe a room the video drops. Phase 1 = exclude + deprioritise; a room whose photos are
+        # ALL excluded keeps them (kept_risky, in the report). Skipping a room (RISK_MIN_ROOMS) comes with phase 2, wired into the acceptance / room order.
         for cat, plist in by_category.items():
             if not plist:
                 continue
             first = plist[0]
-            if cat in skip:
-                by_category[cat] = []
-                summary["rooms_skipped"].append(cat)
-                continue
             keep = [p for p in plist if not p.get("risk_excluded")]
             if not keep:     # nothing safe: the room stays with its photos (exterior, or fewer than RISK_MIN_ROOMS rooms otherwise)
                 keep = list(plist)
