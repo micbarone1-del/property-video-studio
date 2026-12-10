@@ -54,6 +54,8 @@ small = {"photos": {"b1": F(people_or_pets=True), "k1": F(), "x1": F(people_or_p
          "jobs": {"j2": {"cats": {"bathrooms": {"pool": ["b1"], "picked": "b1"}, "kitchen": {"pool": ["k1"], "picked": "k1"},
                                   "exterior": {"pool": ["x1"], "picked": "x1"}}}}}
 s2 = rf.simulate(small)
+tie = {"photos": {"a": F(), "b": F()}, "jobs": {"j3": {"cats": {"living": {"pool": ["a", "b"], "picked": "b"}}}}}
+check("F16 same risk: production's own pick stays", rf.simulate(tie)["rows"][0]["new"] == "b" and rf.simulate(tie)["changed"] == 0)
 check("F15 fewer than 3 rooms left: the risky interior room is kept; an exterior is never skipped", s2["rooms_skipped"] == 0 and s2["rooms_kept_risky"] == 2, s2)
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)
