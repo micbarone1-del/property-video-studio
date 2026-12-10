@@ -1,4 +1,4 @@
-import os, sys, types
+import re, os, sys, types
 import listing_scraper as ls
 res = []
 
@@ -83,5 +83,9 @@ q = chr(34)
 check("S1 both workflows pass the scene photos and store the facts", api.count("scraper.standard_scene_photos(") == 2 and api.count(q + "scene_facts" + q + ": narration.get(") == 2)
 if orig_flag is None:
     os.environ.pop("PVS_SCENE_FACTS", None)
+# 2026-12-10 (register 211): a photo of one of several rooms or units is ONE of them; no Italian room word in the header (the room checks read it)
+_hdr = ls.scene_facts_block(["x"], ["bedrooms"]).split("\n")[0].lower()
+check("F9 the photo notes say a photo shows ONE of several rooms or units", "only one of them" in _hdr and "never describe it as the room" in _hdr)
+check("F10 no Italian room word in the header", not re.search(r"\b(camer|bagn|cucin|soggiorn|salon|giardin|terrazz|balcon|unita)", _hdr))
 print(str(sum(res)) + "/" + str(len(res)))
 sys.exit(0 if all(res) else 1)
