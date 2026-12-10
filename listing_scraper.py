@@ -205,7 +205,7 @@ def derive_available_category_order(photos: list, priority_order: list = None) -
     scene sequence the video will show. Lightweight on purpose: only
     checks presence, no quality ranking, no API calls."""
     order = priority_order if priority_order is not None else PRIORITY_ORDER
-    present = {p.get("category") for p in photos if not photo_exclusion(p)}   # only photos that are really usable (2026-11-06)
+    present = {p.get("category") for p in photos if not photo_exclusion(p) and not p.get("risk_excluded")}   # only photos that are really usable (2026-11-06; risk 2026-12-10)
     return [cat for cat in order if cat in present]
 
 # 2026-11-03 (Michele): "teniamo i motivi delle selezioni per capire se funziona e come". For every photo: where its category came from and why it left the selection.
@@ -3318,7 +3318,7 @@ def order_distinct_views(by_category: dict, check=None) -> dict:
     return summary
 
 
-def _categorize_and_rank_photos(photos: list, categories: list) -> dict:
+def _categorize_and_rank_photos(photos: list, categories: list, skip_risky_rooms: bool = False) -> dict:
     """
     Shared setup step used by every photo-selection function: groups
     photos by category (deduplicating by URL as a hard safeguard against
@@ -3337,7 +3337,7 @@ def _categorize_and_rank_photos(photos: list, categories: list) -> dict:
         url = p.get("url")
         # 2026-11-06: an identical picture is never a second candidate. 2026-12-02 (review, block 140): ANY excluded photo (duplicate, watermark/logo,
         # portrait, poor quality) is never a candidate: before, only duplicates were skipped here, so a photo listed as "watermark o logo" could still be chosen (job 0ad424d8)
-        if cat in by_category and url not in seen_urls and flagged_exclusion(p) is None:
+        if cat in by_category and url not in seen_urls and flagged_exclusion(p) is None and not p.get("risk_excluded"):   # 2026-12-10: people out (risk)
             by_category[cat].append(p)
             seen_urls.add(url)
 
@@ -3357,7 +3357,7 @@ def _categorize_and_rank_photos(photos: list, categories: list) -> dict:
 
     # 2026-12-10 (Michele, Tor di Quinto bathroom with a mirrored door): PROVISIONAL risk criteria: a photo with people out, risky photos behind safer ones,
     # a room with only excluded photos kept (phase 1, see filter_risky_candidates)
-    filter_risky_candidates(by_category)
+    filter_risky_candidates(by_category, skip_rooms=skip_risky_rooms)
 
     # 2026-11-12 (Michele, listing 105: first and last scene were the same garden shot from a few steps apart): a SECOND photo of a room must show a
     # different view than the first. The hash duplicate rule only catches the same picture re-encoded; this one asks the model (see order_distinct_views).
@@ -3563,12 +3563,15 @@ def _risk_checklist_uncached(photo: dict):
     return None
 
 
-def filter_risky_candidates(by_category: dict, describe=None) -> dict:
+def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool = False) -> dict:
     """PROVISIONAL risk criteria of the SELECTION (inside _categorize_and_rank_photos: standard AND premium, URL AND Relinx path), after the room-feature
     and quality filters, before order_distinct_views. Each candidate of the ranked pool (first RISK_CHECK_PER_CATEGORY) gets the checklist (p["risk"]).
     A photo with an EXCLUDE flag leaves the pool (p["risk_excluded"] = True). The pool is then ordered by (room feature missing, risk score), the ranking
-    breaking ties, so a photo moves only when a SAFER one exists. A category whose candidates are ALL excluded keeps them (phase 1, see below) and the
-    summary lists it (kept_risky). A failed description keeps the photo with score 0. The checklist of a photo is asked once per process (_RISK_CACHE:
+    breaking ties, so a photo moves only when a SAFER one exists. A category whose candidates are ALL excluded (phase 2, Michele 2026-12-10: "3 ambienti
+    compresi esterni"): with skip_rooms (the standard selection, which runs BEFORE the narration) an interior room is skipped - emptied, its photos stay
+    risk_excluded so the room order of the narration (derive_available_category_order) and a later selection leave it out too - when at least
+    RISK_MIN_ROOMS categories (exteriors included) keep a photo; otherwise, and always for an exterior or without skip_rooms, the room keeps its photos
+    (risk_excluded cleared, risk_kept = True) and the summary lists it (kept_risky). A failed description keeps the photo with score 0. The checklist of a photo is asked once per process (_RISK_CACHE:
     the selection can run twice for one job). Never raises."""
     if not risk_selection_enabled():
         return {"enabled": False}
@@ -3591,17 +3594,26 @@ def filter_risky_candidates(by_category: dict, describe=None) -> dict:
             p["risk_score"] = score
             p["risk_excluded"] = bool(excl)
         summary = {"enabled": True, "described": sum(1 for r in results if r), "failed": sum(1 for r in results if not r),
-                   "excluded": sum(1 for _c, p in items if p.get("risk_excluded")), "kept_risky": [], "moved": []}
-        # Review of block 221 (Opus): skipping a room HERE is not safe yet: the acceptance check and the room order the narration is written from are
-        # decided BEFORE this selection, so the voice could describe a room the video drops. Phase 1 = exclude + deprioritise; a room whose photos are
-        # ALL excluded keeps them (kept_risky, in the report). Skipping a room (RISK_MIN_ROOMS) comes with phase 2, wired into the acceptance / room order.
+                   "excluded": sum(1 for _c, p in items if p.get("risk_excluded")), "rooms_skipped": [], "kept_risky": [], "moved": []}
+        # Premium and the alternative-photo pool pass skip_rooms=False: the premium narration is written BEFORE its selection, and one room alone has no
+        # "3 rooms" to keep (Opus review of block 221).
+        all_excluded = [c for c, pl in by_category.items() if pl and all(p.get("risk_excluded") for p in pl)]
+        with_photos = [c for c, pl in by_category.items() if pl]
+        can_skip = [c for c in all_excluded if c not in RISK_EXTERIOR_CATS]
+        skip = can_skip if skip_rooms and len(with_photos) - len(can_skip) >= RISK_MIN_ROOMS else []
         for cat, plist in by_category.items():
             if not plist:
                 continue
             first = plist[0]
+            if cat in skip:
+                by_category[cat] = []
+                summary["rooms_skipped"].append(cat)
+                continue
             keep = [p for p in plist if not p.get("risk_excluded")]
-            if not keep:     # nothing safe: the room stays with its photos (exterior, or fewer than RISK_MIN_ROOMS rooms otherwise)
+            if not keep:     # nothing safe and the room stays: its photos are usable again (also for the room order and a later selection)
                 keep = list(plist)
+                for p in keep:
+                    p["risk_excluded"], p["risk_kept"] = False, True
                 summary["kept_risky"].append(cat)
             order = {id(p): i for i, p in enumerate(keep)}
             keep.sort(key=lambda p: (p.get("feature_visible") is False, p.get("risk_score") or 0, order[id(p)]))
@@ -3716,7 +3728,7 @@ def select_photos_for_scene_count(photos: list, scene_count: int) -> dict:
     Returns the same {"selected": {...}, "gaps": [...]} shape as before,
     plus "scene_count_requested" for confirmation.
     """
-    by_category = _categorize_and_rank_photos(photos, PRIORITY_ORDER)
+    by_category = _categorize_and_rank_photos(photos, PRIORITY_ORDER, skip_risky_rooms=True)   # 2026-12-10: runs before the narration (Patch B)
 
     if scene_count >= len(PRIORITY_ORDER):
         base_categories = list(PRIORITY_ORDER)

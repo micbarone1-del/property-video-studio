@@ -28,13 +28,17 @@ bc = {"living": [P("living", "l1", people_or_pets=True), P("living", "l2", busy_
 ls.filter_risky_candidates(bc, describe=describe)
 check("R5 a photo with people leaves the pool even when it ranked first", names(bc)["living"] == ["l2"] and bc["living"][0]["risk_excluded"] is False)
 
-# R6-R9: phase 1 never skips a room (review of block 221: the narration's room order is decided before the selection)
+# R6-R9: skipping a room (phase 2, Michele: "3 ambienti compresi esterni"), only in the standard selection (skip_rooms)
+bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "kitchen": [P("kitchen", "k1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
+s = ls.filter_risky_candidates(bc, describe=describe, skip_rooms=True)
+check("R6 an interior room with only excluded photos is skipped when 3 environments (exterior included) remain", bc["bathrooms"] == [] and s["rooms_skipped"] == ["bathrooms"], s)
+bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
+s = ls.filter_risky_candidates(bc, describe=describe, skip_rooms=True)
+check("R7 fewer than 3 would remain: the room is kept, its photo usable again (risk_kept)", names(bc)["bathrooms"] == ["b1"] and s["kept_risky"] == ["bathrooms"]
+      and bc["bathrooms"][0]["risk_excluded"] is False and bc["bathrooms"][0]["risk_kept"] is True, s)
 bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "kitchen": [P("kitchen", "k1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
 s = ls.filter_risky_candidates(bc, describe=describe)
-check("R6 a room with only excluded photos is NOT skipped in phase 1 (kept, listed as kept_risky)", names(bc)["bathrooms"] == ["b1"] and s["kept_risky"] == ["bathrooms"], s)
-bc = {"exterior": [P("exterior", "e1")], "living": [P("living", "l1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True), P("bathrooms", "b2", people_or_pets=True, busy_clutter=True)]}
-s = ls.filter_risky_candidates(bc, describe=describe)
-check("R7 a kept room still puts its lower-risk photo first", names(bc)["bathrooms"] == ["b1", "b2"], s)
+check("R7b without skip_rooms (premium: narration written first; alternative pool) no room is skipped", names(bc)["bathrooms"] == ["b1"] and s["rooms_skipped"] == [], s)
 bc = {"exterior": [P("exterior", "e1", people_or_pets=True), P("exterior", "e2", people_or_pets=True, street_or_vehicles=True)], "living": [P("living", "l1")],
       "kitchen": [P("kitchen", "k1")], "bedrooms": [P("bedrooms", "r1")]}
 s = ls.filter_risky_candidates(bc, describe=describe)
@@ -79,11 +83,20 @@ alt = ls.pick_alternative_photo({"candidate_urls": {"bathrooms": ["https://examp
 check("R20 an alternative photo for a rework is never one with people", alt["photo"] and alt["photo"]["url"].endswith("p2.jpg"), alt)
 ls._categorize_and_rank_photos = real_cr
 
+# R21-R22: the room order the narration is written from leaves a skipped room out; acceptance is unchanged
+ph = [P("exterior", "e1"), P("living", "l1"), P("bathrooms", "b1")]
+ph[2]["risk_excluded"] = True
+check("R21 derive_available_category_order leaves out a room whose photos are excluded for risk", ls.derive_available_category_order(ph) == ["exterior", "living"])
+src0 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "listing_scraper.py")).read()
+acc = src0[src0.index("def check_listing_acceptance"):]
+acc = acc[:acc.index("\ndef ", 10)]
+check("R22 the acceptance check (Relinx refusals) does not read the risk flags", "risk" not in acc)
+
 # R15-R16: wiring
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "listing_scraper.py")).read()
 car = src[src.index("def _categorize_and_rank_photos"):src.index("QUALITY_RANKING_PROMPT =")]
 check("R15 one place: inside _categorize_and_rank_photos, after the quality filter and before order_distinct_views",
-      car.index("filter_poor_quality_candidates(by_category)") < car.index("filter_risky_candidates(by_category)") < car.index("order_distinct_views(by_category)"))
+      car.index("filter_poor_quality_candidates(by_category)") < car.index("filter_risky_candidates(by_category, skip_rooms=skip_risky_rooms)") < car.index("order_distinct_views(by_category)"))
 import exp_risk_features as rf
 check("R16 the experiment tool uses the production checklist and rules (one implementation)",
       rf.PROMPT is ls.RISK_PROMPT and rf.FLAGS is ls.RISK_FLAGS and rf.risk_of is ls.risk_of and rf.MIN_ROOMS == ls.RISK_MIN_ROOMS)
@@ -98,6 +111,14 @@ photos = [P("exterior", "e1"), P("living", "l1"), P("kitchen", "k1"), P("bedroom
 sel = ls.select_photos_for_scene_count(photos, 6)
 picked = {c: [p["name"] for p in pl] for c, pl in sel["selected"].items()}
 check("R17 real selection: bathroom without the mirror chosen, outdoor photo with people not chosen", picked.get("bathrooms") == ["b2"] and picked.get("outdoor") == ["o2"], picked)
+photos = [P("exterior", "e1"), P("exterior", "e2"), P("living", "l1"), P("living", "l2"), P("kitchen", "k1"), P("bedrooms", "r1"),
+          P("bathrooms", "b1", people_or_pets=True), P("bathrooms", "b2", people_or_pets=True)]
+sel = ls.select_photos_for_scene_count(photos, 6)
+picked = {c: [p["name"] for p in pl] for c, pl in sel["selected"].items()}
+order = ls.derive_available_category_order(photos)
+sel2 = ls.select_photos_for_scene_count(photos, 5)
+check("R17b real selection: the bathroom (only photos with people) is skipped, 6 scenes filled from other rooms, the narration's room order has no bathroom, a second selection agrees",
+      "bathrooms" not in picked and sel["total_selected"] == 6 and "bathrooms" not in order and "bathrooms" not in sel2["selected"], (picked, order))
 
 print(f"\nRESULT: {sum(res)} PASS / {len(res) - sum(res)} FAIL")
 sys.exit(0 if all(res) else 1)
