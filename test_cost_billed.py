@@ -79,7 +79,10 @@ url, lost = luma(lambda *a, **k: R(201, {"id": "gen-42"}), lambda *a, **k: raise
 check("C12 a poll that times out AFTER Luma accepted the generation -> billed call recorded (lost_generation with its id)",
       url is None and lost and lost["id"] == "gen-42" and lost["reason"] == "exception_after_create", lost)
 url, lost = luma(lambda *a, **k: raise_(vg.requests.exceptions.ReadTimeout("read timed out")), real_get)
-check("C13 a time-out BEFORE Luma returned an id -> nothing recorded (not known to be billed)", url is None and lost is None)
+check("C13 a READ time-out on the create request (sent, maybe accepted) -> recorded as maybe billed (the spend cap stays safe)",
+      url is None and lost and lost["id"] is None and lost["reason"] == "create_read_timeout_maybe_billed", lost)
+url, lost = luma(lambda *a, **k: raise_(vg.requests.exceptions.ConnectionError("no route")), real_get)
+check("C13b a connection error (request never reached Luma) -> nothing recorded", url is None and lost is None)
 url, lost = luma(lambda *a, **k: R(201, {"id": "gen-7"}), lambda *a, **k: R(200, {"state": "completed", "output": [{"url": "https://example.invalid/v.mp4"}]}))
 check("C14 a normal completion -> the url, nothing recorded", url == "https://example.invalid/v.mp4" and lost is None)
 vg.requests.post, vg.requests.get = real_post, real_get

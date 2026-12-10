@@ -864,6 +864,8 @@ def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_rat
         log.error(f"[VideoGen] Luma direct exception: {e}" + (f" (generation {gen_id} already accepted: probably billed)" if gen_id else " (before Luma returned a generation id)"))
         if gen_id:   # 2026-12-10 (block 205): e.g. a poll that timed out: the generation was accepted, so it counts as a billed call with no clip
             _LUMA_STATE.lost_generation = {"id": gen_id, "reason": "exception_after_create", "error": str(e)[:200]}
+        elif isinstance(e, requests.exceptions.ReadTimeout):   # block 206 (Opus): the create request was SENT, Luma may have accepted and billed it;
+            _LUMA_STATE.lost_generation = {"id": None, "reason": "create_read_timeout_maybe_billed", "error": str(e)[:200]}   # counted (spend cap stays safe)
         return None
 
 
