@@ -168,7 +168,7 @@ def build_narration_rows(jobs):
 # ── 2026-12-09: photo-content features (exp_risk_features run --prod) and the LOW-risk catalogue ─────────────────────────────────────────
 PHOTO_FLAGS = ("view_out_window", "sky_visible", "mirror_or_glass", "people_or_pets", "street_or_vehicles", "water_plants_curtains", "far_background",
                "long_depth", "tight_space", "low_light", "busy_clutter", "strong_wide_angle", "empty_room", "complex_architecture",
-               "dark_opening_centre", "thin_object_near", "looking_up", "several_depth_layers")   # = exp_risk_features.FLAGS (checked by a test)
+               "dark_opening_centre", "thin_object_near", "looking_up", "several_depth_layers", "mirror_near_camera")   # = exp_risk_features.FLAGS (checked by a test)
 PHOTO_FEATURES = ("cat", "move", "anchor_kind", "depth", "camera_height") + PHOTO_FLAGS
 
 
