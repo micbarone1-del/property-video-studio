@@ -74,24 +74,22 @@ def enhanced_name(scene_id, watermark_removed, do_lighting, do_upscale):
     return f"{scene_id}{'_dewm' if watermark_removed else ''}_L{int(do_lighting)}U{int(do_upscale)}_enhanced.jpg"
 
 
-def find_source_image(job_dir, scene_id, scene_idx, log=None):
-    """Original photo of a scene: {scene_id}.ext first, then the legacy
-    scene_NNN.ext of jobs created before scene ids (copied to the new name so
-    the fallback is needed only once). None if there is no photo."""
-    img_dir = Path(job_dir) / "images"
-    for ext in IMAGE_EXTS:
-        cand = img_dir / f"{scene_id}{ext}"
-        if cand.exists():
-            return cand
-    for ext in IMAGE_EXTS:
-        legacy = img_dir / f"scene_{scene_idx:03d}{ext}"
-        if legacy.exists():
-            new_name = img_dir / f"{scene_id}{ext}"
-            shutil.copy2(str(legacy), str(new_name))
-            if log:
-                log.info(f"Migrated legacy image {legacy.name} -> {new_name.name}")
-            return new_name
-    return None
+def find_source_image(job_dir, scene_id, scene_idx, log=None, director_history=None):
+    """Original photo of a scene. 2026-12-10 (block 219): the shared resolver clip_provenance.image_file_for_scene
+    ({scene_id}.ext first; scene_NNN.ext only while the scene order never changed, or at the position its first clip
+    was made from). The photo found by position is copied to the {scene_id} name ONLY while the order never changed
+    (then the position is true); after a reorder a position file may be another scene's photo (14d49346)."""
+    import clip_provenance
+    p = clip_provenance.image_file_for_scene(job_dir, scene_idx, scene_id, director_history)
+    if p is None or not scene_id or p.stem == scene_id:
+        return p
+    if not clip_provenance.legacy_allowed(job_dir):
+        return p
+    new_name = p.with_name(f"{scene_id}{p.suffix}")
+    shutil.copy2(str(p), str(new_name))
+    if log:
+        log.info(f"Migrated legacy image {p.name} -> {new_name.name}")
+    return new_name
 
 
 def update_scene_status(statuses, scene_id, scene_idx, scene, **fields):
@@ -255,7 +253,7 @@ async def redo_scenes(job, job_dir, scene_ids, deps, *, video=True, strict=False
             continue
 
         # ── photo ────────────────────────────────────────────────────────
-        source_img = find_source_image(job_dir, scene_id, scene_idx, log)
+        source_img = find_source_image(job_dir, scene_id, scene_idx, log, job.get("director_history"))
         if not source_img:
             if strict:
                 raise RedoError(f"No source image found for scene {scene_id}")
@@ -348,7 +346,7 @@ def qc_redone(job, job_dir, redone, deps):
             continue
         scene = scenes_config[idx]
         clip = Path(job_dir) / "clips" / f"{sid}.mp4"
-        src = find_source_image(job_dir, sid, idx, deps.log)
+        src = find_source_image(job_dir, sid, idx, deps.log, job.get("director_history"))
         if not clip.exists() or not src:
             out["unchecked"].append(sid)
             continue

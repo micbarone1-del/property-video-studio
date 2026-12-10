@@ -1187,3 +1187,7 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - Partner effect: the next delivered files are about one third of the size; a re-delivered video sends "completed" again with updated_at (versioned delivery).
 - Tests: test_final_quality.py Q1-Q11 (11/11).
 - LIMITS: measured on 14d49346 and on synthetic test clips only.
+
+## 2026-12-10 (DOC-2026-12-10e) - scene photo bound to its scene after a reorder (SCENE-PHOTO-IDS, NOT merged, NOT deployed)
+- Failure mode: after a reorder/add/remove, a scene with no <scene_id> photo showed (and a new generation would use) the photo saved at its NEW position, i.e. another scene's photo (14d49346, two identical cards). Severity: wrong room in a redo/Sostituisci; detection: operator only.
+- Control: freeze_ids binds photos on the first freeze; image_file_for_scene is the one resolver (id, position only while order unchanged, director_history for older frozen jobs, else None). Also the rework photo (scene_rework.find_source_image) and the start check. Resume refused after a reorder. Test: test_scene_photo_ids.py I1-I20 PASS. Not run: fake_scene_add_remove.py (needs root).

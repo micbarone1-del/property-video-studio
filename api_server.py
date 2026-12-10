@@ -681,21 +681,14 @@ def _pipeline_kwargs(job_id: str) -> dict:
     job_dir = JOBS_DIR / job_id
     scenes_config = job.get("scenes_config", [])
     image_paths = []
-    for scene in scenes_config:
-        sid = scene.get("scene_id")
-        for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-            candidate = job_dir / "images" / f"{sid}{ext}"
-            if candidate.exists():
-                image_paths.append(str(candidate))
-                break
-        else:
-            # Fallback to old index-based naming for the same scene
-            idx = scenes_config.index(scene)
-            for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-                candidate = job_dir / "images" / f"scene_{idx:03d}{ext}"
-                if candidate.exists():
-                    image_paths.append(str(candidate))
-                    break
+    import clip_provenance as _cp
+    for idx, scene in enumerate(scenes_config):
+        # 2026-12-10 (block 219): the shared resolver; after a reorder the position no longer says whose photo it is
+        p = _cp.image_file_for_scene(job_dir, idx, scene.get("scene_id"), job.get("director_history"))
+        if p is None:   # never another scene's photo: the list comes out shorter and both callers refuse to start (400)
+            log.warning(f"[Job {job_id}] scene {idx + 1}: photo of this scene not found")
+            continue
+        image_paths.append(str(p))
     return dict(
         job_id=job_id,
         job_dir=job_dir,
@@ -736,6 +729,9 @@ async def resume_interrupted_job(job_id: str, background_tasks: BackgroundTasks)
         kwargs = _pipeline_kwargs(job_id)
         if not kwargs["scenes_config"] or len(kwargs["image_paths"]) != len(kwargs["scenes_config"]):
             raise HTTPException(status_code=400, detail="Foto mancanti: impossibile riprendere questo job")
+        import clip_provenance as _cp
+        if not _cp.legacy_allowed(JOBS_DIR / job_id):   # 2026-12-10 (block 219 review): resume reuses files BY POSITION, wrong after a reorder
+            raise HTTPException(status_code=400, detail="Le scene sono state spostate: la ripresa riuserebbe file di altre scene. Usa Rifai scena.")
         _clear_old_stop(job_id)   # /stop persisted it; it would stop the resumed run at scene 0
         job["status"] = "queued"
         job["message"] = "Ripresa generazione: riuso delle scene gia' pronte"
@@ -1369,13 +1365,21 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
             log.warning(f"[Job {job_id}] estimate not recomputed for {_chosen_res}: {e}")
     elif _chosen_res:
         job["luma_resolution"] = _chosen_res
+    try:   # 2026-12-10 (block 219): a scene without its own photo stops the start, as resume does
+        _kw = _pipeline_kwargs(job_id)
+    except Exception:
+        _release_job_lock(job_id)
+        raise
+    if len(_kw["image_paths"]) != len(_kw["scenes_config"]):
+        _release_job_lock(job_id)
+        raise HTTPException(status_code=400, detail="Foto mancanti: una scena non ha la sua foto, impossibile avviare")
     job["status"]  = "queued"
     job["message"] = "Generazione avviata"
     _save_job(job_id)
     _release_job_lock(job_id)  # run_pipeline manages its own lock internally via its update() calls
 
     # 2026-10-08: arguments come from the single shared helper (also used by resume-interrupted)
-    background_tasks.add_task(run_pipeline, **_pipeline_kwargs(job_id))
+    background_tasks.add_task(run_pipeline, **_kw)
 
 
     return {"job_id": job_id, "status": "queued"}
@@ -2974,15 +2978,16 @@ def get_scene_image(job_id: str, scene_index: int):
     # Original upload FIRST — enhanced version only as last-resort fallback
     candidates = []
     # 2026-10-09: current jobs store originals as images/<scene_id>.<ext>, not scene_NNN.<ext>
+    # 2026-12-10 (block 219): one shared resolver; once the scene order changed, a by-position file may be ANOTHER scene's photo
+    import clip_provenance as _cp
     scenes_cfg = JOBS[job_id].get("scenes_config", [])
     sid = scenes_cfg[scene_index].get("scene_id") if 0 <= scene_index < len(scenes_cfg) else None
-    if sid:
-        for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-            candidates.append(job_dir / "images" / f"{sid}{ext}")
-    for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-        candidates.append(job_dir / "images" / f"scene_{scene_index:03d}{ext}")
-    candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced.jpg")
-    candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced_lit.jpg")
+    own = _cp.image_file_for_scene(job_dir, scene_index, sid, JOBS[job_id].get("director_history"))
+    if own is not None:
+        candidates.append(own)
+    if _cp.legacy_allowed(job_dir):
+        candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced.jpg")
+        candidates.append(job_dir / "enhanced" / f"scene_{scene_index:03d}_enhanced_lit.jpg")
 
 
     for path in candidates:
