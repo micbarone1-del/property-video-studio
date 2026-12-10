@@ -84,8 +84,8 @@ pool = [P("living", "l0", people_or_pets=True), P("living", "l1", mirror_near_ca
 asked = []
 bc = {"living": pool}
 sm = ls.filter_risky_candidates(bc, describe=lambda c, p: asked.append(p["name"]) or describe(c, p))
-check("R23 a photo with people and a risky one do not count as safe: walk l0-l3, l4 unchecked; l0 out; checked before unchecked",
-      asked == ["l0", "l1", "l2", "l3"] and names(bc)["living"] == ["l2", "l3", "l1", "l4"] and sm["unchecked"] == 1, (asked, names(bc), sm))
+check("R23 a photo with people and a risky one do not count as safe: walk l0-l3, l4 unchecked; l0 out; order safe, unchecked, risky",
+      asked == ["l0", "l1", "l2", "l3"] and names(bc)["living"] == ["l2", "l3", "l4", "l1"] and sm["unchecked"] == 1, (asked, names(bc), sm))
 pool = [P("living", "l0", fail=True), P("living", "l1", fail=True), P("living", "l2"), P("living", "l3")]
 asked = []
 ls.filter_risky_candidates({"living": pool}, describe=lambda c, p: asked.append(p["name"]) or describe(c, p))
@@ -110,6 +110,28 @@ bc = {"living": [P("living", "l0", people_or_pets=True)]}
 bc["living"][0]["risk_unchecked"] = True
 ls.risk_vet_head(bc, describe=describe)
 check("R27 risk_vet_head never empties a room: its last photo stays (risk_kept)", names(bc)["living"] == ["l0"] and bc["living"][0].get("risk_kept"))
+# R26b production depth (2): the view order moves unchecked l2 (people) to second place -> checked, removed, l3 checked and moves up
+pool = [P("living", "l0"), P("living", "l1"), P("living", "l2", people_or_pets=True), P("living", "l3"), P("living", "l4")]
+bc = {"living": pool}; asked = []
+ls.filter_risky_candidates(bc, describe=d)
+bc["living"] = [bc["living"][0], bc["living"][2], bc["living"][3], bc["living"][1], bc["living"][4]]
+ls.risk_vet_head(bc, describe=d)
+check("R26b production depth 2: the photo moved to 2nd place is checked; with people it leaves and the next one (checked) moves up",
+      names(bc)["living"][:2] == ["l0", "l3"] and not bc["living"][1].get("risk_unchecked"), names(bc))
+# R32 (Opus review of block 223, finding 2): the skip guard counts only photos known usable
+bc = {"exterior": [P("exterior", "e1")],
+      "living": [P("living", "l1"), P("living", "l2"), P("living", "l3", people_or_pets=True), P("living", "l4", people_or_pets=True)],
+      "kitchen": [P("kitchen", "k1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
+sm = ls.filter_risky_candidates(bc, describe=describe, skip_rooms=True)
+check("R32 the skip guard counts only usable photos: 4 usable (< 6), so the bathroom is NOT skipped (kept_risky), no gap made by the skip",
+      sm["rooms_skipped"] == [] and "bathrooms" in sm["kept_risky"] and names(bc)["living"] == ["l1", "l2"], (sm, names(bc)))
+bc = {"exterior": [P("exterior", "e1"), P("exterior", "e2")],
+      "living": [P("living", "l1"), P("living", "l2"), P("living", "l3"), P("living", "l4")],
+      "kitchen": [P("kitchen", "k1")], "bathrooms": [P("bathrooms", "b1", people_or_pets=True)]}
+asked = []
+sm = ls.filter_risky_candidates(bc, describe=d, skip_rooms=True)
+check("R32b short of known-usable photos, the unchecked ones of the kept rooms are checked first (l3 makes 6, l4 not needed) -> the bathroom is skipped",
+      sm["rooms_skipped"] == ["bathrooms"] and "l3" in asked and "l4" not in asked and sm["unchecked"] == 1, (sm, asked))
 os.environ["PVS_RISK_SELECTION"] = "0"
 check("R28 PVS_RISK_SELECTION=0: risk_vet_head does nothing", ls.risk_vet_head({"living": [P("living", "x")]}, describe=describe) == {"enabled": False})
 os.environ.pop("PVS_RISK_SELECTION")
@@ -135,6 +157,17 @@ alt = ls.pick_alternative_photo({"candidate_urls": {"bathrooms": [f"https://exam
 check("R31 an unchecked alternative photo is checked before use: p2 (people) skipped, p3 chosen", alt["photo"] and alt["photo"]["url"].endswith("p3.jpg"), alt)
 ls._risk_checklist = real_rc
 ls._categorize_and_rank_photos = real_cr
+# R20b (Opus review of block 223, finding 1): the REAL categorize step; every other photo of the room has people -> the room is kept (risk_kept), yet no alternative
+os.environ.update({"PVS_QUALITY_CHECK": "0", "PVS_FEATURE_GATE": "0", "PVS_DISTINCT_VIEWS": "0"})
+real_rank, real_rc = ls.rank_photos_by_quality, ls._risk_checklist
+ls.rank_photos_by_quality = lambda cat, c, max_to_compare=6: ls._tag_rank(c, "test")
+ls._risk_checklist = lambda c, p: ls.risk_clean({"people_or_pets": True})
+ls._RISK_CACHE.clear()
+alt = ls.pick_alternative_photo({"candidate_urls": {"bathrooms": ["https://example.invalid/q1.jpg", "https://example.invalid/q2.jpg"]}, "selected": {}}, "bathrooms")
+check("R20b real categorize step: a room kept with only people photos gives NO alternative", alt["photo"] is None, alt)
+ls.rank_photos_by_quality, ls._risk_checklist = real_rank, real_rc
+for k in ("PVS_QUALITY_CHECK", "PVS_FEATURE_GATE", "PVS_DISTINCT_VIEWS"):
+    os.environ.pop(k)
 
 # R21-R22: the room order the narration is written from leaves a skipped room out; acceptance is unchanged
 ph = [P("exterior", "e1"), P("living", "l1"), P("bathrooms", "b1")]
@@ -190,5 +223,15 @@ sel2 = ls.select_photos_for_scene_count(photos, 5)
 check("R17b real selection: the bathroom (only photos with people) is skipped, 6 scenes filled from other rooms, the narration's room order has no bathroom, a second selection agrees",
       "bathrooms" not in picked and sel["total_selected"] == 6 and "bathrooms" not in order and "bathrooms" not in sel2["selected"], (picked, order))
 
+# R33: premium with unchecked overflow and expand picks (photos with people deep in the lists are checked when taken and never selected)
+cnt = []
+ls._risk_checklist = lambda c, p: cnt.append(p["name"]) or describe(c, p)
+photos = [P("exterior", "e1"), P("living", "l1"), P("living", "l2"), P("living", "l3", people_or_pets=True), P("living", "l4"),
+          P("kitchen", "k1"), P("bedrooms", "r1"), P("bathrooms", "b1")] + [P("outdoor", f"o{i}", people_or_pets=(i in (2, 3))) for i in range(6)]
+sel = ls.select_photos_for_scene_count_premium(photos, 13)
+used = sum(([p["name"] for p in pl] for pl in sel["selected"].values()), [])
+check("R33 premium: no photo with people selected (o2, o3, l3 checked when reached and skipped)",
+      not ({"o2", "o3", "l3"} & set(used)) and len(used) == len(set(used)), (used, cnt))
+ls._risk_checklist = describe
 print(f"\nRESULT: {sum(res)} PASS / {len(res) - sum(res)} FAIL")
 sys.exit(0 if all(res) else 1)

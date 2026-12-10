@@ -1789,7 +1789,9 @@ def pick_alternative_photo(report: dict, category: str, exclude_urls=()) -> dict
         for p in pool:
             if p.get("risk_unchecked") and risk_selection_enabled():          # 2026-12-10: the lazy walk left it unchecked: checked now, before it is used
                 _describe_risk(_risk_checklist, category, p)
-            if p.get("feature_visible") is False or p.get("risk_excluded"):   # 2026-12-10 (review of block 221): never a photo with people as alternative
+            # 2026-12-10 (review of block 221): never a photo with people as alternative. Opus review of block 223: also not one whose room was KEPT with only
+            # people photos (risk_kept clears risk_excluded) - the flag itself is read
+            if p.get("feature_visible") is False or p.get("risk_excluded") or (p.get("risk") or {}).get("people_or_pets"):
                 continue
             return {"photo": p, "reason": "ok", "considered": len(urls)}
         return {"photo": None, "reason": "no other photo of this room passes the quality / room-feature checks", "considered": len(urls)}
@@ -3616,7 +3618,25 @@ def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool =
         all_excluded = [c for c, pl in by_category.items() if pl and all(p.get("risk_excluded") for p in pl)]
         with_photos = [c for c, pl in by_category.items() if pl]
         can_skip = [c for c in all_excluded if c not in RISK_EXTERIOR_CATS]
-        left_photos = sum(len(by_category[c]) for c in with_photos if c not in can_skip)
+        # Opus review of block 223: count only photos KNOWN usable (checked, not excluded); an unchecked photo may still have people. When short, the
+        # unchecked photos of the kept rooms (within the ranking pool) are checked first; if still short, nothing is skipped (today's behaviour).
+        def usable_left():
+            return sum(1 for c in with_photos if c not in can_skip for p in by_category[c] if not p.get("risk_excluded") and not p.get("risk_unchecked"))
+        if skip_rooms and can_skip and usable_left() < STANDARD_SCENES:
+            for c in with_photos:
+                if c in can_skip:
+                    continue
+                for p in by_category[c][:RISK_CHECK_PER_CATEGORY]:
+                    if usable_left() >= STANDARD_SCENES:
+                        break
+                    if p.get("risk_unchecked"):
+                        f = _describe_risk(describe, c, p)
+                        items.append((c, p)); results.append(f)
+            summary["described"] = sum(1 for r in results if r)
+            summary["failed"] = sum(1 for r in results if not r)
+            summary["excluded"] = sum(1 for _c, p in items if p.get("risk_excluded"))
+            summary["unchecked"] = sum(1 for pl in by_category.values() for p in pl if p.get("risk_unchecked"))
+        left_photos = usable_left()
         # Opus review of block 222: also the PHOTOS left must still fill a full standard video, or the narration asks for more scenes than there are
         # photos and the job fails (Relinx: insufficient_photos) where today it is made with the risky room
         skip = can_skip if skip_rooms and len(with_photos) - len(can_skip) >= RISK_MIN_ROOMS and left_photos >= STANDARD_SCENES else []
@@ -3635,7 +3655,8 @@ def filter_risky_candidates(by_category: dict, describe=None, skip_rooms: bool =
                     p["risk_excluded"], p["risk_kept"] = False, True
                 summary["kept_risky"].append(cat)
             order = {id(p): i for i, p in enumerate(keep)}
-            keep.sort(key=lambda p: (p.get("feature_visible") is False, bool(p.get("risk_unchecked")), p.get("risk_score") or 0, order[id(p)]))
+            # checked safe photos first, then unchecked ones (probably safe), then checked risky ones (Opus review of block 223: a 3rd photo should not be the cluttered one)
+            keep.sort(key=lambda p: (p.get("feature_visible") is False, (p.get("risk_score") or 0) > 0, bool(p.get("risk_unchecked")), p.get("risk_score") or 0, order[id(p)]))
             by_category[cat] = keep      # an excluded photo is not kept as a later candidate (it could be picked as a second photo of the room)
             if by_category[cat] and by_category[cat][0] is not first:
                 summary["moved"].append(cat)
