@@ -10,7 +10,8 @@ which copies every data file of the run (and the media listed in card "results")
 copies, and marks the card closed. The cleanup (maintenance_scheduler, every 6 h, and tier 1 of the disk routine) then removes the
 run folder. Open runs are never removed automatically, except their media at >= 90% disk (Michele 2026-12-11); open runs older than
 OPEN_REMIND_DAYS are listed in the daily alert. Items without a card (legacy, or a tool run before this change): media files older
-than LOOSE_MAX_AGE_DAYS are removed; data files (json/txt/log/csv...) are NEVER removed automatically.
+than LOOSE_MAX_AGE_DAYS (30) are removed, legacy media written before LEGACY_BEFORE only from LEGACY_UNTIL (2027-01-11) or at >= 90% disk;
+data files (json/txt/log/csv...) are NEVER removed automatically.
 
   python3 test_runs.py list                      runs in the scratch folders (status, age, size)
   python3 test_runs.py close RUN [--note TEXT]   archive the results of RUN and mark it closed
@@ -33,11 +34,14 @@ HERE = Path(__file__).resolve().parent
 CARD = "card.json"
 PUBLIC_BASE = "https://api.propertyvideostudioai.com/test-scratch/"
 MEDIA_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".wav", ".mp3", ".m4a", ".aac"}
-LOOSE_MAX_AGE_DAYS = 14   # media without a card (legacy) older than this are removed; replaces the old 3-day rule
+LOOSE_MAX_AGE_DAYS = 30   # media without a card older than this are removed (Michele 2026-12-11: one month, old material is reused in tests); replaced the old 3-day rule
 OPEN_REMIND_DAYS = 14     # open runs older than this are listed in the daily alert
 # review of block 236: material WITHOUT a card written before this change is legacy: never removed automatically (only its media at
-# >= 90% disk); Claude sorts it once with Michele (closing/keeping). The 14-day rule applies to loose media written after it.
+# >= 90% disk). The LOOSE_MAX_AGE_DAYS rule applies to loose media written after it, and to all legacy media from LEGACY_UNTIL.
 LEGACY_BEFORE = datetime(2026, 12, 12)
+# Michele 2026-12-11 ("trova una regola fissa e non chiedermi ogni volta"): from this date the legacy protection ends and legacy media
+# follow the same LOOSE_MAX_AGE_DAYS rule as the rest (data files still never removed). No case-by-case sorting.
+LEGACY_UNTIL = datetime(2027, 1, 11)
 NO_REMIND_TOOLS = ("publish",)   # library videos shared by link (video_library --publish): they stay open by design, no daily reminder
 _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,120}$")
 
@@ -339,13 +343,13 @@ def clean(scratches=None, now=None, include_open=False, dry=False) -> dict:
                                     rm(f, f"{base.name}/{f.relative_to(base)} (prova aperta, disco >= 90%)")
                     continue
                 # no card: loose material. Only MEDIA older than LOOSE_MAX_AGE_DAYS and written after LEGACY_BEFORE (legacy media only when
-                # include_open, i.e. disk >= 90%); data files are never removed automatically.
+                # include_open, i.e. disk >= 90%, or from LEGACY_UNTIL on); data files are never removed automatically.
                 files = [item] if item.is_file() else list(_files(item))
                 for f in files:
                     if f.is_symlink() or not is_media(f):
                         continue
                     mt = datetime.fromtimestamp(f.stat().st_mtime)
-                    if mt < loose_cut and (mt >= LEGACY_BEFORE or include_open):
+                    if mt < loose_cut and (mt >= LEGACY_BEFORE or include_open or now >= LEGACY_UNTIL):
                         rm(f, f"{base.name}/{f.relative_to(base)}")
             except Exception as e:
                 out["errors"].append(f"{item.name}: {e}")

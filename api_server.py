@@ -4100,6 +4100,7 @@ def _redo_deps(job_id: str):
 
     def progress(pct, message):
         JOBS[job_id].update({"status": "running", "progress": pct, "message": message})
+        status_log.note_phase(JOBS[job_id], "running", message)   # 2026-12-11 (T-V1, block 239): phase timing, never raises
         _save_job(job_id)
         log.info(f"[Job {job_id}] {pct}% — {message}")
 
@@ -4167,6 +4168,7 @@ async def _rework_qc_gate(job_id: str, job_dir, result: dict):
     deps = _redo_deps(job_id)
     deps.analyse_clip = analyse_output
     JOBS[job_id].update({"status": "running", "progress": 90, "message": "QC dei clip rigenerati…"})
+    status_log.note_phase(JOBS[job_id], "running", "QC dei clip rigenerati…")   # 2026-12-11 (T-V1 review): rework QC is not clip time
     qc = await asyncio.to_thread(_sr.qc_redone, job, job_dir, result["redone"], deps)
     _save_job(job_id)
     # 2026-11-12 (point 3, PVS_AUTO_ALT_PHOTO, default off): the clips made with an alternative photo get their verdict recorded; a scene rejected
@@ -4303,6 +4305,7 @@ async def _park_after_rework_stop(job_id: str, job_dir, result: dict, *, policy:
         deps = _redo_deps(job_id)
         deps.analyse_clip = analyse_output
         job.update({"status": "running", "progress": 90, "message": "Fermata richiesta: QC dei clip gia' rigenerati…"})
+        status_log.note_phase(job, "running", "QC dei clip gia' rigenerati…")   # 2026-12-11 (T-V1 review): rework QC is not clip time
         qc = await asyncio.to_thread(_sr.qc_redone, job, job_dir, redone, deps)
         rejected, flagged = qc["rejected"], qc["flagged"]
         try:
@@ -4733,6 +4736,7 @@ async def run_reassemble_only(job_id: str):
     """
     def update(status, progress, message):
         JOBS[job_id].update({"status": status, "progress": progress, "message": message})
+        status_log.note_phase(JOBS[job_id], status, message)   # 2026-12-11 (T-V1, block 239): phase timing, never raises
         _save_job(job_id)
         log.info(f"[Job {job_id}] {progress}% — {message}")
 
@@ -5347,6 +5351,7 @@ async def run_pipeline(
 ):
     def update(status, progress, message):
         JOBS[job_id].update({"status": status, "progress": progress, "message": message})
+        status_log.note_phase(JOBS[job_id], status, message)   # 2026-12-11 (T-V1, block 239): phase timing, never raises
         log.info(f"[Job {job_id}] {progress}% — {message}")
 
 

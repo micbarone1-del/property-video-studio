@@ -13,7 +13,7 @@ DEFAULT_N = 20
 def _dt(iso):
     try:
         return datetime.fromisoformat(iso) if iso else None
-    except ValueError:
+    except (ValueError, TypeError):
         return None
 
 
@@ -200,8 +200,65 @@ def step_times(job):
             "complete": bool(log) and log[0][0] in _GEN + ("draft",) and ended and len(log) < status_log.MAX_ENTRIES}
 
 
+# 2026-12-11 (T-V1 phase timing, register block 239): seconds per generation phase, from phase_log (status_log.note_phase) merged with
+# status_log. A status change other than running ends the phase that was going on (some are saved without a progress update, e.g. a
+# failure). Waiting statuses (draft, awaiting_approval, done...) are NOT generation time and are not counted. Nothing is estimated.
+GEN_PHASES = ("coda", "avvio", "watermark", "foto", "voce", "clip", "qc", "montaggio", "altro")
+_STATUS_PHASE = {"queued": "coda", "preparing": "coda"}
+
+
+def phase_times(job):
+    ev = []
+    for e in job.get("phase_log") or []:
+        t = _dt(e.get("t"))
+        if t and e.get("p"):
+            ev.append((t, 1, e["p"]))
+    if not ev:
+        return {"phases": dict.fromkeys(GEN_PHASES, 0), "gen_s": 0, "logged": False, "complete": False}
+    first = ev[0][0]
+    for e in job.get("status_log") or []:
+        t, s = _dt(e.get("t")), e.get("s")
+        if not t or not s or s == "running":
+            continue
+        if s in _STATUS_PHASE and t < first - timedelta(hours=6):
+            continue   # an old queue before the logging started is not counted
+        ev.append((t, 0, _STATUS_PHASE.get(s, s)))
+    ev.sort()
+    out = dict.fromkeys(GEN_PHASES, 0)
+    for i in range(len(ev) - 1):
+        p = ev[i][2]
+        if p in out:
+            out[p] += max(0, int((ev[i + 1][0] - ev[i][0]).total_seconds()))
+    # complete = logged from the start (first phase avvio, not a job caught mid-run by the release) and no longer running
+    complete = (job.get("phase_log") or [{}])[0].get("p") == "avvio" and job.get("status") not in ("queued", "preparing", "running")
+    return {"phases": out, "gen_s": sum(v for k, v in out.items() if k != "coda"), "logged": True, "complete": complete}
+
+
 if __name__ == "__main__":   # read only: python3 kpi_stats.py JOBS_DIR [--all]   (partner jobs only unless --all)
     import glob, json, os, sys, statistics
+    if "--phases" in sys.argv:   # 2026-12-11 (T-V1): minutes per generation phase, jobs with a phase log only; python3 kpi_stats.py JOBS_DIR --phases [--all]
+        prs = []
+        for f in sorted(glob.glob(os.path.join(sys.argv[1], "*", "job_meta.json"))):
+            try:
+                j = json.load(open(f))
+            except Exception:
+                continue
+            if j.get("source") != "relinx" and "--all" not in sys.argv:
+                continue
+            r = phase_times(j)
+            if not r["logged"]:
+                continue
+            if r["complete"]:
+                prs.append(r)   # medians: only jobs logged from the start and no longer running (review of block 239)
+            print(f"{os.path.basename(os.path.dirname(f))} {str(j.get('status')):<18} "
+                  + " ".join(f"{k}={r['phases'][k] / 60:.1f}" for k in GEN_PHASES) + f"  generazione={r['gen_s'] / 60:.1f} min"
+                  + ("" if r["complete"] else "  (incompleto, fuori dalle mediane)"))
+        if prs:
+            print(f"mediane su {len(prs)} job: " + " ".join(f"{k}={statistics.median(r['phases'][k] for r in prs) / 60:.1f}" for k in GEN_PHASES)
+                  + f"  generazione={statistics.median(r['gen_s'] for r in prs) / 60:.1f} min")
+        else:
+            print("nessun job con phase_log")
+        sys.exit(0)
     rows = []
     for f in sorted(glob.glob(os.path.join(sys.argv[1], "*", "job_meta.json"))):
         try:

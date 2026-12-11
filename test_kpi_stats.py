@@ -99,4 +99,45 @@ P = dict(J, status_log=J["status_log"] + [{"s": "running", "t": m(220)}, {"s": "
 check("K43 a rework after the release: incomplete, no release wait", ks.step_times(P)["complete"] is False and ks.step_times(P)["steps"]["attesa_rilascio"] == 0)
 part = api[api.index("def _partner_status_payload("):api.index("PARTNER_AGENCY_LIMIT_24H_DEFAULT = 2")]
 check("K39 the partner answer does not carry the new fields", "released_at" not in part and "released_by" not in part and "step_times" not in part)
+# K44-K56 (2026-12-11, T-V1 phase timing, block 239): status_log.note_phase + kpi_stats.phase_times
+t0 = datetime(2026, 12, 11, 10, 0, 0)
+mm = lambda k: t0 + timedelta(minutes=k)
+check("K44 phase_of: the existing messages map to their phase", [sl.phase_of("running", x) for x in (
+    "Starting pipeline…", "Rimozione watermark scena 1…", "Enhancing image 1 of 6 (scena 1)…", "Generating audio 2 of 6 (scena 2)…",
+    "Generating video clip 3 of 6 (scena 3, 5s)…", "QC check on clip 3 of 6 (scena 3)…", "Riassemblaggio video finale…", "Applying narration audio…",
+    "Riscrivo la narrazione per il nuovo ordine delle scene…", "QC dei clip rigenerati…")] == ["avvio", "watermark", "foto", "voce", "clip", "qc", "montaggio", "montaggio", "montaggio", "qc"])
+check("K45 phase_of: the rework messages (scene_rework) map too", [sl.phase_of("running", "Rifai: " + x) for x in (
+    "rigenero voiceover (1/2)…", "tolgo il watermark (1/2)…", "miglioro immagine (1/2)…", "rigenero clip 1/2 (5s)…")] == ["voce", "watermark", "foto", "clip"])
+check("K46 phase_of: a status other than running is the phase; an unknown message is 'altro'", sl.phase_of("done", "x") == "done" and sl.phase_of("running", "boh") == "altro" and sl.phase_of(None, None) == "altro")
+jp = {}
+sl.note_phase(jp, "running", "Generating video clip 1 of 2", mm(0)); r2 = sl.note_phase(jp, "running", "Generating video clip 2 of 2", mm(3))
+check("K47 the same phase again is not logged twice", r2 is False and len(jp["phase_log"]) == 1)
+check("K48 note_phase never raises (garbage job)", sl.note_phase(None, "running", "x") is False and sl.note_phase({"phase_log": "zz"}, "running", "x") is False)
+big = {}
+for i in range(300):
+    sl.note_phase(big, "running", ("Generating video clip", "QC check on clip")[i % 2], mm(i))
+check("K49 the phase log is capped", len(big["phase_log"]) == sl.PHASE_MAX_ENTRIES)
+JP = {"status_log": [{"s": "queued", "t": mm(0).isoformat()}, {"s": "running", "t": mm(30).isoformat()}, {"s": "done", "t": mm(30).isoformat()}],
+      "phase_log": [{"p": p, "t": mm(k).isoformat()} for p, k in (("avvio", 2), ("foto", 3), ("voce", 5), ("clip", 6), ("qc", 10), ("clip", 11), ("qc", 16), ("montaggio", 17), ("done", 20))]}
+r = ks.phase_times(JP)
+check("K50 minutes per phase: queue, photos, voice, clips (2 scenes summed), QC, assembly", r["logged"] and {k: v // 60 for k, v in r["phases"].items() if v} == {"coda": 2, "avvio": 1, "foto": 2, "voce": 1, "clip": 9, "qc": 2, "montaggio": 3})
+check("K51 generation time = all phases except the queue; done is not counted", r["gen_s"] == 18 * 60)
+F2 = {"status_log": [{"s": "queued", "t": mm(0).isoformat()}, {"s": "failed", "t": mm(12).isoformat()}],
+      "phase_log": [{"p": "avvio", "t": mm(1).isoformat()}, {"p": "clip", "t": mm(2).isoformat()}]}
+check("K52 a failure saved without a progress update ends the clip phase (status_log)", ks.phase_times(F2)["phases"]["clip"] == 10 * 60)
+A2 = {"status_log": [{"s": "awaiting_approval", "t": mm(10).isoformat()}, {"s": "running", "t": mm(200).isoformat()}, {"s": "done", "t": mm(215).isoformat()}],
+      "phase_log": [{"p": "clip", "t": mm(0).isoformat()}, {"p": "awaiting_approval", "t": mm(10).isoformat()}, {"p": "clip", "t": mm(200).isoformat()}, {"p": "montaggio", "t": mm(210).isoformat()}, {"p": "done", "t": mm(215).isoformat()}]}
+ra = ks.phase_times(A2)
+check("K53 the operator wait (awaiting_approval) is NOT generation time; the rework after it is", ra["phases"]["clip"] == 20 * 60 and ra["gen_s"] == 25 * 60)
+check("K54 a job without phase_log: not logged, all zero", ks.phase_times({"status_log": JP["status_log"]})["logged"] is False and ks.phase_times({})["gen_s"] == 0)
+check("K55 the partner answer does not carry the phase log", "phase_log" not in part)
+check("K56 the three progress callbacks of api_server call note_phase", api.count("status_log.note_phase(JOBS[job_id], status, message)") == 2 and api.count("status_log.note_phase(JOBS[job_id], \"running\", message)") == 1)
+# K57-K61 review of block 239
+check("K57 the two rework QC lines note the qc phase", api.count("status_log.note_phase(JOBS[job_id], \"running\", \"QC dei clip rigenerati") == 1 and api.count("status_log.note_phase(job, \"running\", \"QC dei clip gia") == 1)
+R2 = {"phase_log": [{"p": "clip", "t": mm(0).isoformat()}], "status_log": [{"s": "awaiting_approval", "t": mm(10).isoformat()}]}
+check("K58 a rework with the same phase after a parked status is logged again", sl.note_phase(R2, "running", "Rifai: rigenero clip 1/1 (5s)", mm(100)) and len(R2["phase_log"]) == 2)
+R2["status_log"].append({"s": "done", "t": mm(120).isoformat()})
+check("K59 ... and its time counts (10 + 20 min of clips)", ks.phase_times(R2)["phases"]["clip"] == 30 * 60)
+check("K60 complete only when logged from avvio and no longer running", ks.phase_times(dict(JP, status="done"))["complete"] and not ks.phase_times(dict(JP, status="running"))["complete"] and not ks.phase_times(dict(R2, status="done"))["complete"])
+check("K61 a non-string time never crashes the report", ks.phase_times({"phase_log": [{"p": "clip", "t": 5}, {"p": "qc", "t": None}]})["logged"] is False)
 print("test_kpi_stats FAILS", FAILS); sys.exit(1 if FAILS else 0)
