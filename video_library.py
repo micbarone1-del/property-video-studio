@@ -133,9 +133,10 @@ def publish(out_dir: Path, job_id: str, scratch: Path = SCRATCH, public: str = P
     if job_id not in index:
         raise SystemExit(f"job {job_id} is not in the library index (run --copy first)")
     name = f"lib_{job_id}_{secrets.token_urlsafe(9).replace('-', 'x').replace('_', 'y')}.mp4"
-    scratch.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(out_dir / index[job_id]["file"], scratch / name)
-    return public + name
+    import test_runs                                  # block 236: each published copy gets its own run folder with a card
+    run = test_runs.start("publish", scratch=scratch, note=f"library video {job_id}")
+    shutil.copy2(out_dir / index[job_id]["file"], run / name)
+    return public + f"{run.name}/{name}"
 
 
 def main(argv=None):

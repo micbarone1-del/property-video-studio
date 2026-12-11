@@ -233,7 +233,8 @@ def main():
     if not a.go:
         print("PLAN ONLY (nothing spent). Add --go to run.")
         return
-    ef.OUT_DIR.mkdir(parents=True, exist_ok=True)
+    import test_runs                           # block 236: own run folder with a card (ef.OUT_DIR / ef.PUBLIC follow it)
+    test_runs.begin("director", ef, geo)
     tag = f"{a.job_id}_s{a.scene}"
     log = direct_one_scene(photo, tag)
     d = log["director"]

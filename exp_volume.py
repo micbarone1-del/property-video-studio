@@ -28,7 +28,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 JOBS_DIR = Path(os.environ.get("PVS_JOBS_DIR") or (HERE / "jobs"))
 SCRATCH = Path(os.environ.get("PVS_VOLUME_SCRATCH") or (JOBS_DIR / "_test_scratch"))
-OUT = SCRATCH / "volume"
+import test_runs   # block 236: data (spend, reports) in the permanent store, media in a run folder with a card
+OUT = test_runs.results_dir(SCRATCH) / "volume"
 SPEND = OUT / "spend.json"
 CLIP_USD = 0.06
 DEFAULT_CAP = 6.0
@@ -43,6 +44,7 @@ def say(*a):
 
 
 def spent() -> float:
+    test_runs.adopt_legacy(SPEND, SCRATCH)   # block 236: the counter moved to the store; the legacy total is copied in first
     try:
         return float(json.loads(SPEND.read_text()).get("total_usd", 0.0))
     except Exception:
@@ -50,6 +52,7 @@ def spent() -> float:
 
 
 def add_spend(usd: float, note: str):
+    test_runs.adopt_legacy(SPEND, SCRATCH)
     with _lock:
         OUT.mkdir(parents=True, exist_ok=True)
         try:
@@ -167,8 +170,7 @@ def main(job_ids, cap, workers, go):
     import video_generation as vg
     vg.FAL_FALLBACK_ENABLED = False          # a failed Luma call must not silently become a pricier fal.ai clip in a test
     run_id = time.strftime("%m%d_%H%M%S")
-    run_dir = OUT / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = test_runs.start("volume", scratch=SCRATCH, run_id=run_id)
     say(f"RUN {run_id}: {len(job_ids)} draft(s), cap {cap} USD, drafts in {JOBS_DIR}, videos in {SCRATCH}")
     report = {}
     ready = {}
@@ -200,8 +202,8 @@ def main(job_ids, cap, workers, go):
             if label_clip(Path(r["clip"]), lab, f"{n} {listing_label(jid)[:14]} scena {r['scene']} {r['category']} {r['plan'][:36]} rel {r['rel']}"):
                 parts.append(lab)
         name = f"vol_{run_id}_{n}.mp4"
-        if parts and concat(parts, SCRATCH / name):
-            report[n] = {"status": "ok", "job": jid, "video": f"{LINK_BASE}/{name}"}
+        if parts and concat(parts, run_dir / name):
+            report[n] = {"status": "ok", "job": jid, "video": test_runs.public(run_dir, name)}
         else:
             report[n] = {"status": "no video", "job": jid}
         report[n]["scenes"] = [{k: r.get(k) for k in ("scene", "category", "ok", "plan", "rel", "flag", "why")} for r in mine]

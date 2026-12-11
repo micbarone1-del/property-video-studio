@@ -4078,7 +4078,9 @@ if __name__ == "__main__":
         print("\n  No gaps — all categories satisfied.")
 
     print("\n--- Downloading selected photos + removing watermarks (default ON for scraped photos) ---")
-    test_scratch_dir = BASE_DIR / "jobs" / "_test_scratch" / "scraper_test"
+    import test_runs   # block 236: the self-test writes into its own run folder with a card
+    _run = test_runs.start("scraper_selftest", scratch=BASE_DIR / "jobs" / "_test_scratch")
+    test_scratch_dir = _run / "photos"
     selection = download_selected_photos(selection, test_scratch_dir)
     for cat, photos in selection["selected"].items():
         for p in photos:
@@ -4116,8 +4118,7 @@ if __name__ == "__main__":
     #   http://<server>:8000/test-scratch/test_narration.mp3
     #   http://<server>:8000/test-scratch/test_<category>_<NN>.jpg
     import shutil as _shutil
-    scratch_root = BASE_DIR / "jobs" / "_test_scratch"
-    scratch_root.mkdir(parents=True, exist_ok=True)
+    scratch_root = _run
 
     if final_audio_path and os.path.exists(final_audio_path):
         dest_audio = scratch_root / "test_narration.mp3"
@@ -4131,9 +4132,9 @@ if __name__ == "__main__":
             _shutil.copy2(src, dest)
 
     print(f"\n--- Browser-viewable URLs (server must be running) ---")
-    print(f"  Narration: http://<your-server-ip>:8000/test-scratch/test_narration.mp3")
+    print(f"  Narration: {test_runs.public(_run, 'test_narration.mp3')}")
     for s in scenes_config:
         src = s.get("local_image_path")
         if src:
-            print(f"  {s['category']}: http://<your-server-ip>:8000/test-scratch/test_{Path(src).name}")
+            print(f"  {s['category']}: {test_runs.public(_run, 'test_' + Path(src).name)}")
 

@@ -31,7 +31,8 @@ NAMES = {"nb2": "fal-ai/nano-banana-2/edit", "uni1": "uni-1"}
 
 
 def stored_plan(job, scene):
-    p = ef.OUT_DIR / f"endd_{job}_s{scene}_log.json"
+    import test_runs                           # block 236: written by an earlier exp_director run (its run folder or the archive)
+    p = test_runs.find_file(f"endd_{job}_s{scene}_log.json", scratch=ef.SCRATCH_ROOT) or ef.SCRATCH_ROOT / f"endd_{job}_s{scene}_log.json"
     if not p.is_file():
         raise SystemExit(f"plan not found: {p} (run exp_director.py for this scene first)")
     return json.load(open(p))["director"]
@@ -84,7 +85,8 @@ def main():
     if not a.go:
         print("PLAN ONLY (nothing spent). Add --go to run.")
         return
-    ef.OUT_DIR.mkdir(parents=True, exist_ok=True)
+    import test_runs                           # block 236: own run folder with a card
+    test_runs.begin("loop", ef, dr.geo)
     allres, t0 = {}, time.time()
     for s in scenes:
         photo = dr.start_frame(a.jobs_dir, a.job_id, s)

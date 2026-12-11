@@ -7,7 +7,7 @@ one, until the projected usage is back at LOW_PCT. Never touched, whatever the d
   - a job with "keep": true (the operator's "tieni" button in the library)
   - a job with activity in the last MIN_AGE_DAYS days
   - a job that is running or queued
-The folder _test_scratch has its own, separate cleanup (maintenance_scheduler.clean_test_scratch).
+The folders _test_scratch and _test_results have their own, separate cleanup (maintenance_scheduler.clean_test_scratch -> test_runs, block 236).
 Values are PROPOSALS to revisit when the daily video volume is known; each can be changed with an environment variable without touching code.
 """
 import os

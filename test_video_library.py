@@ -52,7 +52,9 @@ page = (out / "index.html").read_text(encoding="utf-8")
 check("V10 html index lists each agency and links to the files", "GIAL IMMOBILIARE (2)" in page and "Altra Agenzia (1)" in page and idx2["j1"]["file"] in page)
 url = vl.publish(out, "j2", scratch=scratch, public="https://example.test/ts/")
 fn = url.rsplit("/", 1)[1]
-check("V11 publish adds one file with a random name to the scratch folder and returns the https link", (scratch / fn).is_file() and fn.startswith("lib_j2_") and url.startswith("https://example.test/ts/") and len(fn) > 20)
+_run = url.rsplit("/", 2)[1]   # block 236: the copy goes into its own run folder with a card
+check("V11 publish adds one file with a random name to its own run folder (card, tool publish) and returns the https link",
+      (scratch / _run / fn).is_file() and (scratch / _run / "card.json").is_file() and fn.startswith("lib_j2_") and url.startswith("https://example.test/ts/" + _run + "/") and len(fn) > 20)
 src_text = open("video_library.py", encoding="utf-8").read()
 check("V12 the tool has no delete or move calls", not re.search(r"os\.remove|os\.unlink|rmtree|\.unlink\(|shutil\.move|os\.rename|\.rename\(", src_text))
 check("V13 the library folder is outside the repository and outside jobs/", str(vl.DEFAULT_OUT) == "/var/www/pvs_library")

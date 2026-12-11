@@ -836,6 +836,22 @@ def standard_video_endpoint():
             "min_secs": scraper.MIN_SCENES * scraper.SCENE_CLIP_SECS, "max_secs": scraper.MAX_SCENES * scraper.SCENE_CLIP_SECS}
 
 
+@app.get("/test-scratch/{run}/{filename}")
+def serve_test_scratch_run(run: str, filename: str):
+    """2026-12-11 (register block 236, test_runs): a file inside ONE run folder of jobs/_test_scratch (one level only, safe names, no symlink)."""
+    import test_runs as _tr
+    if not (_tr._SAFE.match(run or "") and _tr._SAFE.match(filename or "")) or ".." in run or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    base = (JOBS_DIR / "_test_scratch").resolve()
+    p = JOBS_DIR / "_test_scratch" / run / filename
+    # only RUN folders (with a card): legacy subfolders such as facade/ hold data (listing urls, judge answers) that were never public
+    if (p.is_symlink() or (JOBS_DIR / "_test_scratch" / run).is_symlink() or not p.is_file() or p.resolve().parent.parent != base
+            or _tr.read_card(p.parent) is None or filename.startswith(_tr.CARD)
+            or not (_tr.is_media(p) or filename == "pace_review.json")):   # review 236: media only (+ the pace review page's index)
+        raise HTTPException(status_code=404, detail="Test file not found")
+    return _scratch_file_response(p)
+
+
 @app.get("/test-scratch/{filename}")
 def serve_test_scratch(filename: str):
     """Serves files ONLY from jobs/_test_scratch/ — a dedicated directory
@@ -850,17 +866,21 @@ def serve_test_scratch(filename: str):
     test_path = JOBS_DIR / "_test_scratch" / filename
     if not test_path.exists():
         raise HTTPException(status_code=404, detail="Test file not found")
+    return _scratch_file_response(test_path)
+
+
+def _scratch_file_response(test_path: Path):
 
     # Detect real content type by extension — this endpoint originally only
     # served test video clips (hardcoded video/mp4), which silently broke
     # when used for test images (the browser gets real JPEG bytes but a
     # video/mp4 header, so it renders a blank video player instead).
-    ext = Path(filename).suffix.lower()
+    ext = Path(test_path).suffix.lower()
     media_types = {
         ".mp4": "video/mp4", ".mov": "video/quicktime",
         ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
         ".png": "image/png", ".webp": "image/webp",
-        ".mp3": "audio/mpeg", ".wav": "audio/wav",
+        ".mp3": "audio/mpeg", ".wav": "audio/wav", ".json": "application/json",
     }
     media_type = media_types.get(ext, "application/octet-stream")
     return FileResponse(str(test_path), media_type=media_type)

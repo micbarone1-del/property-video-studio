@@ -59,7 +59,10 @@ def main():
         if run.startswith("_"):
             continue
         for code, lab in codes.items():
-            mp4 = SCRATCH / f"ab_{run}_{code}.mp4"
+            import test_runs   # block 236: the run folder of the clip, else the legacy places
+            mp4 = test_runs.clip_path("prompt_ab", run, f"ab_{run}_{code}.mp4", SCRATCH)
+            if not mp4.exists():
+                mp4 = SCRATCH / f"ab_{run}_{code}.mp4"
             if not mp4.exists():
                 mp4 = SCRATCH / "prompt_ab" / f"ab_{run}_{code}.mp4"
             if not mp4.exists():
@@ -73,7 +76,10 @@ def main():
     for run in labels:
         if run.startswith("_"):
             continue
-        kf = SCRATCH / "prompt_ab" / f"key_{run}.json"
+        import test_runs
+        kf = test_runs.results_dir(SCRATCH) / "prompt_ab" / f"key_{run}.json"   # block 236: keys live in the store
+        if not kf.exists():
+            kf = SCRATCH / "prompt_ab" / f"key_{run}.json"
         if kf.exists():
             for r in json.loads(kf.read_text()):
                 scene[(run, r["code"])] = (r["case"], r["variant"])

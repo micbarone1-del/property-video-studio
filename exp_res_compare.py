@@ -28,7 +28,8 @@ SCENES = [("5dc50e0a", 4, "bagno, 3 rifiuti"), ("ac81fedd", 5, "esterno giardino
 N_DRAFT, N_FINAL = 3, 2
 USD = {"360p": 0.06, "1080p": 1.20}
 PER_VIDEO = 5
-OUT = ev.SCRATCH / "rescompare"
+import test_runs   # block 236: data (keys, spend, judge) in the permanent store, clips in a run folder with a card
+OUT = test_runs.results_dir(ev.SCRATCH) / "rescompare"
 SPEND = OUT / "spend.json"
 _lock = threading.RLock()
 
@@ -96,6 +97,7 @@ def reading(table):
 
 
 def spent():
+    test_runs.adopt_legacy(SPEND, ev.SCRATCH)   # block 236: the counter moved to the store; the legacy total is copied in first
     try:
         return float(json.loads(SPEND.read_text()).get("total_usd", 0.0))
     except Exception:
@@ -103,6 +105,7 @@ def spent():
 
 
 def add_spend(usd, note):
+    test_runs.adopt_legacy(SPEND, ev.SCRATCH)
     with _lock:
         OUT.mkdir(parents=True, exist_ok=True)
         try:
@@ -155,8 +158,7 @@ def run(cap, go):
     import video_generation as vg
     vg.FAL_FALLBACK_ENABLED = False          # a failed Luma call must not silently become a pricier fal.ai clip
     run_id = time.strftime("%m%d_%H%M%S")
-    run_dir = OUT / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = test_runs.start("rescompare", scratch=ev.SCRATCH, run_id=run_id)
     coded = assign_codes(rows)
     from concurrent.futures import ThreadPoolExecutor
     done = {}
@@ -178,11 +180,11 @@ def run(cap, go):
             if ev.label_clip(Path(r["clip"]), lab, f"CODE {r['code']}"):
                 parts.append(lab)
         name = f"rescmp_{run_id}_{n // PER_VIDEO + 1}.mp4"
-        if parts and ev.concat(parts, ev.SCRATCH / name):
+        if parts and ev.concat(parts, run_dir / name):
             names.append((name, [r["code"] for r in ok_rows[n:n + PER_VIDEO]]))
     ev.say("=" * 30, "RUN", run_id, f"spent total {spent():.2f} USD, clips ok {len(ok_rows)} of {len(key)}")
     for name, codes in names:
-        ev.say(f"  {ev.LINK_BASE}/{name}    codes in order: {' '.join(codes)}")
+        ev.say(f"  {test_runs.public(run_dir, name)}    codes in order: {' '.join(codes)}")
     ev.say(f"Watch them in this order and label every code: bad (hallucination / wrong movement), part, ok. Then: score {run_id} LABELS.json")
     return 0
 

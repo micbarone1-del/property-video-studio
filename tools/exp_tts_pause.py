@@ -32,4 +32,9 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "/var/www/property-video-studio/jobs/_test_scratch/tts_pause")
+    if len(sys.argv) > 1:
+        main(sys.argv[1])
+    else:
+        import test_runs   # block 236: own run folder with a card
+        from pathlib import Path
+        main(str(test_runs.start("tts_pause", scratch=Path("/var/www/property-video-studio/jobs/_test_scratch"))))
