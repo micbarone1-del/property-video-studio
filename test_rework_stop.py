@@ -174,7 +174,7 @@ def run_redo_world(job, *, stop_on_clip=None, fail=(), gate_stops=False, gate_re
          "_save_job": save, "_redo_deps": _redo_deps, "run_reassemble_only": run_reassemble_only, "_rework_qc_gate": _rework_qc_gate,
          "_rework_after": _rework_after, "_notify_operator": _notify_operator, "_rework_qc_enabled": lambda j: True, "_env_int": lambda k, d: d,
          "_release_job_lock": lambda i: w.__setitem__("lock_released", w["lock_released"] + 1), "_warm_previews": lambda *a, **k: w.__setitem__("warm", w["warm"] + 1),
-         "HTTPException": HTTPException}
+         "HTTPException": HTTPException, "status_log": __import__("status_log")}   # 2026-12-11 (T-V1): the rework QC notes its phase
     import clip_provenance
     n["clip_provenance"] = clip_provenance
     for name in ("_has_delivered_copy", "_released_partner_job", "_rework_should_stop", "_awaiting_payload", "_missing_clip_scenes", "_stop_review_payload", "_clear_old_stop",

@@ -84,11 +84,12 @@ r_open = tr.start("open_new")
 r_old = tr.start("open_old")
 c = tr.read_card(r_old); c["opened"] = (now - timedelta(days=20)).isoformat(timespec="seconds"); tr._write_card(r_old, c)
 (r_old / "y.mp4").write_bytes(b"y" * 700); (r_old / "y.json").write_text("{}")
-loose_old = SCR / "old_loose.mp4"; loose_old.write_bytes(b"o" * 100); old(loose_old, 20)
+loose_old = SCR / "old_loose.mp4"; loose_old.write_bytes(b"o" * 100); old(loose_old, 40)
+loose_20 = SCR / "loose_20d.mp4"; loose_20.write_bytes(b"m" * 100); old(loose_20, 20)
 loose_new = SCR / "new_loose.mp4"; loose_new.write_bytes(b"n" * 100)
 loose_json = SCR / "old_data.json"; loose_json.write_text("{}"); old(loose_json, 60)
 fam = SCR / "facade" / "0101_000000"; fam.mkdir(parents=True)
-(fam / "aaa.mp4").write_bytes(b"a" * 100); old(fam / "aaa.mp4", 30)
+(fam / "aaa.mp4").write_bytes(b"a" * 100); old(fam / "aaa.mp4", 35)
 (SCR / "facade" / "key_0101_000000.json").write_text("[]"); old(SCR / "facade" / "key_0101_000000.json", 30)
 outside = T / "outside.mp4"; outside.write_bytes(b"z"); old(outside, 40)
 (SCR / "link.mp4").symlink_to(outside)
@@ -101,8 +102,8 @@ check("TR11 a CLOSED run whose archive checks out is removed", not r1.exists(), 
 check("TR12 OPEN runs are kept (media and data)", (r_open / "x.mp4").is_file() and (r_old / "y.mp4").is_file())
 check("TR13 open runs older than OPEN_REMIND_DAYS are listed for the reminder, newer ones not",
       [o["run"] for o in r["open_old"]] == [r_old.name] and r["open_old"][0]["days"] == 20 and r["open_old"][0]["block"] == "999", r["open_old"])
-check("TR14 loose media older than 14 days removed (also inside legacy folders), newer kept",
-      not loose_old.exists() and not (fam / "aaa.mp4").exists() and loose_new.is_file(), r["removed"])
+check("TR14 loose media older than 30 days removed (also inside legacy folders), newer kept (20 days: kept)",
+      not loose_old.exists() and not (fam / "aaa.mp4").exists() and loose_new.is_file() and loose_20.is_file(), r["removed"])
 check("TR15 data files without a card are NEVER removed automatically (loose json, legacy keys)",
       loose_json.is_file() and (SCR / "facade" / "key_0101_000000.json").is_file())
 check("TR16 a symlink in the scratch is neither followed nor removed; its target is untouched", (SCR / "link.mp4").is_symlink() and outside.is_file())
@@ -152,7 +153,7 @@ import maintenance_scheduler as ms  # noqa: E402
 SCR2 = T / "testinst" / "_test_scratch"; SCR2.mkdir(parents=True)
 ro2 = tr.start("t27", scratch=SCR2)
 c = tr.read_card(ro2); c["opened"] = (now - timedelta(days=30)).isoformat(timespec="seconds"); tr._write_card(ro2, c)
-lo2 = SCR2 / "old.mp4"; lo2.write_bytes(b"o"); old(lo2, 20)
+lo2 = SCR2 / "old.mp4"; lo2.write_bytes(b"o"); old(lo2, 40)
 ms.TEST_SCRATCH_DIRS = [SCR, SCR2]
 chk = ms.check_test_scratch()
 check("TR27 the 6-hourly check warns (one alert a day) for open runs older than 14 days, naming them, in both scratch folders",
@@ -206,10 +207,15 @@ check("TR38 new spend is added to the store total (3.56), the legacy file is not
 tr.LEGACY_BEFORE = datetime(2026, 12, 12)
 L = T / "leg" / "_test_scratch"; L.mkdir(parents=True)
 lm = L / "old_legacy.mp4"; lm.write_bytes(b"l"); t = datetime(2026, 11, 20).timestamp(); os.utime(lm, (t, t))
-tr.clean([L], now=datetime(2026, 12, 20))
+tr.clean([L], now=datetime(2026, 12, 31))
 k1 = lm.is_file()
-tr.clean([L], now=datetime(2026, 12, 20), include_open=True)
+tr.clean([L], now=datetime(2026, 12, 31), include_open=True)
 check("TR39 media without a card written BEFORE the change (legacy) are never removed by age; only at >= 90% (include_open)", k1 and not lm.exists())
+lm2 = L / "old_legacy2.mp4"; lm2.write_bytes(b"l"); os.utime(lm2, (t, t)); ld = L / "old_legacy2.json"; ld.write_text("{}"); os.utime(ld, (t, t))
+tr.clean([L], now=datetime(2027, 1, 10)); k47 = lm2.is_file()
+tr.clean([L], now=datetime(2027, 1, 11))
+check("TR47 fixed rule (Michele 2026-12-11): legacy media kept until 2027-01-10, removed by the 30-day rule from 2027-01-11; legacy data files never",
+      k47 and not lm2.exists() and ld.is_file())
 r40 = tr.start("t40", scratch=L); (r40 / "a.json").write_text("{}"); tr.close(r40.name, scratch=L)
 (r40 / "late_sheet.json").write_text("{}")
 r = tr.clean([L], now=datetime.now())
