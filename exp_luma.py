@@ -1,5 +1,6 @@
 """Luma fidelity experiments (2026-10-26). Michele's budget: EUR 10 MAX in total. Spends real money ONLY with --go, and refuses any run
-that would take the running total (jobs/_test_scratch/exp_spend.json) above the cap. Writes ONLY into jobs/_test_scratch/ (never into a job).
+that would take the running total (jobs/_test_results/luma/exp_spend.json, block 236) above the cap. Writes ONLY into its own run folder in
+jobs/_test_scratch/ and the spend counter (never into a job).
 
   python3 exp_luma.py list  JOB                     scenes of a job: index, movement, QC remarks, which picture would be used (free)
   python3 exp_luma.py run   JOB INDEX VARIANT       shows the cost and stops (free)
@@ -16,7 +17,7 @@ CAP_EUR = 12.2   # 2026-10-29: +2.2 EUR approved by Michele to confirm the root 
 HERE = Path(__file__).resolve().parent
 JOBS_DIR = Path(os.environ.get("PVS_JOBS_DIR") or (HERE / "jobs"))
 SCRATCH = JOBS_DIR / "_test_scratch"
-SPEND = SCRATCH / "exp_spend.json"
+SPEND = SCRATCH / "exp_spend.json"   # LEGACY location; since block 236 the counter lives in jobs/_test_results/luma/ (_spend())
 STRAIGHT_ADD = (", camera moves strictly along a single forward axis, no lateral drift, no panning, no pivoting, no rotation, "
                 "the field of view stays fixed and centered throughout the shot, the camera advances less than one meter in total")   # = the portrait anti-drift text of assemble_pov_prompt + a short travel
 import camera_plan
@@ -65,9 +66,15 @@ def est_eur() -> float:
     return round(ct.LUMA_DIRECT_USD_PER_CLIP * ct.USD_TO_EUR, 2)
 
 
+def _spend() -> Path:
+    """Block 236: the running total in the permanent store (the legacy file is copied in once, so the cap keeps counting)."""
+    import test_runs
+    return test_runs.data_file("luma", "exp_spend.json", legacy=SPEND, scratch=SCRATCH)
+
+
 def spent() -> float:
     try:
-        return float(json.loads(SPEND.read_text()).get("total_eur", 0.0))
+        return float(json.loads(_spend().read_text()).get("total_eur", 0.0))
     except Exception:
         return 0.0
 
@@ -75,12 +82,12 @@ def spent() -> float:
 def add_spend(eur: float, note: str):
     SCRATCH.mkdir(parents=True, exist_ok=True)
     try:
-        d = json.loads(SPEND.read_text())
+        d = json.loads(_spend().read_text())
     except Exception:
         d = {"total_eur": 0.0, "runs": []}
     d["total_eur"] = round(d["total_eur"] + eur, 2)
     d["runs"].append({"eur": eur, "note": note, "at": time.strftime("%Y-%m-%d %H:%M:%S")})
-    SPEND.write_text(json.dumps(d, indent=1))
+    _spend().write_text(json.dumps(d, indent=1))
 
 
 def can_spend(eur: float):
@@ -188,8 +195,9 @@ def cmd_run(job: str, index: int, variant: str, go: bool, generate=None, anchor_
         print("Istruzione di camera:", text[:230])
         vg._LUMA_MOVEMENT_TOKENS[movement] = text
     gen = generate or vg.generate_video_single
-    SCRATCH.mkdir(parents=True, exist_ok=True)
-    out = SCRATCH / f"exp_{job}_{index}_{variant}_{int(time.time())}.mp4"
+    import test_runs                                  # block 236: own run folder with a card
+    run = test_runs.start("luma", scratch=SCRATCH)
+    out = run / f"exp_{job}_{index}_{variant}_{int(time.time())}.mp4"
     sc = s["scene"]
     done = gen(str(s["image"]), 5, str(out), space_type=sc.get("space_type", "large"), pov_movement=movement,
                model_tier="luma", end_frame=(variant == "pair"))
@@ -205,9 +213,9 @@ def cmd_run(job: str, index: int, variant: str, go: bool, generate=None, anchor_
         add_spend(round(real, 2), f"{job} scene {index} {variant} model={used}")
         print(f"FATTO. costo reale ~{real:.2f} EUR (modello {used}); totale speso {spent():.2f} di {CAP_EUR:.2f} EUR")
         import preview_proxy
-        light = preview_proxy.light_copy(out, SCRATCH)
-        print("video leggero:", f"http://187.77.196.94:8000/test-scratch/{light.name}")
-        print("video pieno:  ", f"http://187.77.196.94:8000/test-scratch/{out.name}")
+        light = preview_proxy.light_copy(out, run)
+        print("video leggero:", test_runs.public(run, light.name))
+        print("video pieno:  ", test_runs.public(run, out.name))
         return 0
     # a failed call may still have been billed: count it as spent so the cap stays safe
     add_spend(eur, f"{job} scene {index} {variant} FAILED (counted as spent, to be safe)")

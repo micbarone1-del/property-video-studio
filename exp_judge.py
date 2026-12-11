@@ -19,7 +19,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 SCRATCH = Path(os.environ.get("PVS_VOLUME_SCRATCH") or (HERE / "jobs" / "_test_scratch"))
-OUT = SCRATCH / "facade"
+import test_runs   # block 236: the facade data (keys, judge, calibrations) live in the permanent store; clips via test_runs.clip_path
+OUT = test_runs.results_dir(SCRATCH) / "facade"
 IN_USD_PER_M, OUT_USD_PER_M = 3.0, 15.0        # Sonnet-class list price, only to estimate the spend of this tool
 
 from clip_standard import JUDGE_PROMPT   # moved to production 2026-11-05 (one copy)
@@ -84,7 +85,7 @@ def _save(name, obj):
 
 
 def _clip_path(run_id, code):
-    return OUT / run_id / f"{code}.mp4"
+    return test_runs.clip_path("facade", run_id, f"{code}.mp4", SCRATCH)
 
 
 def calibrate(run_id, labels_file, cap):

@@ -14,7 +14,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 SCRATCH = Path(os.environ.get("PVS_VOLUME_SCRATCH") or (HERE / "jobs" / "_test_scratch"))
-OUT = SCRATCH / "facade"
+import test_runs   # block 236: the facade data (keys, judge, calibrations) live in the permanent store; clips via test_runs.clip_path
+OUT = test_runs.results_dir(SCRATCH) / "facade"
 JOBS = Path(os.environ.get("PVS_JOBS_DIR") or (HERE / "jobs"))
 
 
@@ -65,7 +66,7 @@ def collect():
         except Exception:
             continue
         for k in key:
-            p = OUT / run / f"{k.get('code')}.mp4"
+            p = test_runs.clip_path("facade", run, f"{k.get('code')}.mp4", SCRATCH)
             if not (k.get("ok") and p.is_file() and k.get("case")):
                 continue
             m = mc.clip_measures(p)

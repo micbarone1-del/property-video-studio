@@ -22,7 +22,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 SCRATCH = Path(os.environ.get("PVS_VOLUME_SCRATCH") or (HERE / "jobs" / "_test_scratch"))
-OUT = SCRATCH / "facade"
+import test_runs   # block 236: the facade data (keys, judge, calibrations) live in the permanent store; clips via test_runs.clip_path
+OUT = test_runs.results_dir(SCRATCH) / "facade"
 
 
 from clip_standard import read_frames, compose, measures   # moved to production 2026-11-05 (one copy)
@@ -37,7 +38,7 @@ def calibrate(labels_file) -> int:
     import exp_motion_cal as mc
     rows = []
     for run, code, cls in mc.load_labels(labels_file):
-        p = OUT / run / f"{code}.mp4"
+        p = test_runs.clip_path("facade", run, f"{code}.mp4", SCRATCH)
         if not p.is_file():
             continue
         m = clip(p)

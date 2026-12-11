@@ -17,7 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 SCRATCH = Path(os.environ.get("PVS_VOLUME_SCRATCH") or (HERE / "jobs" / "_test_scratch"))
-OUT = SCRATCH / "facade"
+import test_runs   # block 236: the facade data (keys, judge, calibrations) live in the permanent store; clips via test_runs.clip_path
+OUT = test_runs.results_dir(SCRATCH) / "facade"
 METRICS = ("drift_x_std_px_s", "drift_y_std_px_s", "wobble_x_reversals", "wobble_y_reversals", "accel_last_over_first", "jerk", "zoom_rate_mean_per_s", "e_all", "rel_e")
 
 
@@ -57,7 +58,7 @@ def main(labels_file):
     rows = []
     cases = {}
     for run, code, cls in load_labels(labels_file):
-        p = OUT / run / f"{code}.mp4"
+        p = test_runs.clip_path("facade", run, f"{code}.mp4", SCRATCH)
         if not p.is_file():
             print(f"{run}/{code}: clip not found"); continue
         try:
@@ -169,6 +170,12 @@ def rank_worst(rows) -> list:
     return sorted([r for r in rows if r["flag"]], key=lambda r: -score(r))
 
 
+def _link(run_id, name):
+    """Block 236: link of a video of a run: its run folder (test_runs) or, for legacy runs, the flat scratch as before."""
+    d = test_runs.media_dir("facade", run_id, SCRATCH)
+    return test_runs.public(d, name) if d is not None and test_runs.read_card(d) else f"{LINK_BASE}/{name}"
+
+
 def report(run_id):
     import random
     import exp_judge as ej
@@ -177,7 +184,7 @@ def report(run_id):
     judged = {r["code"]: r["verdict"] for r in json.loads((OUT / f"judge_run_{run_id}.json").read_text())}
     rows = []
     for code, k in key.items():
-        p = OUT / run_id / f"{code}.mp4"
+        p = test_runs.clip_path("facade", run_id, f"{code}.mp4", SCRATCH)
         if not k.get("ok") or not p.is_file():
             continue
         m = clip_measures(p)
@@ -202,7 +209,7 @@ def report(run_id):
     print("WATCH LIST (3 worst of the winner, then 3 random clips it passed):")
     for r in watch:
         job, scene = r["case"].split(":")
-        print(f"  {r['code']} {r['case']} judge={r['judge']} flag={r['flag']} -> {LINK_BASE}/lum_{run_id}_{job}_{scene}.mp4")
+        print(f"  {r['code']} {r['case']} judge={r['judge']} flag={r['flag']} -> {_link(run_id, f'lum_{run_id}_{job}_{scene}.mp4')}")
     return 0
 
 

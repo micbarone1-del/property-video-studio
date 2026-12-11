@@ -45,16 +45,19 @@ def main(go: bool) -> int:
         print("DRY RUN: add --go to generate (REAL cost).")
         return 0
     import vision_analysis as va
+    import test_runs                                  # block 236: own run folder with a card
+    from pathlib import Path
+    run = test_runs.start("camera", scratch=Path(SCRATCH).resolve())
     stamp = time.strftime("%H%M%S")
     for name, photo, space, move, refl, _ in plan:
-        out = f"{SCRATCH}/camera_{name}_{stamp}.mp4"
+        out = str(run / f"camera_{name}_{stamp}.mp4")
         ok = vg.generate_video_single(photo, 5, out, space_type=space, pov_movement=move, lighting="bright_natural",
                                       intensity=vg.DEFAULT_INTENSITY, model_tier="luma", reflective_surface=refl)
         print(f"=== {name}: generated={ok}")
         if not ok:
             print("    stopped: no further clip is generated after a failure")
             return 1
-        print(f"    VIDEO: {BASE}/test-scratch/camera_{name}_{stamp}.mp4")
+        print(f"    VIDEO: {test_runs.public(run, f'camera_{name}_{stamp}.mp4')}")
         q = va.analyse_output(out, photo, space)
         print(f"    QC ({va.CLIP_QC_MODEL}): {q['verdict']} {q['issues']}  claude EUR {(q.get('claude_usage') or {}).get('cost_eur')}")
     return 0

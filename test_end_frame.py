@@ -74,7 +74,7 @@ check("E15 spent stays within the cap, the next run would pass it", ex.spent() <
 rc = ex.cmd_run("jobX", 0, "base", True, fake_gen)
 check("E16 the run that would pass the cap is REFUSED and does not call the generator", rc == 3 and len(calls) == n and ex.spent() <= ex.CAP_EUR, (rc, ex.spent(), ex.CAP_EUR))
 def failing(img, dur, outp, **kw): return False
-ex2 = ex.SPEND.read_text(); before = ex.spent()
+ex2 = ex._spend().read_text(); before = ex.spent()
 check("E17b straight variant exists, no end frame, adds the no-rotation text", "straight" in ex.VARIANTS and "no pivoting" in ex.STRAIGHT_ADD and ex.cmd_run("jobX", 0, "straight", False, fake_gen) in (0, 3))
 # fresh budget so the cap does not hide these (own temp dir)
 tmp2 = Path(tempfile.mkdtemp()); os.environ["PVS_JOBS_DIR"] = str(tmp2); importlib.reload(ex)
@@ -119,6 +119,6 @@ n = len(seen)
 check("E19g anchormove with no answer: refused, no generation, no spend", ex.cmd_run("jobM", 0, "anchormove", True, spy2, anchor_ask=lambda p: None) == 5 and len(seen) == n)
 _vg._LUMA_MOVEMENT_TOKENS["walk_in_explore"] = _tok0; _vg._LUMA_RULES = _rules0
 check("E17 bad variant refused", ex.cmd_run("jobX", 0, "nope", True, fake_gen) == 2)
-check("E18 the script only writes under _test_scratch", "SCRATCH / f\"exp_" in open("exp_luma.py").read() and "rmtree" not in open("exp_luma.py").read() and ".unlink" not in open("exp_luma.py").read())
+check("E18 the script only writes under _test_scratch (its own run folder, block 236)", 'test_runs.start("luma", scratch=SCRATCH)' in open("exp_luma.py").read() and 'run / f"exp_' in open("exp_luma.py").read() and "rmtree" not in open("exp_luma.py").read() and ".unlink" not in open("exp_luma.py").read())
 print(f"\nRESULT: {'ALL PASS' if not fails else fails} ({ok_n}/{ok_n+len(fails)})")
 sys.exit(1 if fails else 0)

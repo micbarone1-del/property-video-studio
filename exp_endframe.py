@@ -35,6 +35,7 @@ load_dotenv()
 JOBS_DEFAULT = "/var/www/pvs_test_jobs"
 OUT_DIR = Path(os.environ.get("PVS_SCRATCH_DIR", "/var/www/property-video-studio/jobs/_test_scratch"))
 PUBLIC = "https://api.propertyvideostudioai.com/test-scratch/"
+SCRATCH_ROOT = OUT_DIR   # block 236: run folders are made here (OUT_DIR then points at the current run)
 LUMA_URL = "https://agents.lumalabs.ai/v1/generations"
 MAX_GENS = 4
 
@@ -183,7 +184,9 @@ def main():
         print("PLAN ONLY (nothing spent). Add --go to run.")
         return
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    global OUT_DIR, PUBLIC
+    import test_runs                           # block 236: own run folder with a card (test material by events)
+    OUT_DIR = test_runs.start("endframe", scratch=SCRATCH_ROOT); PUBLIC = test_runs.public(OUT_DIR)
     tag = f"{a.job_id}_s{a.scene}"
     src_copy = OUT_DIR / f"endf_src_{tag}{photo.suffix.lower()}"
     shutil.copyfile(photo, src_copy)           # copy only; the job folder is never written
