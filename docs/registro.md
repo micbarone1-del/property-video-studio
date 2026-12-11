@@ -1455,3 +1455,9 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
   (4) timings: no section until T-V1 has 20 real jobs (phase timing live since block 241).
   (5) narration is Italian only (item a).
 - Declared done: the draft page. NOT reviewed by Michele; NOT sent to anyone.
+
+## Block 243 - 2026-12-11 - R&D session on the server (terminal block 9, root, run by Michele)
+- Michele asked that the R&D Claude Code session work directly on the server like this one, without copying commands.
+- Block 9 (root): `useradd -m -s /bin/bash pvsrnd` (uid 1003, own group only, no sudo); /opt/pvs-rnd chown pvsrnd, mode 700, .env 600; /opt/pvs-rnd/CLAUDE.md written (Italian answers to Michele, never spend without his ok, never print .env or keys, never touch /var/www, /home/pvsdev or other users, light CPU while production jobs run, results to RND_LOG.md, no product changes there). Output: id pvsrnd and ls -la of /opt/pvs-rnd as expected.
+- Then (Michele, as pvsrnd): tmux session "rnd", `claude --remote-control RND`, login with his account. Checked by Claude (ps): `claude --remote-control RND` running as pvsrnd.
+- Same pattern as this session (tmux "pvs", claude --remote-control PVS as pvsdev). pvsrnd can read world-readable files (code and jobs/ of production, read only); it cannot read the production .env or /home/pvsdev. Shared with production: disk and CPU.
