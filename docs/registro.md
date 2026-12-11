@@ -1393,3 +1393,11 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Context found by the review (NOT caused by this change): the production luma spend counter jobs/_test_scratch/exp_spend.json no longer exists (probably removed by the old 3-day rule), so the 12.2 EUR cap of exp_luma in production already counts from 0; the test instance has its own counter (4.4 EUR).
 - Tests after the review: test_test_runs TR1-TR46 PASS; test_end_frame 32/32; test_disk_routine 23/23; all the other affected suites PASS (test_clip_qc prints one traceback also on the code before the change: an expected error inside a test case, 44/44).
 - Opus review REQUESTED (experiment spend caps = cost; new public route).
+
+## Block 237 - 2026-12-11 - release of TEST-RUNS (PR 69 via PR 68)
+- Michele: "Merge fatto e ok rilascio". PR 69 had been merged into its base branch (release-67-register, PR 68) instead of main: nothing was deployed; PR 68 retitled to carry both; Michele: "Ora fatto" (PR 68 merged, main c90512e = content of 6865040, checked with git diff).
+- Before: pvs-status: no job running (7 awaiting_approval).
+- pvs-deploy: ROLLBACK commit 48b8247; now at c90512e; py_compile PASS on every changed file; "OK: deployed 48b8247 -> c90512e".
+- Checks after (read only): /health ok, fake_providers false; old flat route /test-scratch/<file> 200 (facade_1209_142409_0ad424d8_0.mp4); new route with an unknown run 404; legacy subfolder /test-scratch/facade/key_1209_142409.json 404 (not public, as intended); `python3 test_runs.py clean` (dry run, production scratch): 0 removable, 0 open runs to remind, no errors (legacy material protected).
+- Terminal block 8 (root, for Michele, not run yet): test_runs.py migrate (copies the legacy data files into jobs/_test_results/) then list. The 6-hourly cleanup would run the same migrate by itself.
+- Declared done: release deployed and checked. NOT yet seen: first run with a card, first close, first removal; block 7 (backups) and block 8 outputs.
