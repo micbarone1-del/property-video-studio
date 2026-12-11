@@ -41,7 +41,7 @@ def sidecar_path(clip_path):
     return Path(str(clip_path) + SIDECAR_SUFFIX)
 
 
-def write(clip_path, used_model, model_tier, reason=None):
+def write(clip_path, used_model, model_tier, reason=None, original=None):
     """Best effort: never raises (a failed note must not fail a paid clip)."""
     try:
         data = {
@@ -49,6 +49,7 @@ def write(clip_path, used_model, model_tier, reason=None):
             "tier": model_tier,
             "fal_substitute": bool(is_fal_substitute(used_model, model_tier)),
             "reason": reason,
+            "original": original,   # 2026-12-11 (block 227): provider file kept in <job>/luma_original/ (relative to the job), or None
             "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
         sidecar_path(clip_path).write_text(json.dumps(data), encoding="utf-8")

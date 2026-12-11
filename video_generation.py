@@ -1262,6 +1262,7 @@ def generate_video_single(
         # 2026-12-03 (blocks 155-156): Luma at 720p is upscaled to 1080p like the eco clips (same code, same fallback to the 720p clip on error).
         # For Luma the choice "720p" IS "720p upscaled to 1080p" (Michele): do_video_upscale (an old eco-only checkbox, off by default on the page) is not read.
         _luma_up = model_tier == "luma" and used_model == "luma-ray-3.2-direct" and luma_upscaled_to_1080(resolution)
+        _original = None   # block 227: path of the kept provider file, relative to the job folder
         if _luma_up or (model_tier == "eco" and do_video_upscale):
             # Download to a temp path OUTSIDE clips/ (review of block 155: nothing that lists clips/*.mp4 may see the 720p file), then Topaz upscale
             _tmp_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(output_path))), "_upscale_tmp")
@@ -1273,28 +1274,61 @@ def generate_video_single(
                 clip_provenance.write_lost(output_path, {"id": None, "reason": "download_failed", "model": used_model}, duration)   # 2026-12-10 (block 205): made and billed, not downloaded
                 return False
             ok = _upscale_video(raw_path, output_path)
+            # 2026-12-11 (block 227, Michele): keep the provider original of every generation (luma_original/), so a defect
+            # can be traced to the provider or to Topaz (f3c15388 scene 6). Best effort: a failure to keep never fails the clip.
+            _original = _keep_original(raw_path, output_path, move=bool(ok))
             if not ok:
                 log.warning("[VideoGen] Topaz failed — using 720p clip")
                 import shutil
                 shutil.move(raw_path, output_path)
-            else:
+            elif not _original:
                 try: os.remove(raw_path)
                 except: pass
-            try: os.rmdir(_tmp_dir)   # only when empty (another scene may be using it)
-            except OSError: pass
+            # review of block 227: _upscale_tmp is no longer removed when empty: another scene could have just created it and
+            # be about to download into it (a rmdir between its makedirs and its download lost a billed clip). An empty "_" folder is harmless.
         else:
             if not download_video(video_url, output_path):
                 clip_provenance.write_lost(output_path, {"id": None, "reason": "download_failed", "model": used_model}, duration)   # 2026-12-10 (block 205)
                 return False
 
         clip_provenance.write(output_path, used_model, model_tier,
-                              reason=getattr(_LUMA_STATE, "direct_error", None) if model_tier == "luma" else None)
+                              reason=getattr(_LUMA_STATE, "direct_error", None) if model_tier == "luma" else None,
+                              original=_original)
         log.info(f"[VideoGen] ✓ model_used={used_model} output={output_path}")
         return True
 
     except Exception as e:
         log.error(f"[VideoGen] Complete failure: {e}", exc_info=True)
         return False
+
+
+ORIGINALS_DIRNAME = "luma_original"   # 2026-12-11 (block 227): <job>/luma_original/, outside clips/ like _upscale_tmp
+
+
+def _keep_original(raw_path, output_path, move=True):
+    """Keep the provider's file of this generation as <job>/luma_original/<clip stem>_<UTC time>_720p.mp4.
+    move=True moves it (the upscale succeeded, the file is not needed any more); move=False copies it (the caller
+    still moves raw_path into clips/). Returns the path relative to the job folder, or None. Never raises."""
+    try:
+        import shutil
+        clips_dir = os.path.dirname(os.path.abspath(output_path))
+        if os.path.basename(clips_dir) != "clips":   # review block 227: only inside a job (<job>/clips/), never e.g. jobs/_test_scratch -> jobs/
+            return None
+        job_dir = os.path.dirname(clips_dir)
+        keep_dir = os.path.join(job_dir, ORIGINALS_DIRNAME)
+        os.makedirs(keep_dir, exist_ok=True)
+        stem = os.path.splitext(os.path.basename(output_path))[0]
+        name = f"{stem}_{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}_720p.mp4"
+        dst = os.path.join(keep_dir, name)
+        n = 1
+        while os.path.exists(dst):   # two generations of the same clip in the same second
+            n += 1
+            dst = os.path.join(keep_dir, name.replace("_720p.mp4", f"_{n}_720p.mp4"))
+        (shutil.move if move else shutil.copy2)(raw_path, dst)
+        return os.path.relpath(dst, job_dir)
+    except Exception as e:
+        log.warning(f"[VideoGen] could not keep the original clip {raw_path}: {e}")
+        return None
 
 
 # ── Batch wrapper ──────────────────────────────────────────────────────────────
