@@ -50,7 +50,7 @@ check("RT7 an old orphan folder without job_meta.json is a candidate, oldest of 
 # RT8 wiring: ONE rule, no leftover 7-day constant in either caller
 api = open("api_server.py").read(); ms = open("maintenance_scheduler.py").read()
 check("RT8 api_server and maintenance_scheduler both use retention_policy; no 7-day cutoff left", "retention_policy" in api and "retention_policy" in ms and "timedelta(days=7)" not in api and "JOB_RETENTION_DAYS" not in ms)
-check("RT9 the scheduler's disk warn level equals the cleanup's high-water mark", re.search(r"DISK_WARN_PCT\s*=\s*(\d+)", ms).group(1) == str(int(rp.HIGH_PCT)))
+check("RT9 (updated 2026-12-11, block 231) the scheduler warns at 70% WITH what takes space, BEFORE the cleanup starts at the high-water mark", int(re.search(r"DISK_WARN_PCT\s*=\s*(\d+)", ms).group(1)) == 70 < int(rp.HIGH_PCT))
 check("RT10 'keep' endpoint exists, is saved with the job, and is listed", '@app.post("/jobs/{job_id}/keep")' in api and 'JOBS[job_id]["keep"] = bool(keep)' in api and '"keep":         bool(job.get("keep"))' in api)
 ui = open("ui.html").read()
 check("RT11 the library has the Tieni/Tenuto button wired to the endpoint", "setJobKeep" in ui and "'/jobs/' + jobId + '/keep'" in ui)

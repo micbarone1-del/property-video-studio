@@ -63,7 +63,7 @@ check("HK13 no status file at all: red heartbeat row, no crash, every check 'non
 # HK14-HK19 wiring in the real files
 ms = (HERE / "maintenance_scheduler.py").read_text(); api = (HERE / "api_server.py").read_text(); ui = (HERE / "operator_page.html").read_text()
 check("HK14 maintenance registry has backup_health and an interval for it", '"backup_health":        check_backup_health' in ms and '"backup_health":        60' in ms)
-check("HK15 the scheduler RT9 rule still holds: DISK_WARN_PCT literal 80", re.search(r"DISK_WARN_PCT\s*=\s*(\d+)", ms).group(1) == "80")
+check("HK15 the scheduler RT9 rule still holds: DISK_WARN_PCT literal 70 (block 231)", re.search(r"DISK_WARN_PCT\s*=\s*(\d+)", ms).group(1) == "70")
 check("HK16 warn alerts: loop over WARN_ALERT_CHECKS with a 24 h cooldown key", "for _name in WARN_ALERT_CHECKS" in ms and "_warn_alert_" in ms and "WARN_ALERT_COOLDOWN_HOURS = 24" in ms)
 check("HK17 /operator/status returns health from health_kpi", '"health": _health_snapshot()' in api and "health_kpi.snapshot()" in api)
 check("HK18 page: chips container, paintHealth defined and called", 'id="health"' in ui and "function paintHealth" in ui and "paintHealth(d.health)" in ui)
