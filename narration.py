@@ -18,6 +18,7 @@ Key design (agreed):
 
 import os
 import logging
+import re
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -53,6 +54,16 @@ SYNC_SNAP_WINDOW_SECS = 2.0   # a sentence that would start up to this long BEFO
 MAX_OVERFLOW_SECS     = 2.0   # speech may run this long past the end of the scenes (absorbed by the trailing blank buffer)
 SYNC_SPILL_WARN_SECS  = 2.0   # warn when a sentence that opens a scene runs this long into the next scene
 WORDS_PER_SEC         = 2.4   # only used to turn "cut N seconds" into a rough word count (measured ~0.35-0.55 s/word on Leda)
+
+
+# review of block 245: US address abbreviations ("W. 125th St. Harlem") are not sentence ends in an English text
+_EN_ABBR = re.compile(r"\b(St|Ave|Blvd|Rd|Dr|Ln|Ct|Pl|Pkwy|Hwy|Mt|Ft|Apt|Bldg|No|Mr|Mrs|Ms|Jr|Sr|N|S|E|W)\.(?=\s+[A-Z0-9])")
+
+
+def split_into_sentences_en(text: str) -> list:
+    """The English splitter: the abbreviations above keep their point but do not end a sentence; otherwise split_into_sentences."""
+    marked = _EN_ABBR.sub(lambda m: m.group(1) + "\u2024", text or "")
+    return [s.replace("\u2024", ".") for s in split_into_sentences(marked)]
 
 
 def split_into_sentences(text: str) -> list[str]:

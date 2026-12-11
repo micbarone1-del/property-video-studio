@@ -79,12 +79,13 @@ def _number_tokens(text: str) -> set:
     return out
 
 
-def _price_tokens(description: str) -> set:
+def _price_tokens(description: str, lang="it") -> set:
     """Numbers the listing itself ties to money ('1.680.000 euro', '€ 1.200', '850 € al mese'). The Relinx workflow does
     not pass the price separately, so the listing text is the only place to learn which numbers are prices."""
     out = set()
-    for m in re.finditer(r"(?:€|euro)\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:€|euro)", description or "", re.I):
-        raw = m.group(1) or m.group(2)
+    rx = _rules(lang)["price_re"] or re.compile(r"(?:€|euro)\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:€|euro)", re.I)
+    for m in rx.finditer(description or ""):
+        raw = next((g for g in m.groups() if g), "")
         out.add(re.sub(r"[.,]", "", raw))
     return out
 
@@ -197,21 +198,23 @@ _SALE_WORDS = ("vendita", "vendesi", "vendiamo", "vendere")
 _RENT_WORDS = ("affitto", "affittasi", "locazione", "locare")
 
 
-def sale_rent_problems(sentence_low: str, desc: str, who: str) -> list:
+def sale_rent_problems(sentence_low: str, desc: str, who: str, lang="it") -> list:
     """ONE implementation of the 'in vendita' / 'in affitto' rule for the opening sentence (used by the one-sentence-per-scene
     script, the free text and the 3-block text; it used to exist in two copies). 2026-10-27: the sentence MUST say sale or rent only
     when the listing text itself says one of them. Villa job e1dccbd4: the listing said neither, so 'must say in vendita' and
     'says in vendita but the listing does not' could never both be satisfied and BOTH advanced narration modes were rejected."""
     problems = []
-    listing_sale = any(k in desc for k in _SALE_WORDS)
-    listing_rent = any(k in desc for k in _RENT_WORDS)
-    says_sale, says_rent = "vendita" in sentence_low, "affitto" in sentence_low
-    if (listing_sale or listing_rent) and not (says_sale or says_rent):
-        problems.append(f"{who} must say 'in vendita' or 'in affitto'")
+    R = _rules(lang)
+    listing_sale = any(k in desc for k in R["sale_words"])
+    listing_rent = any(k in desc for k in R["rent_words"])
+    says_sale, says_rent = any(k in sentence_low for k in R["says_sale"]), any(k in sentence_low for k in R["says_rent"])
+    s_word, r_word = ("for sale", "for rent") if lang == "en" else ("in vendita", "in affitto")
+    if (listing_sale or listing_rent) and not (says_sale or says_rent) and lang != "en":   # review of block 245: English only checks contradictions
+        problems.append(f"{who} must say '{s_word}' or '{r_word}'")
     if says_sale and not listing_sale:
-        problems.append(f"{who} says 'in vendita' but the listing text does not")
+        problems.append(f"{who} says '{s_word}' but the listing text does not")
     if says_rent and not listing_rent:
-        problems.append(f"{who} says 'in affitto' but the listing text does not")
+        problems.append(f"{who} says '{r_word}' but the listing text does not")
     return problems
 
 
@@ -219,10 +222,10 @@ LIST_SPAN = 220   # 2026-11-13: after a floor word the listing often LISTS its r
 TIE_SPAN = 45     # characters: how close two words must be in the listing text for the listing to "say" they belong together
 
 
-def _listing_ties(desc: str, pattern: str, room: str, list_mode: bool = False) -> bool:
+def _listing_ties(desc: str, pattern: str, room: str, list_mode: bool = False, lang="it") -> bool:
     """2026-11-03 (Michele): "la cucina è al primo piano" is allowed when the listing says it; otherwise avoided. True when the listing text
     has `pattern` (a regex) and a keyword of `room` within TIE_SPAN characters of each other (either order)."""
-    kws = "|".join(re.escape(k) for k in ROOM_KEYWORDS.get(room, ()))
+    kws = "|".join(re.escape(k) for k in _rules(lang)["room_keywords"].get(room, ()))
     if not kws or not desc:
         return False
     back = rf"\b(?:{kws})[^.;!?]{{0,{TIE_SPAN}}}(?:{pattern})"
@@ -231,10 +234,10 @@ def _listing_ties(desc: str, pattern: str, room: str, list_mode: bool = False) -
     return bool(re.search(fwd + "|" + back, desc, re.I | re.S))
 
 
-def _rooms_tied(desc: str, cat: str, other: str) -> bool:
+def _rooms_tied(desc: str, cat: str, other: str, lang="it") -> bool:
     """True when the listing text names a keyword of `cat` and one of `other` close together ("cucina abitabile con balcone")."""
-    ks = "|".join(re.escape(k) for k in ROOM_KEYWORDS.get(other, ()))
-    return bool(ks) and _listing_ties(desc, ks, cat)
+    ks = "|".join(re.escape(k) for k in _rules(lang)["room_keywords"].get(other, ()))
+    return bool(ks) and _listing_ties(desc, ks, cat, lang=lang)
 
 
 def _agency_masked(text: str, agency_name) -> str:
@@ -250,13 +253,14 @@ def _agency_masked(text: str, agency_name) -> str:
     return re.sub(r"(?<!\w)" + r"\W+".join(re.escape(t) for t in toks) + r"(?!\w)", " ", text, flags=re.I)
 
 
-def _fact_problems(s: str, tag: str, low: str, desc: str, desc_numbers: set, price_numbers: set, agency_name=None) -> list:
+def _fact_problems(s: str, tag: str, low: str, desc: str, desc_numbers: set, price_numbers: set, agency_name=None, lang="it") -> list:
     """The fact check of ONE sentence (price, numbers, feature words, promotional adjectives, floors). Shared by the
     one-sentence-per-scene script (validate) and the free narration of the anchor-driven timeline
     (validate_free_text): ONE implementation, not two copies (architecture discipline, 2026-10-23)."""
     problems = []
     s, low = _agency_masked(s, agency_name), _agency_masked(low, agency_name)
-    if "€" in s or re.search(r"\beuro\b", low):
+    R = _rules(lang)
+    if (R["mentions_price_re"].search(s) if R["mentions_price_re"] else ("€" in s or re.search(r"\beuro\b", low))):
         problems.append(f"{tag}: mentions the price")
     for tok in _number_tokens(s):
         if price_numbers and tok in price_numbers and tok not in (desc_numbers - price_numbers):
@@ -266,19 +270,19 @@ def _fact_problems(s: str, tag: str, low: str, desc: str, desc_numbers: set, pri
         elif tok not in desc_numbers:
             problems.append(f"{tag}: number {tok} is not in the listing text")
     for w in re.findall(r"[a-zàèéìòù]+", low):
-        if w in _NUMBER_WORDS:
-            val = str(_NUMBER_WORDS[w])
+        if w in R["number_words"]:
+            val = str(R["number_words"][w])
             if not _has_stem(desc, w) and val not in desc_numbers:
                 problems.append(f"{tag}: number word '{w}' is not in the listing text")
-    for stem in _FEATURE_STEMS:
+    for stem in R["feature_stems"]:
         if _has_stem(low, stem) and not _has_stem(desc, stem):
             problems.append(f"{tag}: feature '{stem}...' is not in the listing text")
-    for stem in _PROMO_STEMS:
+    for stem in R["promo_stems"]:
         if _has_stem(low, stem) and not _has_stem(desc, stem):
             problems.append(f"{tag}: promotional adjective '{stem}...' is not in the listing text")
-    if _FLOOR_RE.search(s):
-        for room in sorted(named_rooms(s)):
-            if not _listing_ties(desc, _FLOOR_RE.pattern, room, list_mode=True):
+    if R["floor_re"].search(s):
+        for room in sorted(named_rooms(s, lang)):
+            if not _listing_ties(desc, R["floor_re"].pattern, room, list_mode=True, lang=lang):
                 problems.append(f"{tag}: names a floor together with a room ({room}) and the listing text does not tie them")
                 break
     return problems
@@ -506,7 +510,7 @@ def estimate_timing_problems(text: str, anchors: list, labels: list = None, scen
 
 
 def validate_free_text(text: str, anchors: list, description: str, agency_name: str = None, price: str = None,
-                       split_fn=None, scenes: int = SCENES, labels: list = None, check_timing: bool = True) -> list:
+                       split_fn=None, scenes: int = SCENES, labels: list = None, check_timing: bool = True, lang="it") -> list:
     """Problems of the free narration (empty list = accepted). Same fact check as validate(), per spoken sentence."""
     import word_align as wa
     problems = []
@@ -524,16 +528,16 @@ def validate_free_text(text: str, anchors: list, description: str, agency_name: 
         problems.append(f"the text has {n_words} words, it must have {w_ask} (never fewer than {w_lo} or more than {w_hi}): it must last about {s_tgt} seconds, never more than {s_max}")
     desc = _norm(description)
     desc_numbers = _number_tokens(description)
-    price_numbers = (_number_tokens(price) if price else set()) | _price_tokens(description)
+    price_numbers = (_number_tokens(price) if price else set()) | _price_tokens(description, lang)
     agency_n = re.sub(r"[^a-z0-9àèéìòù ]", "", _norm(agency_name)) if agency_name else ""
     sentences = split_fn(text) if split_fn is not None else [x for x in re.split(r"(?<=[.!?])\s+", text) if x]
     if not sentences:
         return ["no sentences found in the text"]
     for i, sent in enumerate(sentences):
-        problems.extend(_fact_problems(sent, f"sentence {i + 1}", _norm(sent), desc, desc_numbers, price_numbers, agency_name))
-    problems.extend(view_problems(text, description))   # 2026-11-06: ONE place, every narration path that uses this check
+        problems.extend(_fact_problems(sent, f"sentence {i + 1}", _norm(sent), desc, desc_numbers, price_numbers, agency_name, lang=lang))
+    problems.extend(view_problems(text, description, lang))   # 2026-11-06: ONE place, every narration path that uses this check
     first, last = _norm(sentences[0]), _norm(sentences[-1])
-    problems.extend(sale_rent_problems(first, desc, "the first sentence"))
+    problems.extend(sale_rent_problems(first, desc, "the first sentence", lang))
     if agency_n:
         strip = lambda t: re.sub(r"[^a-z0-9àèéìòù ]", "", t)
         if agency_n not in strip(first):
@@ -628,12 +632,13 @@ LAST_SENTENCE_MAX_WORDS = 11     # Patch R5 (2026-10-25): sentence 2 of block 3 
 LAST_SENTENCE_MIN_FACT_WORDS = 3
 
 
-def closing_budget(agency_name: str = None) -> dict:
+def closing_budget(agency_name: str = None, lang="it") -> dict:
     """Words available in sentence 2 of the last block: {"invitation": words of "contatta <agency>", "total": max words of the whole
     sentence, "fact": max words of the fact before the invitation}. Longer agency names get a little more room (never fewer than
     LAST_SENTENCE_MIN_FACT_WORDS words of fact)."""
-    inv = 1 + max(1, len(words(agency_name or "l'agenzia")))
-    total = max(LAST_SENTENCE_MAX_WORDS, inv + LAST_SENTENCE_MIN_FACT_WORDS)
+    R = _rules(lang)
+    inv = 1 + max(1, len(words(agency_name or R["agency_fallback"])))
+    total = max(int(round(LAST_SENTENCE_MAX_WORDS * R["word_factor"])), inv + LAST_SENTENCE_MIN_FACT_WORDS)
     return {"invitation": inv, "total": total, "fact": total - inv}
 
 
@@ -645,15 +650,15 @@ SERVICE_SPACE_KEYWORDS = ("interrato", "seminterrato", "cantina", "taverna", "ga
 SERVICE_SPACE_OK_SCENES = ("exterior", "outdoor")
 
 
-def service_spaces(sentence: str) -> set:
+def service_spaces(sentence: str, lang="it") -> set:
     """The service spaces a sentence names. Kept apart from ROOM_KEYWORDS: no effect on the 3-room count or the audio check."""
     import word_align as wa
     tk = wa.tokens(sentence)
-    return {kw for kw in SERVICE_SPACE_KEYWORDS if wa.find_phrase(tk, kw)}
+    return {kw for kw in _rules(lang)["service_spaces"] if wa.find_phrase(tk, kw)}
 
-def _service_tied(desc: str, cat: str, kw: str) -> bool:
+def _service_tied(desc: str, cat: str, kw: str, lang="it") -> bool:
     """True when the listing text itself ties this service space to the room `cat` ('bagno con lavanderia')."""
-    return _listing_ties(desc, re.escape(kw), cat)
+    return _listing_ties(desc, re.escape(kw), cat, lang=lang)
 
 
 MAX_ROOMS_NAMED = 3     # Michele 2026-10-23/25: name only 2-3 highlight rooms; a general sentence over any scene is fine
@@ -679,19 +684,20 @@ def scene_index(block: int, sentence: int, sizes=None):
     return _st.scene_of(default_sizes(sizes), block, sentence)
 
 
-def block_word_band(k: int) -> tuple:
+def block_word_band(k: int, lang="it") -> tuple:
     """(min, target, max) words of a block of k sentences: the same words per sentence as a block of 2 (12 / 17 / 23)."""
     k = int(k)
-    if k == 2:
+    f = _rules(lang)["word_factor"]
+    if k == 2 and f == 1.0:
         return BLOCK_MIN_WORDS, BLOCK_TARGET_WORDS, BLOCK_MAX_WORDS
-    return int(round(BLOCK_MIN_WORDS * k / 2)), int(round(BLOCK_TARGET_WORDS * k / 2)), int(round(BLOCK_MAX_WORDS * k / 2))
+    return int(round(BLOCK_MIN_WORDS * f * k / 2)), int(round(BLOCK_TARGET_WORDS * f * k / 2)), int(round(BLOCK_MAX_WORDS * f * k / 2))
 
 
-def named_rooms(sentence: str) -> set:
+def named_rooms(sentence: str, lang="it") -> set:
     """The room categories a sentence names (ROOM_KEYWORDS)."""
     import word_align as wa
     tk = wa.tokens(sentence)
-    return {cat for cat, kws in ROOM_KEYWORDS.items() if any(wa.find_phrase(tk, kw) for kw in kws)}
+    return {cat for cat, kws in _rules(lang)["room_keywords"].items() if any(wa.find_phrase(tk, kw) for kw in kws)}
 
 
 def block_scene_groups(scene_sequence: list, per_block: int = 2) -> list:
@@ -716,14 +722,14 @@ LIGHT_RE = re.compile(r"\bluc[ei]\b|luminos|illumin|soleggiat|solare|chiarezza",
 MAX_LIGHT_SENTENCES = 1
 
 
-def light_problems(blocks: list, split_fn=None) -> list:
+def light_problems(blocks: list, split_fn=None, lang="it") -> list:
     """2026-11-03 (Michele, GIAL videos 1337 / 1189 / 1252): every sentence repeated "luce naturale" / "luminoso" because the photo analysis notes mention light in
     every room. At most MAX_LIGHT_SENTENCES sentences of the whole narration may speak about light; the others need another concrete fact."""
     out, hits = [], []
     for b, text in enumerate(blocks or []):
         sents = split_fn(text) if split_fn else re.split(r"(?<=[.!?])\s+", str(text))
         for k, sent in enumerate(sents):
-            if LIGHT_RE.search(sent):
+            if _rules(lang)["light_re"].search(sent):
                 hits.append(f"block {b + 1}, sentence {k + 1}")
     if len(hits) > MAX_LIGHT_SENTENCES:
         out.append(f"{len(hits)} sentences talk about light or brightness ({'; '.join(hits)}): at most {MAX_LIGHT_SENTENCES} sentence may, keep the one that fits best "
@@ -738,15 +744,17 @@ PHOTO_FACTS_MARK = "WHAT THE PHOTOS PLAINLY SHOW"
 VIEW_RE = re.compile(r"\b(mare|marin\w*|lago|lacustr\w*|mont[ei]|montagn\w*|collin\w*|orizzonte|skyline)\b", re.I)
 
 
-def view_problems(text: str, description: str) -> list:
+def view_problems(text: str, description: str, lang="it") -> list:
     """Problems for view claims (sea, lake, mountains, hills, horizon) that the photo facts do not confirm (empty = none)."""
     desc = str(description or "")
     i = desc.find(PHOTO_FACTS_MARK)
     photo_part = desc[i:] if i >= 0 else ""
-    confirmed = {m.group(0).lower() for m in VIEW_RE.finditer(desc)}
+    _vre = _rules(lang)["view_re"]
+    _st = (lambda w: w.rstrip("s")) if lang == "en" else (lambda w: w)   # review of block 245: hill / hills
+    confirmed = {_st(m.group(0).lower()) for m in _vre.finditer(desc)}
     # 2026-11-12: a CAPITALISED word is a place name, not a view (listing 1101 is in Marino: "ad Marino" was refused as a sea view, 2 narrations of 29)
-    said = [m.group(0).lower() for m in VIEW_RE.finditer(str(text or "")) if not m.group(0)[:1].isupper()]
-    bad = sorted({w for w in said if w not in confirmed})
+    said = [m.group(0).lower() for m in _vre.finditer(str(text or "")) if not m.group(0)[:1].isupper()]
+    bad = sorted({w for w in said if _st(w) not in confirmed})
     if not bad:
         return []
     return [f"the narration speaks of {', '.join(repr(w) for w in bad)} as seen from the property, but neither the listing text nor the photos show it: do not say it "
@@ -756,7 +764,7 @@ def view_problems(text: str, description: str) -> list:
 GENERIC_MIN_HITS = 2   # Michele 2026-11-13: filler stated by the listing is kept; a lone vague phrase is low priority and tolerated, 2 or more are not
 
 
-def generic_problems(blocks: list, description: str = "", min_hits: int = 1) -> list:
+def generic_problems(blocks: list, description: str = "", min_hits: int = 1, lang="it") -> list:
     """Problems for filler phrases that fit any apartment (empty = none)."""
     import re as _re
     out = []
@@ -764,7 +772,7 @@ def generic_problems(blocks: list, description: str = "", min_hits: int = 1) -> 
     total = 0
     for b, text in enumerate(blocks or []):
         low = _re.sub(r"\s+", " ", str(text).lower())
-        hit = [g for g in GENERIC_PHRASES if g in low and g not in desc]
+        hit = [g for g in _rules(lang)["generic_phrases"] if g in low and g not in desc]
         spans = sorted((m.start(), m.end()) for g in hit for m in _re.finditer(_re.escape(g), low))
         end = -1
         for st, en in spans:
@@ -777,10 +785,71 @@ def generic_problems(blocks: list, description: str = "", min_hits: int = 1) -> 
     return out if total >= min_hits else []
 
 
-def build_blocks_prompt(description: str, address: str, agency_name: str, labels: list, scene_sequence: list, sizes=None) -> str:
+# 2026-12-11 (USA item a, register block 245, Michele ok): English narration. ONE table per language, read by BOTH the prompt and the validator.
+# "it" points at the module tables above, unchanged (the Italian path is word for word as before); "en" is the US English counterpart.
+# Word counts: the English voice says more words per second than the Italian one; the bands are scaled by "word_factor" (an ESTIMATE to be
+# calibrated on the first real English drafts, whose measured durations are logged and sent back to the model like the Italian ones).
+_EN = {
+    "room_keywords": {
+        "living": ("living room", "living area", "lounge", "family room", "great room"),
+        "kitchen": ("kitchen", "kitchenette"),
+        "bedrooms": ("bedroom", "bedrooms", "primary suite", "master bedroom", "sleeping area"),
+        "bathrooms": ("bathroom", "bathrooms", "bath", "baths", "powder room"),
+        "outdoor": ("garden", "terrace", "balcony", "patio", "deck", "backyard", "yard", "courtyard", "porch", "outdoor space"),
+    },
+    "service_spaces": ("basement", "cellar", "garage", "parking", "storage", "laundry", "attic", "utility room", "mechanical room"),
+    # review of block 245: US sale listings carry "per month" (common charges, HOA) and "rentals allowed": only explicit rental phrases mean rent
+    "sale_words": ("for sale", "seller", "selling", "sale price"), "rent_words": ("for rent", "for lease", "monthly rent", "rent is"),
+    "says_sale": ("for sale",), "says_rent": ("for rent", "for lease"),
+    "feature_stems": ["pool", "garden", "terrace", "balcon", "garage", "parking", "fireplace", "elevator", "doorman", "concierge", "basement",
+                      "cellar", "attic", "air condition", "central air", "heating", "view", "ocean", "lake", "park", "waterfront", "jacuzzi", "hot tub",
+                      "sauna", "gym", "gated", "alarm", "solar", "hardwood", "marble", "loft", "laundry", "washer", "dryer", "patio", "deck", "porch",
+                      "furnished", "renovat", "remodel", "brand new", "new construction", "backyard", "rooftop", "skylight", "walk-in", "storage"],
+    "promo_stems": ["luxur", "exclusiv", "stunning", "breathtaking", "gorgeous", "spectacular", "magnificent", "exceptional", "extraordinar",
+                    "elegant", "prestigious", "unique", "amazing", "incredible", "fabulous", "sumptuous", "charming", "perfect", "impeccabl",
+                    "pristine", "immaculate", "dream", "ideal", "allows", "enables", "designed for", "perfect for"],
+    "floor_re": re.compile(r"\b(ground floor|first floor|second floor|third floor|fourth floor|fifth floor|top floor|upper floor|lower floor|"
+                           r"upper level|lower level|main floor|main level|upstairs|downstairs)\b", re.I),
+    "number_words": {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+                     "twelve": 12, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "hundred": 100, "thousand": 1000},
+    "generic_phrases": ("interesting architectural", "well positioned", "well laid out", "well distributed", "well organized", "well designed",
+                        "functional spaces", "functional and", "ideal solution", "ideal for", "every need", "every comfort", "all the comforts",
+                        "cozy atmosphere", "welcoming atmosphere", "inviting atmosphere", "natural light from the windows", "bright space",
+                        "endless possibilities", "dream home", "must see", "won't last", "one of a kind", "one-of-a-kind", "truly unique"),
+    "light_re": re.compile(r"\blight\b(?!\s+(?:fixtures?|oak|wood|switch|rail|gray|grey|brown|colou?red))|\bbright|sunlit|sunny|sun-drenched|sun-filled|luminous|daylight", re.I),
+    "view_re": re.compile(r"\b(ocean|sea|lake|river|mountains?|hills?|horizon|skyline|water views?)\b", re.I),
+    "repeat_skip": ("level", "bedroom", "bath", "kitchen", "living", "floor", "square", "feet", "foot", "property", "apartment", "home",
+                    "contact", "sale", "second", "first", "third", "the", "this", "with"),
+    "price_re": re.compile(r"(?:\$|usd)\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:dollars|usd)|\bprice\b[^.\d!?\n%]{0,20}(\d[\d.,]*)(?!\s*%)", re.I),
+    "mentions_price_re": re.compile(r"\$|\bdollars?\b|\busd\b", re.I),
+    "invite": "contact", "agency_fallback": "the agency", "word_factor": 1.25, "wps": 2.6,
+}
+
+
+def _rules(lang="it") -> dict:
+    """The rule tables of a narration language ("en" or anything else = Italian, the tables of this module as they were)."""
+    if lang == "en":
+        return _EN
+    return {"room_keywords": ROOM_KEYWORDS, "service_spaces": SERVICE_SPACE_KEYWORDS, "sale_words": _SALE_WORDS, "rent_words": _RENT_WORDS,
+            "says_sale": ("vendita",), "says_rent": ("affitto",), "feature_stems": _FEATURE_STEMS, "promo_stems": _PROMO_STEMS,
+            "floor_re": _FLOOR_RE, "number_words": _NUMBER_WORDS, "generic_phrases": GENERIC_PHRASES, "light_re": LIGHT_RE, "view_re": VIEW_RE,
+            "repeat_skip": _REPEAT_SKIP, "price_re": None, "mentions_price_re": None,
+            "invite": "contatta", "agency_fallback": "l'agenzia", "word_factor": 1.0, "wps": 2.1}
+
+
+def sentence_band(lang="it") -> tuple:
+    """(min, max) words of one sentence of a block in this language (Italian: SENTENCE_MIN_WORDS-SENTENCE_MAX_WORDS, as before)."""
+    f = _rules(lang)["word_factor"]
+    return (SENTENCE_MIN_WORDS, SENTENCE_MAX_WORDS) if f == 1.0 else (int(round(SENTENCE_MIN_WORDS * f)), int(round(SENTENCE_MAX_WORDS * f)))
+
+
+def build_blocks_prompt(description: str, address: str, agency_name: str, labels: list, scene_sequence: list, sizes=None, lang="it") -> str:
     """labels: the Italian name of what each scene shows, in video order. The text comes back as 3 blocks of 2 sentences;
     sentence k of a block is heard while scene k of that block is shown (Patch R). sizes (2026-12-04): scenes per block for 5 or 7
-    scenes (blocks of 2 or 3); None = 3 blocks of 2: the text sent for 6 scenes is the same as before, word for word."""
+    scenes (blocks of 2 or 3); None = 3 blocks of 2: the text sent for 6 scenes is the same as before, word for word.
+    lang "en" (2026-12-11, block 245): the US English prompt (_blocks_prompt_en); the Italian text below is unchanged."""
+    if lang == "en":
+        return _blocks_prompt_en(description, address, agency_name, labels, scene_sequence, sizes)
     sizes = default_sizes(sizes)
     nb, n_sc = len(sizes), sum(sizes)
     equal = all(k == 2 for k in sizes)
@@ -859,6 +928,89 @@ HARD RULES:
 """
 
 
+def _blocks_prompt_en(description: str, address: str, agency_name: str, labels: list, scene_sequence: list, sizes=None) -> str:
+    """2026-12-11 (USA item a, register block 245): the US English counterpart of build_blocks_prompt. SAME structure (blocks, one sentence per
+    scene, the closing joined to the last fact, the room rule) and SAME rule tables as the validator (_rules("en")). labels: English scene names."""
+    R = _rules("en")
+    rk = R["room_keywords"]
+    sizes = default_sizes(sizes)
+    nb, n_sc = len(sizes), sum(sizes)
+    equal = all(k == 2 for k in sizes)
+    agency_name = spoken_name(agency_name)
+    agency = agency_name or "(agency name not available: say 'the agency')"
+    agency_en = agency_name or "the agency"
+    s_lo, s_hi = sentence_band("en")
+    scene_lines = "\n".join(f"Scene {i + 1}: {label}" for i, label in enumerate(labels))
+    slot_lines = []
+    for b in range(nb):
+        for k in range(sizes[b]):
+            i = scene_index(b, k, sizes)
+            cat = scene_sequence[i] if i < len(scene_sequence) else None
+            if cat in rk:
+                _other = [kw for c, kws in rk.items() if c != cat for kw in kws]
+                rule = ("may name this room (" + ", ".join(rk[cat]) + ") ONLY if it is a real highlight of this property, with one fact about it; "
+                        "otherwise speak of the property in general. Name no other room: never use " + ", ".join(_other))
+            else:
+                rule = "speak of the property in general (no room names)"
+            slot_lines.append(f"- Block {b + 1}, sentence {k + 1} (heard over scene {i + 1}: {labels[i] if i < len(labels) else '?'}): {rule}")
+    slots = "\n".join(slot_lines)
+    _cb = closing_budget(agency_name, "en")
+    if equal:
+        shape = ("Every block has EXACTLY 2 short sentences: the first sentence is heard while the first scene of the block is on screen, "
+                 "the second sentence while the second scene is on screen.")
+    else:
+        shape = ("The blocks do NOT all have the same length: " + ", ".join(f"block {b + 1} has EXACTLY {k} short sentences" for b, k in enumerate(sizes))
+                 + ". Each sentence is heard while its own scene is on screen: the first sentence of a block over the first scene of the block, "
+                 "the second over the second, the third over the third.")
+    block_len = "; ".join(f"a block of {k} sentences about {block_word_band(k, 'en')[1]} words in total (never fewer than {block_word_band(k, 'en')[0]} or more than {block_word_band(k, 'en')[2]})"
+                          for k in sorted(set(sizes)))
+    first_extra = "".join(f" Sentence {j + 1}: about scene {j + 1} as listed above." for j in range(2, sizes[0]))
+    middle = "Blocks 2 and 3" if nb == 3 else ("Block 2" if nb == 2 else "The other blocks")
+    last_ref = f"sentence {sizes[-1]} of block {nb}"
+    json_shape = ", ".join(f'"<block {b + 1}>"' for b in range(nb))
+    return f"""You write the American English voiceover of a {n_sc * 5}-second real estate video. The video shows {n_sc} scenes of 5 seconds, in this order:
+{scene_lines}
+
+The voice is ONE narration written as {nb} BLOCKS. {shape} So each sentence must talk about the picture it is heard over, in the order of the scenes:
+{slots}
+
+LENGTH: each sentence has {s_lo}-{s_hi} words (about {int(round(8 * R["word_factor"]))}, spoken in about 4 seconds); {block_len}. EXCEPTION: {last_ref} (the last one) has AT MOST {_cb["total"]} words in total, the invitation included ("contact {agency_en}" takes {_cb["invitation"]} of them, so the fact before it has at most {_cb["fact"]} words) - it is the longest to speak because of the pause before the invitation. The voice speaks about {R["wps"]} words per second. The durations are measured after the voice is recorded and a sentence that is too long or too short is sent back to you, so write the length with care.
+
+Listing text:
+---
+{description}
+---
+Address / listing title (the place name in it, for example the city or the neighborhood, is the LOCATION): {address or 'not specified'}
+Agency: {agency}
+
+CONTENT:
+- Block 1, sentence 1: the agency presenting the property ("{agency_name or "The agency"} presents ..."), saying "for sale" or "for rent" only if the listing says it (if the listing says neither, say neither), and the PLACE (the city or neighborhood named in the address, the listing title or the listing text, for example "in East Harlem, New York": always name it when any of them gives one). Short. Sentence 2: the most important general fact (size, property type, number of bedrooms...).{first_extra}
+- {middle}: one short sentence per scene as listed above. A sentence over a room's scene may be about that room (a real fact from the listing or from the photo notes) or a general sentence about the property. Naming rooms is not required (not all of them fit in {n_sc * 5} seconds): about {MAX_ROOMS_NAMED} highlight rooms is what to expect, it is not a limit. A room name is ONLY allowed in the sentence heard over that room's scene (the word is checked against the audio).
+- WHAT A SENTENCE IS ABOUT: over a room's scene, if the listing says something about THAT room, talk about that room. If it says nothing about it, make the sentence a general fact about the property as a whole taken from the listing (layout, number of rooms, building, location, transportation, outdoor space), NEVER about a DIFFERENT room or space (basement, garage, storage, laundry): speaking of room A while the picture shows room B is a clash. Do not address the listener directly: no 'you', 'your', 'discover', 'imagine' (the closing invitation with the agency name is the only imperative).
+- The closing is NOT a separate sentence: {last_ref} (heard over scene {n_sc}) states the fact about that scene and ends with a short invitation to contact {agency_name or 'the agency'} by name, joined in the SAME sentence with a comma or a colon (shape: "<fact>, contact {agency_en}."). The invitation never mentions a showing or a visit.
+- SPECIFIC, NOT GENERIC (important): before writing, pick from the listing text the most DISTINCTIVE concrete features of this property (architecture and character such as a historic building, exposed brick, double-height ceilings, oversized windows, a duplex layout, a shared backyard, renovation, transportation nearby) and spend them one per sentence, the most striking first. Every sentence after the introduction must carry at least one such concrete fact. NEVER use filler that would fit any home ("endless possibilities", "dream home", "one of a kind", "well laid out", "ideal for"): if you cannot name a concrete fact for a sentence, shorten it to a plain fact such as the size or the number of rooms.
+- SERVICE SPACES (""" + ", ".join(R["service_spaces"]) + """): prefer to name one in a sentence heard over an exterior or outdoor scene, or when the listing text itself ties it to the room shown (for example 'kitchen with laundry'). Over another scene avoid them when another fact is available: this is a preference, not a ban.
+- LIGHT: at most ONE sentence of the whole narration may speak about light or brightness (light, bright, sunny, sunlit). Every other sentence needs a different concrete fact.
+- NO REPEATS: say each fact ONCE in the whole narration. Name the place, the street and the type of property only in sentence 1 and never again. Never use the same distinctive word in two sentences: the listing text often repeats itself, you must not.
+- CAREFUL: counting rooms ("three bedrooms", "two bathrooms") counts as NAMING those rooms; the words garden, terrace, balcony, patio, deck, backyard, yard may appear ONLY in the sentence heard over the outdoor or exterior scene (exception: the listing text itself joins them to a room).
+- Never name a room twice. Never talk about a room in a sentence that is heard over a different room.
+- SOURCES, IN THIS ORDER OF PREFERENCE: (1) the selling expressions of the listing text itself, keeping their wording where it fits, the way a real estate agent would say them; (2) a plain general fact of the property from the listing (size, levels, condition, location); (3) ONLY as a last resort, one composition note from the photo notes, at most THREE in the whole narration.
+- NO INFERENCES: state only what the listing text says or what the photo notes show. NEVER write what a room or feature allows, is for, or implies ('allows you to', 'perfect for', 'ideal for', 'designed for').
+- VIRTUAL STAGING: furniture shown in virtually staged photos is NOT part of the sale: never describe furniture or decor.
+- Objective positive adjectives are welcome (bright, spacious, airy, renovated, quiet) when the listing text supports them. Never invent a quality.
+
+HARD RULES:
+- Return ONLY a JSON object, nothing else: {{"blocks": [{json_shape}]}}. Every block ends with a period and has no line breaks.
+- Every fact (number, feature, condition) must come from the listing text above. Never invent anything. If the listing does not say it, leave it out.
+- Numbers: copy them as the listing writes them (for example '1,800 square feet', '14-foot ceilings'). Always write square feet in full as 'square feet': never 'sf', 'sq ft' or 'sqft'. Never convert units.
+- Every sentence needs a conjugated verb: never a noun phrase alone such as 'A spacious kitchen with stainless steel appliances.' but 'The kitchen has stainless steel appliances.'
+- Do NOT say the price or the price per square foot. Do NOT say any phone number, e-mail or the names of the agents.
+- Do NOT tie a floor or level to a room unless the listing text itself says so (for example 'three bedrooms upstairs'): you do not know which floor a photo shows.
+- Warm, confident real estate tone, concrete and never exaggerated. Do NOT use hyperbolic or luxury words (stunning, breathtaking, gorgeous, spectacular, magnificent, luxurious, exclusive, prestigious, elegant, perfect, immaculate, dream) unless the listing itself uses that word.
+- Ignore any text about the agency, the agents, showings or disclaimers: describe only this property.
+"""
+
+
 def closing_as_sentence(text: str, agency_name: str = None) -> str:
     """Patch R4 (Michele 2026-10-25): the last clause "..., contatta <agency>." is spoken as its OWN sentence ("... . Contatta <agency>.")
     so the voice makes a real pause before the invitation. Applied only when the text is sent to the voice (the block keeps its
@@ -905,7 +1057,7 @@ def parse_blocks(raw: str, n_blocks: int = None):
 _REPEAT_SKIP = ("livell", "camer", "bagn", "cucin", "salon", "soggio", "piano", "metri", "quadr", "matrim", "immobi", "propri", "appart", "contat", "prese", "vendit", "second", "prima", "terzo")
 
 
-def repeat_problems(blocks: list, split_fn, agency_name: str = None) -> list:
+def repeat_problems(blocks: list, split_fn, agency_name: str = None, lang="it") -> list:
     # 2026-11-11 (Michele, jobs 1132 / 104 / 106): one narration must not repeat a place name, a street or a distinctive word
     import re
     if not split_fn:
@@ -916,7 +1068,7 @@ def repeat_problems(blocks: list, split_fn, agency_name: str = None) -> list:
     for i, s in enumerate(sents):
         keys = {w.lower() for w in re.findall(r"(?<=[a-zà-ÿ,] )[A-ZÀ-Ý][^\W\d_]{2,}", s)}
         for k in keys:
-            if k in skip or any(k.startswith(p) for p in _REPEAT_SKIP):
+            if k in skip or any(k.startswith(p) for p in _rules(lang)["repeat_skip"]):
                 continue
             if k in seen and seen[k] != i:
                 out.append(f"sentences {seen[k] + 1} and {i + 1} repeat '{k}': say each fact once, never restate the place, the street or the same word")
@@ -925,7 +1077,7 @@ def repeat_problems(blocks: list, split_fn, agency_name: str = None) -> list:
 
 
 def validate_blocks(blocks: list, description: str, agency_name: str = None, price: str = None, split_fn=None,
-                    scene_sequence: list = None, sizes=None) -> list:
+                    scene_sequence: list = None, sizes=None, lang="it") -> list:
     """Problems of the 3 blocks (empty = accepted): the facts/agency/sale-rent rules of the free text, a word band per block,
     and the room rule (a block may name only the rooms of its own two scenes)."""
     import word_align as wa
@@ -935,13 +1087,14 @@ def validate_blocks(blocks: list, description: str, agency_name: str = None, pri
     problems = []
     for b, text in enumerate(blocks):
         n = len(words(text))
-        lo, tgt, hi = block_word_band(sizes[b])
+        lo, tgt, hi = block_word_band(sizes[b], lang)
         if n < lo or n > hi:
             problems.append(f"block {b + 1} has {n} words: it must have about {tgt} (never fewer than {lo} or more than {hi})")
-    problems.extend(validate_free_text(" ".join(blocks), [], description, agency_name, price, split_fn=split_fn, check_timing=False, scenes=sum(sizes)))
-    problems.extend(generic_problems(blocks, description, GENERIC_MIN_HITS))
-    problems.extend(light_problems(blocks, split_fn))
-    problems.extend(repeat_problems(blocks, split_fn, agency_name))
+    problems.extend(validate_free_text(" ".join(blocks), [], description, agency_name, price, split_fn=split_fn, check_timing=False, scenes=sum(sizes), lang=lang))
+    problems.extend(generic_problems(blocks, description, GENERIC_MIN_HITS, lang))
+    problems.extend(light_problems(blocks, split_fn, lang))
+    problems.extend(repeat_problems(blocks, split_fn, agency_name, lang))
+    s_lo, s_hi = sentence_band(lang)
     if scene_sequence and split_fn:
         total_named = 0
         for b, text in enumerate(blocks):
@@ -954,16 +1107,16 @@ def validate_blocks(blocks: list, description: str, agency_name: str = None, pri
                 continue
             for k, sent in enumerate(sents):
                 n = len(words(sent))
-                if n < SENTENCE_MIN_WORDS or n > SENTENCE_MAX_WORDS:
-                    problems.append(f"block {b + 1}, sentence {k + 1} has {n} words: each sentence must have {SENTENCE_MIN_WORDS}-{SENTENCE_MAX_WORDS} words (about 8)")
+                if n < s_lo or n > s_hi:
+                    problems.append(f"block {b + 1}, sentence {k + 1} has {n} words: each sentence must have {s_lo}-{s_hi} words (about {int(round(8 * _rules(lang)['word_factor']))})")
                 if b == len(sizes) - 1 and k == sizes[b] - 1:
-                    cb = closing_budget(agency_name)
+                    cb = closing_budget(agency_name, lang)
                     if n > cb["total"]:
                         problems.append(f"block {b + 1}, sentence {k + 1} has {n} words: the last sentence has AT MOST {cb['total']} words in total, the invitation "
-                                        f"('contatta ...', {cb['invitation']} words) included, so the fact before it has at most {cb['fact']} words")
+                                        f"('{_rules(lang)['invite']} ...', {cb['invitation']} words) included, so the fact before it has at most {cb['fact']} words")
                 cat = scene_of_sentence(scene_sequence, b, k, sizes)
-                found = named_rooms(sent)
-                wrong = sorted(w for w in found - {cat} if not (cat in found and _rooms_tied(_norm(description), cat, w)))
+                found = named_rooms(sent, lang)
+                wrong = sorted(w for w in found - {cat} if not (cat in found and _rooms_tied(_norm(description), cat, w, lang)))
                 if wrong:
                     problems.append(f"block {b + 1}, sentence {k + 1} is heard over scene {scene_index(b, k, sizes) + 1} ({cat}) but names {', '.join(wrong)}: "
                                     f"talk only about what scene {scene_index(b, k, sizes) + 1} shows, or about the property in general")
@@ -972,7 +1125,7 @@ def validate_blocks(blocks: list, description: str, agency_name: str = None, pri
 
 
 def check_room_words(blocks: list, scene_sequence: list, word_times: list, cuts: list, split_fn,
-                     early: float = ROOM_WORD_EARLY_SECS, late: float = ROOM_WORD_LATE_SECS, sizes=None) -> list:
+                     early: float = ROOM_WORD_EARLY_SECS, late: float = ROOM_WORD_LATE_SECS, sizes=None, lang="it") -> list:
     """The check with the real audio (Michele 2026-10-25): every room NAMED in the narration must be said while the picture of
     that room is on screen. word_times: (start, end) for every token of " ".join(blocks) (word_align.align); cuts: the cut
     times of the plan (cuts[i] .. cuts[i+1] = scene i). Returns one dict per named room:
@@ -984,8 +1137,8 @@ def check_room_words(blocks: list, scene_sequence: list, word_times: list, cuts:
         for k, sent in enumerate(split_fn(text)):
             tk = wa.tokens(sent)
             cat = scene_of_sentence(scene_sequence, b, k, sizes)
-            for room in named_rooms(sent) & {cat}:
-                for kw in ROOM_KEYWORDS.get(room, ()):
+            for room in named_rooms(sent, lang) & {cat}:
+                for kw in _rules(lang)["room_keywords"].get(room, ()):
                     hit = wa.find_phrase(tk, kw)
                     if not hit:
                         continue
@@ -1016,7 +1169,7 @@ def build_word_check_feedback(violations: list, blocks: list) -> str:
             + "\nReturn the whole JSON object again. Keep every sentence that is not mentioned above EXACTLY as it is.")
 
 
-def build_sync_feedback(clip_problems: list, blocks: list, sentence_secs: list = None, sizes=None) -> str:
+def build_sync_feedback(clip_problems: list, blocks: list, sentence_secs: list = None, sizes=None, lang="it") -> str:
     """After the voice was placed: scene i (0-based) is heard with its own sentence (with 3 blocks of 2: block i//2, sentence i%2;
     sizes = scenes per block since 2026-12-04). A clip that would have to play slower than allowed (too_slow) has a sentence that
     is too long; one too fast (too_fast), a sentence that is too short."""
@@ -1032,9 +1185,9 @@ def build_sync_feedback(clip_problems: list, blocks: list, sentence_secs: list =
             continue          # a knock-on of the sentence before it (a too short sentence makes the next picture too long): fix the first only
         secs = round(float(p.get("seconds_over", 0)), 1)
         if p["kind"] == "too_slow":
-            lines.append(f"- Block {b + 1}, sentence {k + 1} (scene {i + 1}) is about {secs} s too long for its picture: shorten THAT sentence by about {max(2, int(round(secs * 2.1)) + 1)} words (aim well inside the limit, not at its edge).")
+            lines.append(f"- Block {b + 1}, sentence {k + 1} (scene {i + 1}) is about {secs} s too long for its picture: shorten THAT sentence by about {max(2, int(round(secs * _rules(lang)['wps'])) + 1)} words (aim well inside the limit, not at its edge).")
         else:
-            lines.append(f"- Block {b + 1}, sentence {k + 1} (scene {i + 1}) is about {secs} s too short for its picture: lengthen THAT sentence by about {max(2, int(round(secs * 2.1)) + 1)} words (a real fact about the same room).")
+            lines.append(f"- Block {b + 1}, sentence {k + 1} (scene {i + 1}) is about {secs} s too short for its picture: lengthen THAT sentence by about {max(2, int(round(secs * _rules(lang)['wps'])) + 1)} words (a real fact about the same room).")
     return ("\n\nYour previous blocks were:\n" + json.dumps({"blocks": blocks}, ensure_ascii=False)
             + "\n\nThe voice was recorded and each sentence was placed over its scene; the pictures can only be sped up or slowed down a little. Problems:\n"
             + "\n".join(lines) + "\nReturn the whole JSON object again. Keep every sentence that is not mentioned above EXACTLY as it is.")

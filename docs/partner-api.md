@@ -51,7 +51,7 @@ Request body:
 | `photos` | list of objects | yes | See below. |
 | `callback_url` | string (URL) | yes | Where we POST the result (see Webhooks). May contain your own token. |
 | `listing_url` | string (URL) | no | The public listing page, for our reviewer. |
-| `language` | string | no | Language of the messages to the agency (`failure_message`). Unknown or missing: Italian. **[English messages: not yet available]** |
+| `language` | string | no | `"en"`: the video is narrated in American English (US voice) and the messages to the agency (`failure_message`) are in English. Missing or other: Italian. **[English: in test]** |
 | `agency_logo_url` | string (URL) | no | The agency logo, shown in a corner of the video. |
 | `voice_id` | string | no | Leave empty: the default voice is used. |
 | `output_format` | string | no | `"landscape"` (16:9). Leave empty to let us decide from the photos. **[portrait: not yet available]** |

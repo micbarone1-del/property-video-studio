@@ -457,7 +457,34 @@ def _fake_scene_script(prompt):
     ], ensure_ascii=False)
 
 
+def _fake_blocks_en(prompt):
+    """2026-12-11 (block 245): reply to scene_script._blocks_prompt_en with SAFE English blocks (no number, feature, room, promo or floor word;
+    'for sale' only if the listing says it; the first sentence names the agency, the last ends with 'contact <agency>'), one sentence per scene."""
+    m = re.search(r"Listing text:\n---\n(.*?)\n---", prompt, re.S)
+    desc = (m.group(1) if m else "").lower()
+    a = re.search(r"\nAgency: ([^\n]+)", prompt)
+    agency = a.group(1).strip() if a and not a.group(1).startswith("(") else "The agency"
+    kind = "for sale " if any(k in desc for k in ("for sale", "seller", "selling", "sale price")) else ""
+    sizes = [int(x) for x in re.findall(r"block \d+ has EXACTLY (\d) short sentences", prompt)] or [2] * int(re.search(r"written as (\d) BLOCKS", prompt).group(1))
+    filler = ["This home is presented here with care and attention.", "The property keeps a calm and orderly character.",
+              "This part of the home completes its central area.", "Here the property shows another of its interior spaces.",
+              "The home offers a clear and simple overall arrangement.", "This view closes the short tour of the property.",
+              "The property shows a tidy and consistent overall look."]
+    sents = [f"{agency} presents this property {kind}in a quiet setting."] + filler
+    out, i = [], 0
+    for b, k in enumerate(sizes):
+        part = []
+        for j in range(k):
+            last = b == len(sizes) - 1 and j == k - 1
+            part.append(f"The tour of the home ends here, contact {agency}." if last else sents[min(i, len(sents) - 1)])
+            i += 1
+        out.append(" ".join(part))
+    return json.dumps({"blocks": out}, ensure_ascii=False)
+
+
 def _fake_claude_text(prompt, max_tokens):
+    if "You write the American English voiceover of a" in prompt:   # scene_script._blocks_prompt_en (2026-12-11, block 245)
+        return _fake_blocks_en(prompt)
     if "Answer with ONLY the category word" in prompt:
         return "living"
     if "quality check of an AI-generated real-estate video clip" in prompt:  # vision_analysis.CLIP_QC_PROMPT (2026-10-25)

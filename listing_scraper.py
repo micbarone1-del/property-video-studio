@@ -157,6 +157,24 @@ CATEGORY_ITALIAN_LABELS = {
     "office": "studio",
     "garage": "garage",
 }
+# 2026-12-11 (USA item a, block 245): the same scene names in English, for the English narration prompt
+CATEGORY_ENGLISH_LABELS = {
+    "exterior": "building exterior / facade",
+    "living": "living room",
+    "kitchen": "kitchen",
+    "bedrooms": "bedroom",
+    "bathrooms": "bathroom",
+    "outdoor": "outdoor space (garden / terrace)",
+    "laundry": "laundry room",
+    "office": "home office",
+    "garage": "garage",
+}
+
+
+def scene_labels(categories, lang="it") -> list:
+    """The scene names given to the narration prompt, in the narration language (Italian as before)."""
+    table = CATEGORY_ENGLISH_LABELS if lang == "en" else CATEGORY_ITALIAN_LABELS
+    return [table.get(c, c) for c in categories]
 
 
 # 2026-11-16 (Michele): the labels an agency picks in Relinx ("Seleziona una didascalia...", 18 entries). ONE table for every spelling: the
@@ -376,7 +394,15 @@ _AGENCY_TEXT_RE = re.compile(r"\b(agenzia|agenzie|gruppo|professionisti|clientel
 AGENCY_TEXT_MIN_KEEP_CHARS = 80
 
 
-def strip_agency_text(text: str) -> tuple:
+# 2026-12-11 (block 245): an English listing ends with the agents' names, the showing instructions and disclaimers ("For immediate showings email
+# <agents> at <brokerage>", "some pictures are virtually staged"): dropped from the text the English narration is written from. Used ONLY for lang "en".
+_AGENCY_TEXT_RE_EN = re.compile(r"\b(showings?|realtors?|brokers?|brokerage|listing agent|our team|contact us|call us|e-?mail|text us|"
+                                r"virtually stage[d]?|virtual staging|real estate (?:group|team|company|international)|international real estate|"
+                                r"equal housing|information deemed reliable|not guaranteed|sotheby|compass|corcoran|coldwell|keller williams|"
+                                r"douglas elliman|re/max|remax|century 21|christie)", re.I)
+
+
+def strip_agency_text(text: str, lang: str = "it") -> tuple:
     """(clean_text, removed_sentences). Drops the sentences that talk about the agency itself. Fail-safe: if nothing sensible would be left (less than
     AGENCY_TEXT_MIN_KEEP_CHARS characters) the ORIGINAL text is returned and nothing is reported as removed. Never raises. PVS_STRIP_AGENCY_TEXT=0 switches it off."""
     try:
@@ -389,8 +415,9 @@ def strip_agency_text(text: str) -> tuple:
                 kept_blocks.append(block)
                 continue
             parts = re.split(r"(?<=[.!?])\s+", block.strip())
-            keep = [x for x in parts if not _AGENCY_TEXT_RE.search(x)]
-            removed.extend(x for x in parts if _AGENCY_TEXT_RE.search(x))
+            _rx = _AGENCY_TEXT_RE_EN if lang == "en" else _AGENCY_TEXT_RE
+            keep = [x for x in parts if not _rx.search(x)]
+            removed.extend(x for x in parts if _rx.search(x))
             kept_blocks.append(" ".join(keep))
         clean = "".join(kept_blocks).strip()
         clean = re.sub(r"\n{3,}", "\n\n", clean)
@@ -2485,11 +2512,15 @@ def _block_narration_split(description: str, address: str, price: str, voice_id:
     import scene_script as ss
     import scene_timing as st
     from narration import split_into_sentences
+    import voice_generation as _vg
     n = len(scene_sequence)
     sizes = [int(x) for x in sizes]
     first = st.block_first_scene(sizes)
-    labels = [CATEGORY_ITALIAN_LABELS.get(c, c) for c in scene_sequence]
-    base_prompt = ss.build_blocks_prompt(description, address, agency_name, labels, scene_sequence, sizes)
+    lang = _vg.text_language(voice_id)   # 2026-12-11 (block 245): the narration language follows the voice (Italian unless an en-* voice)
+    labels = scene_labels(scene_sequence, lang)
+    if lang == "en":   # review of block 245: US address abbreviations are not sentence ends
+        from narration import split_into_sentences_en as split_into_sentences
+    base_prompt = ss.build_blocks_prompt(description, address, agency_name, labels, scene_sequence, sizes, lang=lang)
     feedback, reason = "", "not attempted"
     tts_calls, cache = 0, {}
     try:
@@ -2504,7 +2535,7 @@ def _block_narration_split(description: str, address: str, price: str, voice_id:
                 feedback = feedback + '\n\nYour previous answer was not a JSON object {"blocks": [3 strings]}. Return exactly that object, nothing else.'.replace("[3 strings]", f"[{len(sizes)} strings]")
                 log.warning(f"[Scraper] Block narration attempt {attempt}: {reason} | reply starts: {str(raw_reply)[:300]!r}")
                 continue
-            problems = ss.validate_blocks(blocks, description, agency_name, price, split_fn=split_into_sentences, scene_sequence=scene_sequence, sizes=sizes)
+            problems = ss.validate_blocks(blocks, description, agency_name, price, split_fn=split_into_sentences, scene_sequence=scene_sequence, sizes=sizes, lang=lang)
             if problems:
                 reason = f"blocks rejected: {problems}"
                 feedback = ("\n\nYour previous blocks were:\n" + json.dumps({"blocks": blocks}, ensure_ascii=False)
@@ -2514,7 +2545,7 @@ def _block_narration_split(description: str, address: str, price: str, voice_id:
                 continue
             # 2026-10-26: Italian spelling/grammar check BEFORE any voice is spent on the text (draft 7ff8ec4b: "garantono"). The corrections are word
             # replacements; they are used only if the text still passes every check above. Anything left over goes back to the model as feedback.
-            lc = _proofread(blocks, description, address, agency_name)
+            lc = _proofread(blocks, description, address, agency_name) if lang == "it" else {"fixed": [], "remaining": [], "texts": blocks}   # Italian spell check only
             if lc["fixed"] or lc["remaining"]:
                 fixed_ok = (not ss.validate_blocks(lc["texts"], description, agency_name, price, split_fn=split_into_sentences, scene_sequence=scene_sequence, sizes=sizes))
                 if lc["fixed"] and not lc["remaining"] and fixed_ok:
@@ -2555,7 +2586,7 @@ def _block_narration_split(description: str, address: str, price: str, voice_id:
             if not plan["ok"]:
                 reason = f"sentences outside their scenes: {plan['problems']}"
                 if attempt < BLOCK_MAX_ATTEMPTS:
-                    feedback = ss.build_sync_feedback(plan["problems"], blocks, sizes=sizes)
+                    feedback = ss.build_sync_feedback(plan["problems"], blocks, sizes=sizes, lang=lang)
                     continue
                 # last attempt: do not throw the text away - the checks below try the block starts alone (less strict); only if the clip
                 # speeds still cannot follow, the narration falls back (reason recorded)
@@ -2576,7 +2607,7 @@ def _block_narration_split(description: str, address: str, price: str, voice_id:
                 log.warning(f"[Scraper] Block narration attempt {attempt}: scenes cannot all follow their sentence: {clip_plan['problems']}")
                 if attempt < BLOCK_MAX_ATTEMPTS:
                     reason = f"sentences outside their scenes: {clip_plan['problems']}"
-                    feedback = ss.build_sync_feedback(clip_plan["problems"], blocks, sizes=sizes)
+                    feedback = ss.build_sync_feedback(clip_plan["problems"], blocks, sizes=sizes, lang=lang)
                     continue
                 clip_plan = st.plan_from_anchors(blocks_only, speech_secs, [SCENE_CLIP_SECS] * n)      # last try: block starts only
                 if not clip_plan["ok"]:
@@ -2585,10 +2616,10 @@ def _block_narration_split(description: str, address: str, price: str, voice_id:
                     return {"ok": False, "reason": reason, "tts_calls": tts_calls}
             # the check with the real audio: a room is only named while its picture is on screen (word timing of the final mp3)
             word_check = {"checked": False, "violations": 0, "rooms": []}
-            if any(ss.named_rooms(x) for b_ in blocks for x in split_into_sentences(b_)):
+            if any(ss.named_rooms(x, lang) for b_ in blocks for x in split_into_sentences(b_)):
                 import word_timing as wt
                 import word_align as wa
-                recognised = wt.transcribe_words(audio["audio_path"])
+                recognised = wt.transcribe_words(audio["audio_path"], language=lang)
                 if recognised is None:
                     word_check["note"] = "speech recogniser not available: room words NOT verified"
                     log.warning(f"[Scraper] Block narration attempt {attempt}: {word_check['note']}")
@@ -2598,7 +2629,7 @@ def _block_narration_split(description: str, address: str, price: str, voice_id:
                         word_check["note"] = f"only {al['coverage']:.0%} of the text found in the audio: room words NOT verified"
                         log.warning(f"[Scraper] Block narration attempt {attempt}: {word_check['note']}")
                     else:
-                        rooms = ss.check_room_words(blocks, scene_sequence, al["times"], clip_plan["cuts"], split_into_sentences, sizes=sizes)
+                        rooms = ss.check_room_words(blocks, scene_sequence, al["times"], clip_plan["cuts"], split_into_sentences, sizes=sizes, lang=lang)
                         bad = [r_ for r_ in rooms if not r_["ok"]]
                         word_check = {"checked": True, "violations": len(bad), "rooms": rooms, "coverage": round(al["coverage"], 3)}
                         log.info(f"[Scraper] Block narration attempt {attempt}: room words {rooms}")
@@ -2822,11 +2853,16 @@ def generate_narration_and_derive_scenes(
     # with a block split). 2026-12-04 (block 170, Michele): a first narration (URL / Relinx) takes 6 scenes, or 5 when the listing has only 5
     # usable photos (the selection already fills a missing room with a second photo of another room before falling short).
     _blocks_ok = _block_count_ok(scene_sequence, any_block_count)
-    if (scene_facts is not None and scene_facts_enabled() and (not premium) and _blocks_ok
+    import voice_generation as _vg
+    if _vg.text_language(voice_id) == "en":
+        _blocks_ok_facts = False   # 2026-12-11 (block 245): the photo facts are written in Italian: not used for an English narration (first version)
+    else:
+        _blocks_ok_facts = _blocks_ok
+    if (scene_facts is not None and scene_facts_enabled() and (not premium) and _blocks_ok_facts
             and len(scene_facts) == len(scene_sequence)):
         facts = drop_unlisted_facts([str(x or "") for x in scene_facts], description)
         description = (description or "") + "\n\n" + scene_facts_block(facts, scene_sequence)
-    elif (scene_photos and scene_facts_enabled() and (not premium) and _blocks_ok
+    elif (scene_photos and scene_facts_enabled() and (not premium) and _blocks_ok_facts
             and len(scene_photos) == len(scene_sequence)):
         info = describe_scenes_for_narration([dict(ph, label=CATEGORY_ITALIAN_LABELS.get(c, c)) for ph, c in zip(scene_photos, scene_sequence)])
         if info["ok"]:
@@ -2942,6 +2978,13 @@ def _generate_narration_core(
             return {"ok": False, "narration_text": "", "audio_path": None, "speech_duration_secs": None,
                     "scene_count": None, "video_duration_secs": None, "tts_calls_used": anchored_calls,
                     "was_trimmed": False, "error": f"block narration for {len(scene_sequence)} scenes failed: {anchored_fallback}"}
+
+    import voice_generation as _vg
+    if _vg.text_language(voice_id) == "en":
+        # 2026-12-11 (block 245): the modes below write ITALIAN only: an English job fails here instead of getting an Italian voiceover
+        return {"ok": False, "narration_text": "", "audio_path": None, "speech_duration_secs": None,
+                "scene_count": None, "video_duration_secs": None, "tts_calls_used": anchored_calls,
+                "was_trimmed": False, "error": f"English narration needs the block narration (no Italian fallback): {anchored_fallback or 'block narration not available for this video'}"}
 
     per_scene = False
     script_info = None

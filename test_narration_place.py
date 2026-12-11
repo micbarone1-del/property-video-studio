@@ -25,7 +25,7 @@ check("NP7 light in 4 sentences is a problem (job 1337 style)", len(ss.light_pro
 b1 = ["Villa su due livelli. Gli ambienti sono luminosi.", "Tre camere da letto. Il bagno ha una finestra.", "Il giardino misura 150 metri quadri. Contatta GIAL."]
 check("NP8 one light sentence is allowed", ss.light_problems(b1, _split) == [])
 check("NP9 the prompt carries the LIGHT rule", "at most ONE sentence" in pr and "LIGHT:" in pr)
-check("NP10 validate_blocks calls the light check", "light_problems(blocks, split_fn)" in open("scene_script.py").read())
+check("NP10 validate_blocks calls the light check", "light_problems(blocks, split_fn, lang)" in open("scene_script.py").read())   # 2026-12-11 (block 245): with the language
 fl = lambda s, d: [x for x in ss._fact_problems(s, "s", s.lower(), d, set(), set()) if "floor" in x]
 check("NP11 floor + room allowed when the listing ties them", fl("La cucina si trova al primo piano.", "cucina al primo piano con vista") == [])
 check("NP12 floor + room refused when the listing does not tie them", fl("La cucina si trova al primo piano.", "appartamento al primo piano. cucina abitabile e due camere, tanto altro testo qui per allontanare le parole fra loro nel testo") != [])
