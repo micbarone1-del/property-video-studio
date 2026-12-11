@@ -246,11 +246,14 @@ def _disk_pct() -> float:
     return used / total * 100
 
 
-def _server_cleanup() -> int:
-    """Runs the server's own job cleanup (retention_policy) through /diagnostics, as check_cleanup_ran does. Returns jobs removed."""
-    resp = requests.get(f"{API_BASE}/diagnostics", headers=_diagnostics_headers(), timeout=60)
+def _server_cleanup() -> dict:
+    """Runs the server's own cleanup (retention_policy) through /diagnostics, as check_cleanup_ran does: tier 3 (intermediate files of
+    finished jobs) then tier 4 (whole idle jobs). Returns {"jobs": n, "items": n, "mb": freed MB of tier 3}."""
+    resp = requests.get(f"{API_BASE}/diagnostics", headers=_diagnostics_headers(), timeout=120)
     resp.raise_for_status()
-    return int(resp.json().get("cleaned_jobs", 0) or 0)
+    d = resp.json()
+    return {"jobs": int(d.get("cleaned_jobs", 0) or 0), "items": int(d.get("cleaned_intermediate", 0) or 0),
+            "mb": float(d.get("freed_intermediate_mb", 0) or 0)}
 
 
 def _pause_state() -> dict:
@@ -264,6 +267,46 @@ def _set_pause(paused: bool, message: str = "") -> bool:
     resp = requests.post(url, headers=_diagnostics_headers(), data={"message": message} if paused else None, timeout=15)
     resp.raise_for_status()
     return True
+
+
+BACKUP_MIN_WEEKLY = 2   # 2026-12-11 (block 232, Michele): under disk pressure keep at least the last 2 VERIFIED weekly tarballs
+
+
+def backups_beyond_minimum(directory=None) -> list:
+    """Tier 2: backup files that can go when the disk is full: tarballs (oldest first), then old daily copies (read only, selection only).
+    Normal days keep backup_v2.sh's own 30/28 days. Kept always: the last BACKUP_MIN_WEEKLY weekly tarballs that carry a ".ok"
+    marker (written by backup_v2.sh after gzip -t + tar listing), every tarball or daily copy newer than the older of them, and the
+    newest daily copy. Nothing is selected until BACKUP_MIN_WEEKLY verified weekly tarballs exist. Exact name patterns only."""
+    import re
+    d = Path(directory or health_kpi.backup_dir())
+    if not d.is_dir():
+        return []
+    rx_w = re.compile(r"^jobs_(\d{4}-\d{2}-\d{2})_weekly\.tar\.gz$")
+    rx_t = re.compile(r"^jobs_(\d{4}-\d{2}-\d{2})_\d{4}\.tar\.gz$")      # manual tarballs (jobs_2026-11-23_0300.tar.gz)
+    rx_s = re.compile(r"^snap_(\d{4}-\d{2}-\d{2})$")
+    weekly = sorted((rx_w.match(f.name).group(1), f) for f in d.iterdir() if f.is_file() and rx_w.match(f.name))
+    verified = [(dt, f) for dt, f in weekly if Path(str(f) + ".ok").is_file()]
+    if len(verified) < BACKUP_MIN_WEEKLY:
+        return []
+    keep = {f for _, f in verified[-BACKUP_MIN_WEEKLY:]}
+    cutoff = verified[-BACKUP_MIN_WEEKLY][0]
+    tars = [(dt, f) for dt, f in weekly if f not in keep and dt < cutoff]
+    tars += [(rx_t.match(f.name).group(1), f) for f in d.iterdir() if f.is_file() and rx_t.match(f.name) and rx_t.match(f.name).group(1) < cutoff]
+    snaps = sorted((rx_s.match(x.name).group(1), x) for x in d.iterdir() if x.is_dir() and rx_s.match(x.name))
+    newest_snap = snaps[-1][1] if snaps else None
+    old_snaps = [(dt, x) for dt, x in snaps if dt < cutoff and x != newest_snap]
+    return [f for _, f in sorted(tars)] + [x for _, x in old_snaps]
+
+
+def _remove_backup(p: Path) -> float:
+    """Removes one selected backup item (and its .ok marker). Returns MB freed (a daily copy shares files by hard links: less)."""
+    before = shutil.disk_usage(p.parent).free
+    if p.is_dir():
+        shutil.rmtree(p)
+    else:
+        p.unlink()
+        Path(str(p) + ".ok").unlink(missing_ok=True)
+    return max(0.0, (shutil.disk_usage(p.parent).free - before) / (1024**2))
 
 
 def disk_pressure(pct_fn=None) -> dict:
@@ -294,11 +337,27 @@ def disk_pressure(pct_fn=None) -> dict:
         except Exception as e:
             out["errors"].append(f"tier 1: {e}")
         p = pct_fn()
+        if p > rp.LOW_PCT:   # tier 2: backups beyond the minimum, one at a time until 65%
+            n2, mb2 = 0, 0.0
+            try:
+                for item in backups_beyond_minimum():
+                    if p <= rp.LOW_PCT:
+                        break
+                    mb2 += _remove_backup(item)
+                    n2 += 1
+                    log.warning(f"[Maintenance] disk routine tier 2 removed backup {item.name}")
+                    p = pct_fn()
+            except Exception as e:
+                out["errors"].append(f"tier 2: {e}")
+            out["steps"].append({"tier": 2, "what": "backup oltre il minimo", "items": n2, "mb": round(mb2, 1)})
+            p = pct_fn()
         if p > rp.LOW_PCT:
             try:
-                out["steps"].append({"tier": 4, "what": "job interi inattivi (retention_policy)", "jobs": _server_cleanup()})
+                r = _server_cleanup()
+                out["steps"].append({"tier": 3, "what": "file intermedi dei job finiti", "items": r["items"], "mb": r["mb"]})
+                out["steps"].append({"tier": 4, "what": "job interi inattivi (retention_policy)", "jobs": r["jobs"]})
             except Exception as e:
-                out["errors"].append(f"tier 4: {e}")
+                out["errors"].append(f"tier 3-4: {e}")
             p = pct_fn()
     out["end_pct"] = round(p, 1)
     try:

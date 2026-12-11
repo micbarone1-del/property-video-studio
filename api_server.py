@@ -912,6 +912,19 @@ def diagnostics():
     # 2026-11-02: the 7-day cutoff is gone. retention_policy decides (ONE rule, shared with maintenance_scheduler): nothing is deleted
     # while the disk is below its high-water mark; above it only the longest-idle, unprotected (no "keep", not busy, > MIN_AGE_DAYS) go.
     import retention_policy as _rp
+    # 2026-12-11 (block 232, Michele): tier 3 FIRST - intermediate files of finished jobs that a redo does not need (identical scene_NNN
+    # copies, preview cache, old copies, then Luma originals of idle jobs); whole jobs (below) only if the disk is still above the mark.
+    inter_removed, inter_freed_mb = 0, 0.0
+    def _still_eligible(name):   # asked again right before EACH removal (review of block 232): finished, not "tieni", no operation running
+        j = JOBS.get(name) or {}
+        return j.get("status") == "done" and not j.get("keep") and not _job_lock_status(name).get("locked")
+    try:
+        _n, _freed, _refused, _failed = _rp.remove_items(_rp.select_intermediate(JOBS_DIR, JOBS), JOBS_DIR, _still_eligible)
+        inter_removed, inter_freed_mb = _n, _freed / (1024**2)
+        if _n or _refused or _failed:
+            log.info(f"[Cleanup] tier 3: {_n} item(s) removed ({inter_freed_mb:.1f} MB), {_refused} refused, {_failed} failed")
+    except Exception as _e:
+        log.warning(f"[Cleanup] tier 3 failed (non-fatal): {_e}")
     try:
         _evict = set(_rp.select_for_eviction(JOBS_DIR, JOBS))
     except Exception as _e:
@@ -1008,6 +1021,8 @@ def diagnostics():
         "fal_reachable":    fal_ok,
         "elevenlabs_reachable": el_ok,
         "cleaned_jobs":     cleaned,
+        "cleaned_intermediate": inter_removed,                    # 2026-12-11 (block 232): tier 3 items removed
+        "freed_intermediate_mb": round(inter_freed_mb, 1),
         "freed_mb":         round(freed_mb, 1),
     }
 

@@ -13,6 +13,7 @@ def check(n, ok, info=""):
     ok = bool(ok); res.append(ok); print(("PASS " if ok else "FAIL ") + n + ("" if ok else f"  -> {info}"))
 
 CALLS = []
+BACKUPS = []
 def setup(pcts, paused=False, msg="", cleanup_jobs=0, fail=None):
     CALLS.clear()
     seq = list(pcts)
@@ -24,7 +25,7 @@ def setup(pcts, paused=False, msg="", cleanup_jobs=0, fail=None):
     def server():
         CALLS.append("server")
         if fail == "server": raise RuntimeError("down")
-        return cleanup_jobs
+        return {"jobs": cleanup_jobs, "items": 0, "mb": 0.0}
     def pstate():
         CALLS.append("pstate")
         if fail == "pause": raise RuntimeError("down")
@@ -32,6 +33,8 @@ def setup(pcts, paused=False, msg="", cleanup_jobs=0, fail=None):
     def setp(p, m=""):
         CALLS.append(("set", p, m)); state.update(paused=p, message=m); return True
     ms.clean_test_scratch, ms._server_cleanup, ms._pause_state, ms._set_pause = scratch, server, pstate, setp
+    ms.backups_beyond_minimum = lambda *a, **k: list(BACKUPS)
+    ms._remove_backup = lambda p: (CALLS.append(("rm", p)), 1000.0)[1]
     return pct, state
 
 pct, _ = setup([60.0])
@@ -44,8 +47,8 @@ check("D2 at 82%: test files first; back at 64% (<= 65%) -> jobs NOT touched", C
 
 pct, _ = setup([82.0, 79.0, 70.0], cleanup_jobs=3)
 r = ms.disk_pressure(pct)
-check("D3 still above 65% after the test files -> whole idle jobs through the server (retention_policy), 3 removed",
-      CALLS == ["scratch", "server", "pstate"] and r["steps"][1] == {"tier": 4, "what": "job interi inattivi (retention_policy)", "jobs": 3}, (CALLS, r))
+check("D3 still above 65% after the test files (no backup beyond the minimum) -> tier 3+4 through the server (retention_policy), 3 jobs",
+      CALLS == ["scratch", "server", "pstate"] and [x["tier"] for x in r["steps"]] == [1, 2, 3, 4] and r["steps"][3]["jobs"] == 3, (CALLS, r))
 m = ms.disk_pressure_message(r)
 check("D4 one message with before/after and what was removed", m and "da 82.0% a 70.0%" in m and "3 job rimossi" in m and "2 elementi, 300.0 MB" in m, m)
 
@@ -72,7 +75,7 @@ check("D10 hysteresis: between 80% and 90% the routine's pause stays", not r["re
 
 pct, _ = setup([82.0, 79.0, 79.0], fail="server")
 r = ms.disk_pressure(pct)
-check("D11 server unreachable at 82%: no exception, error recorded and notified", r["errors"] and "tier 4" in r["errors"][0] and ms.disk_pressure_message(r), r)
+check("D11 server unreachable at 82%: no exception, error recorded and notified", r["errors"] and "tier 3-4" in r["errors"][0] and ms.disk_pressure_message(r), r)
 
 pct, _ = setup([75.0], fail="pause")
 r = ms.disk_pressure(pct)
@@ -81,6 +84,13 @@ check("D12 error under 80% (server down while lifting the pause): recorded, but 
 def boom(): raise OSError("no disk")
 r = ms.disk_pressure(boom)
 check("D13 disk usage unreadable: no exception, nothing done", r["errors"] and r["steps"] == [] and not r["paused"], r)
+
+BACKUPS[:] = [Path("w1"), Path("w2"), Path("s1")]
+pct, _ = setup([85.0, 85.0, 75.0, 64.0])
+r = ms.disk_pressure(pct)
+check("D22 tier 2 removes backups one at a time and stops at 65%: w1, w2 removed, s1 kept, server NOT called",
+      [c for c in CALLS if isinstance(c, tuple) and c[0] == "rm"] == [("rm", Path("w1")), ("rm", Path("w2"))] and "server" not in CALLS and r["steps"][1]["items"] == 2, (CALLS, r))
+BACKUPS[:] = []
 
 src = (HERE / "maintenance_scheduler.py").read_text()
 check("D14 warn level 70 (< cleanup 80 < red 90), cleanup bounds come from retention_policy (no second copy)",
@@ -120,7 +130,7 @@ ms._disk_pct = lambda: 85.0
 def tick():
     lr = ms._load_last_run(); lr.pop("disk_usage", None); ms._save_last_run(lr); return ms.run_due_checks()
 tick(); tick(); tick()
-check("D19 server down at 85% over 3 passes: ONE error notification, not one per pass", len(SENT) == 1 and "tier 4" in SENT[0], SENT)
+check("D19 server down at 85% over 3 passes: ONE error notification, not one per pass", len(SENT) == 1 and "tier 3-4" in SENT[0], SENT)
 SENT.clear(); ms._disk_pct = lambda: 60.0; tick()
 check("D20 under 80% with the server down: no notification", SENT == [], SENT)
 ms.disk_pressure = lambda *a, **k: 1 / 0

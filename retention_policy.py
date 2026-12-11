@@ -96,3 +96,143 @@ def select_for_eviction(jobs_dir, jobs=None, now=None, usage=None, high=None, lo
         chosen.append(d.name)
         projected -= dir_size_bytes(d)
     return chosen
+
+
+# ── Tier 3 (2026-12-11, block 232, Michele "Ok"): intermediate files of finished jobs that a scene redo does not need ─────────────
+# Only jobs with status "done", not "tieni", not busy. Removed in this order, oldest-activity job first, until the projected usage is
+# back at LOW_PCT, and only while the disk is at or above HIGH_PCT:
+#   (a) clips/scene_NNN.mp4 that is byte-identical to the clip of the SAME scene's id (clips/<scenes_config[N].scene_id>.mp4): the resolver
+#       (clip_provenance.clip_file_for_scene) always takes the id file first, so the copy is never read; preview_cache/ (rebuilt on first
+#       use by preview_proxy).
+#   (b) only of jobs idle for MIN_AGE_DAYS: old copies video_before_trim_*/, images_before_trim/, before_rebuild_*/, then luma_original/
+#       (block 227): the last step before whole jobs (tier 4).
+# NEVER: images/, enhanced/, audio/, the id clips, *.pre_pace (the clip before the slowdown: clip_pace redo and measures read it), the
+# final/delivered video, job_meta.json, sidecars.
+OLD_COPY_PREFIXES = ("video_before_trim_", "images_before_trim", "before_rebuild_")
+
+
+def _job_meta(job_dir: Path, jobs=None) -> dict:
+    j = (jobs or {}).get(Path(job_dir).name)
+    if j:
+        return j
+    try:
+        import json
+        return json.load(open(Path(job_dir) / "job_meta.json"))
+    except Exception:
+        return {}
+
+
+def _identical(a: Path, b: Path) -> bool:
+    import filecmp
+    try:
+        return a.stat().st_size == b.stat().st_size and filecmp.cmp(str(a), str(b), shallow=False)
+    except OSError:
+        return False
+
+
+def intermediate_items(job_dir: Path, meta: dict) -> list:
+    """Tier 3a items of ONE job (paths), whatever the disk says. Read only."""
+    import re
+    job_dir = Path(job_dir)
+    out = []
+    cfg = meta.get("scenes_config") or []
+    clips = job_dir / "clips"
+    if clips.is_dir():
+        for f in sorted(clips.glob("scene_[0-9][0-9][0-9].mp4")):
+            i = int(re.search(r"scene_(\d+)", f.name).group(1))
+            sid = (cfg[i] or {}).get("scene_id") if i < len(cfg) and isinstance(cfg[i], dict) else None
+            if sid and _identical(f, clips / f"{sid}.mp4"):
+                out.append(f)
+    if (job_dir / "preview_cache").is_dir():
+        out.append(job_dir / "preview_cache")
+    return out
+
+
+def aged_items(job_dir: Path) -> list:
+    """Tier 3b items of ONE job: old copies (the ONLY copy of earlier material: review of block 232, e.g. 748be538's old scene 4 in
+    video_before_trim_*, rebuild-draft's before_rebuild_*), then the Luma originals. Only for jobs idle for MIN_AGE_DAYS (caller)."""
+    job_dir = Path(job_dir)
+    out = [d for d in sorted(job_dir.iterdir()) if d.is_dir() and d.name.startswith(OLD_COPY_PREFIXES)]
+    if (job_dir / "luma_original").is_dir():
+        out.append(job_dir / "luma_original")
+    return out
+
+
+def _size(p: Path) -> int:
+    try:
+        return dir_size_bytes(p) if p.is_dir() else p.stat().st_size
+    except OSError:
+        return 0
+
+
+def select_intermediate(jobs_dir, jobs=None, now=None, usage=None, high=None, low=None) -> list:
+    """Paths to remove now (tier 3a, then 3b), oldest-activity finished job first. [] while the disk is below `high`."""
+    high = HIGH_PCT if high is None else high
+    low = LOW_PCT if low is None else low
+    jobs_dir = Path(jobs_dir)
+    now = now or datetime.utcnow()
+    total, used = usage if usage else disk_usage(jobs_dir)
+    if not total or used / total * 100 < high:
+        return []
+    cands = []
+    for d in jobs_dir.iterdir():
+        if not d.is_dir() or d.name.startswith("_"):
+            continue
+        m = _job_meta(d, jobs)
+        if m.get("status") != "done" or m.get("keep"):
+            continue
+        try:
+            cands.append((last_activity(d), d, m))
+        except Exception:
+            continue
+    cands.sort(key=lambda t: t[0])
+    chosen, projected = [], used
+    def take(p):
+        nonlocal projected
+        chosen.append(p)
+        projected -= _size(p)
+    for _, d, m in cands:                                    # (a) duplicates and rebuildable copies
+        for p in intermediate_items(d, m):
+            if projected / total * 100 <= low:
+                return chosen
+            take(p)
+    for t, d, m in cands:                                    # (b) old copies, then Luma originals, only of jobs idle for MIN_AGE_DAYS
+        if t >= now - timedelta(days=MIN_AGE_DAYS):
+            continue
+        for p in aged_items(d):
+            if projected / total * 100 <= low:
+                return chosen
+            take(p)
+    return chosen
+
+
+def remove_items(items, jobs_dir, still_eligible) -> tuple:
+    """Executes a tier 3 selection (called by the server's /diagnostics, the only place job files are deleted).
+    Each path must be INSIDE a job folder (depth >= 2 under jobs_dir, never the jobs folder or a whole job, symlinks resolved);
+    still_eligible(job_name) is asked again right before EACH removal (the job may have started a rework or a release since the
+    selection). One failed item does not stop the others. Returns (removed, freed_bytes, refused, failed) - counted only if gone."""
+    root = Path(jobs_dir).resolve()
+    removed = freed = refused = failed = 0
+    for p in items:
+        p = Path(p)
+        try:
+            rp_ = p.resolve()
+            if p.is_symlink() or root not in rp_.parents or len(rp_.relative_to(root).parts) < 2:
+                refused += 1
+                continue
+            if not still_eligible(rp_.relative_to(root).parts[0]):
+                refused += 1
+                continue
+            size = _size(p)
+            if p.is_dir():
+                shutil.rmtree(str(p))
+            else:
+                p.unlink()
+            if not p.exists():
+                removed += 1
+                freed += size
+            else:
+                failed += 1
+        except Exception:
+            failed += 1
+    return removed, freed, refused, failed
