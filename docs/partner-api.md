@@ -1,0 +1,192 @@
+# Property Video Studio - Partner API (v1)
+
+DRAFT 2026-12-11. Written from the code (`api_server.py` partner routes, `partner_api.py`, `partner_webhook.py`, `partner_messages.py`),
+not from memory. Items marked **[not yet available]** are planned, not live.
+
+Property Video Studio turns the photos and the description of a property listing into a narrated video (about 30 seconds, 1920x1080).
+A partner (a CRM, a photography platform) sends a listing; we build the video, a person on our side checks it, and the partner is notified
+when it is ready to download.
+
+## Base URL
+
+```
+https://api.propertyvideostudioai.com
+```
+
+All requests and responses are JSON over HTTPS, except the video download (MP4).
+
+## Authentication
+
+Every request carries the partner API key:
+
+```
+Authorization: Bearer <your API key>
+```
+
+- Keys are issued by us, one per partner, and shown once. We store only a hash: a lost key cannot be recovered, only replaced.
+- A missing or malformed header, or an unknown or deactivated key, gets `401`.
+- A partner sees only its own videos: a video of another account gets `403`.
+
+## Endpoints
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/v1/videos` | Request a video for a listing |
+| GET | `/v1/videos/{id}` | Status of one video |
+| GET | `/v1/videos?external_ref=...` | Status of the video for your own reference |
+| GET | `/v1/videos/{id}/download` | Download the MP4 (only once `completed`) |
+
+### POST /v1/videos
+
+Request body:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `external_ref` | string | yes | Your unique reference for this listing/video. Also the idempotency key (see below). |
+| `agency_name` | string | yes | The agency (or photographer) the video is for. |
+| `agency_external_id` | string | no | Your stable id for that agency. Recommended: without it agencies are matched by name. |
+| `property_name` | string | no | Title of the property. Default `"Property"`. |
+| `description` | string | yes | The listing text. The agency's own self-presentation is removed before the narration is written. |
+| `features` | list of strings | no | Extra features (e.g. `"terrace"`, `"parking"`). |
+| `photos` | list of objects | yes | See below. |
+| `callback_url` | string (URL) | yes | Where we POST the result (see Webhooks). May contain your own token. |
+| `listing_url` | string (URL) | no | The public listing page, for our reviewer. |
+| `language` | string | no | Language of the messages to the agency (`failure_message`). Unknown or missing: Italian. **[English messages: not yet available]** |
+| `agency_logo_url` | string (URL) | no | The agency logo, shown in a corner of the video. |
+| `voice_id` | string | no | Leave empty: the default voice is used. |
+| `output_format` | string | no | `"landscape"` (16:9). Leave empty to let us decide from the photos. **[portrait: not yet available]** |
+
+Each item of `photos`:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `url` | string (URL) | yes | Publicly downloadable image (JPEG/PNG). Full resolution preferred. |
+| `category` | string | no | Room type if you have it (e.g. `living_room`, `kitchen`, `bedroom`, `bathroom`, `exterior`, `floorplan`). Missing or unknown: we classify the photo. |
+| `order` | integer | no | Your display order. |
+| `label` (or `caption`) | string | no | The caption the agency gave the photo. |
+
+What makes a listing suitable: at least **5 usable photos** covering at least **4 different environments** (for example living room,
+kitchen, bedroom, bathroom, exterior). Floor plans, photos with logos or watermarks, and portrait (vertical) photos are not used in the
+video. A listing below that gets `failed` with `input_not_suitable` and a message that says what is missing.
+
+Response `200`:
+
+```json
+{ "id": "a1b2c3d4", "status": "processing" }
+```
+
+The answer is immediate; the work happens in the background. Keep the `id`.
+
+**Idempotency.** Sending the same `external_ref` again returns the existing video (same `id`, current status) and creates no new job,
+unless the previous attempt `failed` without a delivered video: then a fresh attempt is created. A video already delivered stays the
+answer for its `external_ref`.
+
+**Limit per agency.** A maximum number of videos per agency in any rolling 24 hours (agreed per partner). Above it: `429` with a
+`Retry-After` header (seconds).
+
+### GET /v1/videos/{id} and GET /v1/videos?external_ref=...
+
+Response `200`:
+
+```json
+{
+  "id": "a1b2c3d4",
+  "external_ref": "LISTING-123",
+  "status": "completed",
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download"
+}
+```
+
+`video_url` is present only when `status` is `completed`. `failure_code` and `failure_message` are present only when `status` is `failed`.
+`404` when the id or the reference is unknown for your account.
+
+### GET /v1/videos/{id}/download
+
+Returns the MP4 file (`video/mp4`), exactly as produced (no re-encoding on download). Requires the same `Authorization` header.
+`400` "Video not ready" before the video is `completed`.
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| `processing` | Received; the photos, the narration and the clips are being made. |
+| `in_review` | A person on our side is checking the listing or the finished video. Nothing to do on your side. |
+| `completed` | Released: `video_url` is valid. |
+| `failed` | No video will be delivered for this request. See `failure_code`. |
+
+Typical path: `processing` -> `in_review` -> `completed`. A video is never delivered without our review.
+
+**A new version of a delivered video.** If we improve a video after delivery, you keep the delivered one (`completed`, same
+`video_url`) until the new version is released; then you receive a new `completed` webhook with `updated_at`, and the same `video_url`
+serves the new file. Download it again to show the new version.
+
+## Failure codes
+
+| `failure_code` | Meaning | What to do |
+|---|---|---|
+| `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, or photo quality. `failure_message` says what is missing. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
+| `generation_failed` | A processing error on our side. Our team is told automatically. | Nothing; we contact you if needed. You may retry later. |
+| `rejected_by_operator` | Our reviewer did not accept the finished video. | Contact us. |
+
+`failure_message` is a sentence safe to show to the agency; it never contains technical details.
+
+## Webhooks
+
+When a video reaches `completed` or `failed`, we POST to your `callback_url`:
+
+```json
+{ "id": "a1b2c3d4", "external_ref": "LISTING-123", "status": "completed",
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download" }
+```
+
+```json
+{ "id": "a1b2c3d4", "external_ref": "LISTING-123", "status": "failed",
+  "failure_code": "input_not_suitable", "failure_message": "..." }
+```
+
+- `updated_at` (ISO 8601, UTC) is added to `completed` when it announces a new version of a video already delivered.
+- No `failed` webhook is sent for a video that was already delivered: you keep the delivered video.
+- **Success** = any `2xx` answer within 10 seconds. Otherwise we retry after **1, 5 and 15 minutes** (4 attempts in all). If all fail,
+  our team is told; the status stays readable with `GET /v1/videos/{id}`.
+- **Signature**: when a signing secret is agreed with you, each webhook carries `X-Signature`: the hex HMAC-SHA256 of the raw request
+  body with that secret. Verify it on the raw bytes before parsing. **[on by default for new partners: not yet; ask us]**
+- Treat the webhook as a notification: the source of truth is `GET /v1/videos/{id}`.
+
+## HTTP errors
+
+| Code | When |
+|---|---|
+| `400` | Download before the video is `completed`. |
+| `401` | Missing, malformed or invalid API key. |
+| `403` | The video belongs to another account. |
+| `404` | Unknown id or `external_ref`. |
+| `422` | The request body is not valid (missing required field, wrong type). The answer lists the fields. |
+| `429` | Videos-per-agency limit reached; see `Retry-After`. |
+| `500` | Our error. |
+
+## Timing
+
+Measured times per phase are being collected from real videos; this section will give them when there are enough
+(at least 20 videos). **[not yet available]** Today: the request is acknowledged at once; the automatic production takes minutes,
+then the video waits for our review before `completed`.
+
+## Example
+
+```bash
+curl -X POST https://api.propertyvideostudioai.com/v1/videos \
+  -H "Authorization: Bearer $PVS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "external_ref": "LISTING-123",
+    "agency_name": "Example Realty",
+    "agency_external_id": "agency-42",
+    "property_name": "Two-bedroom apartment with terrace",
+    "description": "Bright two-bedroom apartment ...",
+    "features": ["terrace", "elevator"],
+    "photos": [
+      {"url": "https://example.com/p1.jpg", "category": "living_room", "order": 1},
+      {"url": "https://example.com/p2.jpg", "category": "kitchen", "order": 2}
+    ],
+    "callback_url": "https://example.com/pvs-callback?token=..."
+  }'
+```
