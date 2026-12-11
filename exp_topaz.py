@@ -20,14 +20,12 @@ if not SRC.exists():
 import test_runs
 if test_runs.find_file("exp_0ad424d8_1_topaz1080.mp4", scratch=S):
     sys.exit("exp_0ad424d8_1_topaz1080.mp4 exists already: nothing sent (no second payment)")
-_RUN = test_runs.start("topaz", scratch=S)
-OUT = _RUN / "exp_0ad424d8_1_topaz1080.mp4"
-REF_COPY = _RUN / "exp_0ad424d8_1_ref1080.mp4"
 
 if not os.environ.get("FAL_KEY"):
     sys.exit("FAL_KEY not found: nothing sent")
-if OUT.exists():
-    sys.exit(f"{OUT.name} exists already: nothing sent (no second payment)")
+_RUN = test_runs.start("topaz", scratch=S)   # review 236: only after the key check (no empty open run)
+OUT = _RUN / "exp_0ad424d8_1_topaz1080.mp4"
+REF_COPY = _RUN / "exp_0ad424d8_1_ref1080.mp4"
 t0 = time.time()
 url = fal_client.upload_file(str(SRC))
 res = fal_client.subscribe("fal-ai/topaz/upscale/video", arguments={

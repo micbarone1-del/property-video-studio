@@ -71,7 +71,7 @@ def main():
         raise SystemExit(__doc__)
     import test_runs                           # block 236: inputs by bare name come from earlier runs; outputs go to this run's folder
     def _src(x):
-        return Path(x) if "/" in x else (test_runs.find_file(x) or ef.OUT_DIR / x)
+        return Path(x) if "/" in x else (test_runs.find_file(x, scratch=ef.SCRATCH_ROOT) or ef.SCRATCH_ROOT / x)
     test_runs.begin("seecheck", ef)
     usage = {}
     if sys.argv[1] == "--pair":                      # --pair LABEL FIRST.jpg LAST.jpg

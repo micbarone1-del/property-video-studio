@@ -231,7 +231,7 @@ def disk_breakdown() -> dict:
     by the jobs (without the test files) and by the test files. Read only."""
     gb = 1024 ** 3
     test = sum(_tree_bytes(d) for d in TEST_SCRATCH_DIRS if d.exists())
-    jobs = max(0, _tree_bytes(JOBS_DIR) - test) if JOBS_DIR.exists() else 0
+    jobs = max(0, _tree_bytes(JOBS_DIR) - (_tree_bytes(TEST_SCRATCH_DIR) if TEST_SCRATCH_DIR.exists() else 0)) if JOBS_DIR.exists() else 0   # review 236: only the scratch INSIDE jobs/
     return {"backup_tar_gb": round(health_kpi.backup_info()["tar_bytes"] / gb, 1), "jobs_gb": round(jobs / gb, 1), "test_gb": round(test / gb, 1)}
 
 
@@ -523,7 +523,7 @@ def check_test_scratch() -> dict:
                 "summary": "No test files directory found.", "detail": "directory does not exist"}
     mb = round(sum(_tree_bytes(d) for d in dirs) / (1024**2), 1)
     old = test_runs.clean(dirs, dry=True)["open_old"]
-    status = "warn" if (mb >= TEST_SCRATCH_WARN_MB or old) else "ok"
+    status = "warn" if (mb >= TEST_SCRATCH_WARN_MB or old) else "ok"   # size alone: warn on the panel, no mail (as before); old open runs: daily mail
     if old:
         summary = f"{len(old)} test run(s) still open after {test_runs.OPEN_REMIND_DAYS} days ({mb} MB of test files)."
     elif status == "warn":
@@ -532,7 +532,7 @@ def check_test_scratch() -> dict:
         summary = f"Test files are at a normal size ({mb} MB)."
     it = (f"{len(old)} prove ancora aperte dopo {test_runs.OPEN_REMIND_DAYS} giorni: "
           + ", ".join(f"{o['run']} (blocco {o['block'] or '?'}, {o['days']} gg)" for o in old[:8]) + " - da chiudere") if old else f"{mb} MB di file di test"
-    return {"name": "test_scratch_size", "title": "Test Files", "status": status,
+    return {"name": "test_scratch_size", "title": "Test Files", "status": status, "remind": bool(old),
             "summary": summary, "it": it,
             "detail": f"{mb} MB" + ("; open runs: " + ", ".join(f"{o['run']} (block {o['block'] or '?'}, {o['days']} d)" for o in old[:8]) if old else "")}
 
@@ -644,6 +644,11 @@ def clean_test_scratch(include_open: bool = False) -> dict:
     open runs never (only their media when include_open, i.e. disk >= 90%); material without a card: media older than
     test_runs.LOOSE_MAX_AGE_DAYS (was: everything older than 3 days). Data files are never removed automatically."""
     import test_runs
+    try:   # review of block 236: the legacy data files are copied into the store automatically (idempotent, copies only what is missing)
+        if TEST_SCRATCH_DIR.exists():
+            test_runs.migrate(TEST_SCRATCH_DIR)
+    except Exception as e:
+        log.error(f"[Maintenance] test data migrate: {e}")
     r = test_runs.clean([d for d in TEST_SCRATCH_DIRS if d.exists()], include_open=include_open)
     for e in r["errors"]:
         log.error(f"[Maintenance] test cleanup: {e}")
@@ -873,6 +878,8 @@ def run_due_checks() -> dict:
 
     for _name in WARN_ALERT_CHECKS:   # 2026-11-23: disk and backups also alert at "warn", once a day each (the red alert above fires only at red)
         _c = results.get(_name) or {}
+        if _name == "test_scratch_size" and not _c.get("remind"):   # block 236: the daily mail only for test runs left open, not for size
+            continue
         if _c.get("status") == "warn" and not _warn_alert_on_cooldown(last_run, _name):
             _t = _c.get("title", _name)
             send_notification(f"Property Video Studio — {_t}", f"<h3>{_t}</h3><p>{_c.get('summary', '')}</p><p>{_c.get('detail', '')}</p>",

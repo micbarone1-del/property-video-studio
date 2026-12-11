@@ -35,6 +35,10 @@ PUBLIC_BASE = "https://api.propertyvideostudioai.com/test-scratch/"
 MEDIA_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".wav", ".mp3", ".m4a", ".aac"}
 LOOSE_MAX_AGE_DAYS = 14   # media without a card (legacy) older than this are removed; replaces the old 3-day rule
 OPEN_REMIND_DAYS = 14     # open runs older than this are listed in the daily alert
+# review of block 236: material WITHOUT a card written before this change is legacy: never removed automatically (only its media at
+# >= 90% disk); Claude sorts it once with Michele (closing/keeping). The 14-day rule applies to loose media written after it.
+LEGACY_BEFORE = datetime(2026, 12, 12)
+NO_REMIND_TOOLS = ("publish",)   # library videos shared by link (video_library --publish): they stay open by design, no daily reminder
 _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,120}$")
 
 
@@ -110,8 +114,9 @@ def start(tool: str, block=None, scratch=None, run_id=None, note=None) -> Path:
 def begin(tool: str, *modules, block=None, scratch=None, run_id=None) -> Path:
     """start() + point the OUT_DIR / PUBLIC globals of the given experiment modules at the new run (the endframe family shares
     exp_endframe.OUT_DIR / PUBLIC). Call it in the CLI entry point, after the plan and before anything is written."""
-    if scratch is None and modules and getattr(modules[0], "OUT_DIR", None) is not None:
-        scratch = modules[0].OUT_DIR   # the module's configured scratch (absolute production path by default), not this file's folder
+    if scratch is None and modules:
+        # the module's configured scratch (absolute production path by default), kept in SCRATCH_ROOT so a second run never nests in the first
+        scratch = getattr(modules[0], "SCRATCH_ROOT", None) or getattr(modules[0], "OUT_DIR", None)
     run = start(tool, block=block, scratch=scratch, run_id=run_id)
     for m in modules:
         if hasattr(m, "OUT_DIR"):
@@ -159,12 +164,15 @@ def mark_result(run: Path, *paths) -> None:
 
 def public(run: Path, name: str = "") -> str:
     """https link of a file of a run in the PRODUCTION scratch folder (served by /test-scratch/<run>/<file>)."""
-    return f"{PUBLIC_BASE}{Path(run).name}/{name}"
+    base = os.environ.get("PVS_TEST_SCRATCH_URL") or PUBLIC_BASE   # review 236: another base for a scratch served elsewhere (test instance)
+    return f"{base.rstrip('/')}/{Path(run).name}/{name}"
 
 
 def media_dir(family: str, run_id: str, scratch=None):
     """Folder holding the media of an experiment run: the run folder <run_id>_*, else the legacy <scratch>/<family>/<run_id>. None if gone."""
     base = Path(scratch or scratch_dir())
+    if not _SAFE.match(run_id or "") or any(ch in run_id for ch in "*?[]"):
+        return None
     for d in sorted(base.glob(f"{run_id}_*")):
         if d.is_dir() and read_card(d):
             return d
@@ -234,7 +242,7 @@ def close(run_name: str, note=None, scratch=None) -> dict:
         raise ValueError(f"{run} is not a run folder with a card")
     if card.get("status") != "open":
         raise ValueError(f"{run_name} is already {card.get('status')}")
-    arch = results_dir(base) / card["tool"] / run_name
+    arch = results_dir(base) / _tool_name(card.get("tool") or "") / run_name
     arch.mkdir(parents=True, exist_ok=True)
     wanted = set(card.get("results") or [])
     copied = []
@@ -260,14 +268,27 @@ def close(run_name: str, note=None, scratch=None) -> dict:
     return {"run": run_name, "archive": str(arch), "files": len(copied), "bytes": sum(c["bytes"] for c in copied)}
 
 
-def _archived_ok(card: dict) -> bool:
+def _archived_ok(card: dict, run=None) -> bool:
+    """The archive of a closed run is complete: every archived file is there with its size, AND (review of block 236) every data file and
+    listed result now in the run folder is in the archive with the same size (a file written after the close blocks the removal)."""
     a = card.get("archive")
     if not a:
         return False
     ac = read_card(Path(a))
     if not ac or ac.get("status") != "closed":
         return False
-    return all((Path(a) / c["file"]).is_file() and (Path(a) / c["file"]).stat().st_size == c["bytes"] for c in ac.get("archived", []))
+    if not all((Path(a) / c["file"]).is_file() and (Path(a) / c["file"]).stat().st_size == c["bytes"] for c in ac.get("archived", [])):
+        return False
+    if run is not None:
+        wanted = set(ac.get("results") or [])
+        for f in _files(Path(run)):
+            rel = str(f.relative_to(run))
+            if f.is_symlink() or rel in (CARD, CARD + ".tmp") or (is_media(f) and rel not in wanted):
+                continue
+            g = Path(a) / rel
+            if not g.is_file() or g.stat().st_size != f.stat().st_size:
+                return False
+    return True
 
 
 def _age_days(ts: str, now: datetime):
@@ -303,23 +324,28 @@ def clean(scratches=None, now=None, include_open=False, dry=False) -> dict:
                     continue
                 card = read_card(item) if item.is_dir() else None
                 if card is not None:
-                    if card.get("status") == "closed" and _archived_ok(card):
-                        rm(item, f"{base.name}/{item.name} (chiusa)")
+                    if card.get("status") == "closed":
+                        if _archived_ok(card, item):
+                            rm(item, f"{base.name}/{item.name} (chiusa)")
+                        else:
+                            out["errors"].append(f"{item.name}: closed but its archive is incomplete or files were added after the close: kept")
                     elif card.get("status") == "open":
                         age = _age_days(card.get("opened", ""), now)
-                        if age is not None and age > OPEN_REMIND_DAYS:
+                        if age is not None and age > OPEN_REMIND_DAYS and card.get("tool") not in NO_REMIND_TOOLS:
                             out["open_old"].append({"run": item.name, "tool": card.get("tool"), "block": card.get("block"), "days": int(age)})
                         if include_open:
                             for f in list(_files(item)):
                                 if is_media(f) and not f.is_symlink():
                                     rm(f, f"{base.name}/{f.relative_to(base)} (prova aperta, disco >= 90%)")
                     continue
-                # no card: legacy / loose material. Only MEDIA older than LOOSE_MAX_AGE_DAYS; data files are never removed automatically.
+                # no card: loose material. Only MEDIA older than LOOSE_MAX_AGE_DAYS and written after LEGACY_BEFORE (legacy media only when
+                # include_open, i.e. disk >= 90%); data files are never removed automatically.
                 files = [item] if item.is_file() else list(_files(item))
                 for f in files:
                     if f.is_symlink() or not is_media(f):
                         continue
-                    if datetime.fromtimestamp(f.stat().st_mtime) < loose_cut:
+                    mt = datetime.fromtimestamp(f.stat().st_mtime)
+                    if mt < loose_cut and (mt >= LEGACY_BEFORE or include_open):
                         rm(f, f"{base.name}/{f.relative_to(base)}")
             except Exception as e:
                 out["errors"].append(f"{item.name}: {e}")

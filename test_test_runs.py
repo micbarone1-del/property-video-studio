@@ -93,6 +93,7 @@ fam = SCR / "facade" / "0101_000000"; fam.mkdir(parents=True)
 outside = T / "outside.mp4"; outside.write_bytes(b"z"); old(outside, 40)
 (SCR / "link.mp4").symlink_to(outside)
 
+tr.LEGACY_BEFORE = datetime(2000, 1, 1)   # TR10-TR17: treat the material as written after the change (legacy: TR39)
 d = tr.clean([SCR], now=now, dry=True)
 check("TR10 dry run removes nothing", r1.is_dir() and loose_old.is_file() and (fam / "aaa.mp4").is_file() and d["items_removed"] >= 3, d)
 r = tr.clean([SCR], now=now)
@@ -157,6 +158,7 @@ chk = ms.check_test_scratch()
 check("TR27 the 6-hourly check warns (one alert a day) for open runs older than 14 days, naming them, in both scratch folders",
       chk["status"] == "warn" and ro2.name in chk["detail"] and ro2.name in chk["it"] and "test_scratch_size" in ms.WARN_ALERT_CHECKS, chk)
 cl = ms.clean_test_scratch()
+tr.LEGACY_BEFORE = datetime(2000, 1, 1)
 check("TR28 clean_test_scratch covers the test instance scratch too (old loose media removed there), open run kept",
       not lo2.exists() and ro2.is_dir() and cl["items_removed"] >= 1, cl)
 
@@ -173,11 +175,11 @@ ns = {"app": app, "JOBS_DIR": T / "jobs", "HTTPException": HTTPException, "FileR
 for n in parts:
     exec("\n".join(asrc.splitlines()[min([n.lineno] + [x.lineno for x in n.decorator_list]) - 1:n.end_lineno]), ns)
 cl = TestClient(app)
-rr = tr.start("route"); (rr / "v.mp4").write_bytes(b"vid"); (rr / "p.json").write_text('{"a":1}')
+rr = tr.start("route"); (rr / "v.mp4").write_bytes(b"vid"); (rr / "pace_review.json").write_text('{"a":1}'); (rr / "log.json").write_text("{}")
 nocard = SCR / "facade"
-check("TR29 route serves a media file of a run folder with a card (video/mp4) and its json",
+check("TR29 route serves a media file of a run folder with a card (video/mp4) and the pace review index, but no other data file",
       cl.get(f"/test-scratch/{rr.name}/v.mp4").status_code == 200 and cl.get(f"/test-scratch/{rr.name}/v.mp4").headers["content-type"] == "video/mp4"
-      and cl.get(f"/test-scratch/{rr.name}/p.json").json() == {"a": 1})
+      and cl.get(f"/test-scratch/{rr.name}/pace_review.json").json() == {"a": 1} and cl.get(f"/test-scratch/{rr.name}/log.json").status_code == 404)
 check("TR30 route refuses the card itself, legacy folders without a card, unknown files and path tricks",
       cl.get(f"/test-scratch/{rr.name}/card.json").status_code == 404 and cl.get("/test-scratch/facade/key_0101_000000.json").status_code == 404
       and cl.get(f"/test-scratch/{rr.name}/zz.mp4").status_code == 404 and cl.get(f"/test-scratch/{rr.name}/..%2Fx").status_code in (400, 404)
@@ -200,6 +202,34 @@ check("TR37 a family spend counter (exp_volume) keeps the legacy total: copied i
 ev.add_spend(0.06, "t")
 check("TR38 new spend is added to the store total (3.56), the legacy file is not changed",
       abs(ev.spent() - 3.56) < 1e-9 and json.loads((SCR / "volume" / "spend.json").read_text())["total_usd"] == 3.5)
+# --- review of block 236
+tr.LEGACY_BEFORE = datetime(2026, 12, 12)
+L = T / "leg" / "_test_scratch"; L.mkdir(parents=True)
+lm = L / "old_legacy.mp4"; lm.write_bytes(b"l"); t = datetime(2026, 11, 20).timestamp(); os.utime(lm, (t, t))
+tr.clean([L], now=datetime(2026, 12, 20))
+k1 = lm.is_file()
+tr.clean([L], now=datetime(2026, 12, 20), include_open=True)
+check("TR39 media without a card written BEFORE the change (legacy) are never removed by age; only at >= 90% (include_open)", k1 and not lm.exists())
+r40 = tr.start("t40", scratch=L); (r40 / "a.json").write_text("{}"); tr.close(r40.name, scratch=L)
+(r40 / "late_sheet.json").write_text("{}")
+r = tr.clean([L], now=datetime.now())
+check("TR40 a data file written into a run AFTER its close blocks the removal (reported, nothing lost)", r40.is_dir() and any("incomplete" in e for e in r["errors"]), r)
+check("TR41 media_dir refuses glob characters and path tricks in a run id", tr.media_dir("facade", "*", L) is None and tr.media_dir("facade", "../x", L) is None)
+r42 = tr.start("t42", scratch=L); c = tr.read_card(r42); c["tool"] = "../../evil"; tr._write_card(r42, c); (r42 / "d.json").write_text("{}")
+res42 = tr.close(r42.name, scratch=L)
+check("TR42 close never writes the archive outside the store, whatever the card says", Path(res42["archive"]).resolve().is_relative_to((L.parent / "_test_results").resolve()), res42)
+class _M: pass
+m = _M(); m.SCRATCH_ROOT = L; m.OUT_DIR = L; m.PUBLIC = ""
+b1 = tr.begin("nest", m); b2 = tr.begin("nest", m)
+check("TR43 begin twice in one process: the second run is NOT made inside the first", b1.parent == L and b2.parent == L and m.OUT_DIR == b2, (b1, b2))
+os.environ["PVS_TEST_SCRATCH_URL"] = "http://test.example:8002/test-scratch/"
+check("TR44 the link base can be set for a scratch served elsewhere (test instance)", tr.public(b1, "x.mp4") == f"http://test.example:8002/test-scratch/{b1.name}/x.mp4")
+os.environ.pop("PVS_TEST_SCRATCH_URL")
+msrc = Path("maintenance_scheduler.py").read_text()
+check("TR45 the daily mail for test files is sent only for runs left open (remind), never for size alone; legacy data copied by the 6-hourly cleanup",
+      'if _name == "test_scratch_size" and not _c.get("remind")' in msrc and "test_runs.migrate(TEST_SCRATCH_DIR)" in msrc)
+rp = tr.start("publish", scratch=L); c = tr.read_card(rp); c["opened"] = "2026-01-01T00:00:00"; tr._write_card(rp, c)
+check("TR46 library videos shared by link (tool publish) are never in the daily reminder", rp.name not in [o["run"] for o in tr.clean([L], dry=True)["open_old"]])
 shutil.rmtree(T, ignore_errors=True)
 print(f"\ntest_test_runs FAILS {len(fails)}")
 sys.exit(1 if fails else 0)

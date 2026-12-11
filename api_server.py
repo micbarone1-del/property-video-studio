@@ -846,7 +846,8 @@ def serve_test_scratch_run(run: str, filename: str):
     p = JOBS_DIR / "_test_scratch" / run / filename
     # only RUN folders (with a card): legacy subfolders such as facade/ hold data (listing urls, judge answers) that were never public
     if (p.is_symlink() or (JOBS_DIR / "_test_scratch" / run).is_symlink() or not p.is_file() or p.resolve().parent.parent != base
-            or _tr.read_card(p.parent) is None or filename == _tr.CARD):
+            or _tr.read_card(p.parent) is None or filename.startswith(_tr.CARD)
+            or not (_tr.is_media(p) or filename == "pace_review.json")):   # review 236: media only (+ the pace review page's index)
         raise HTTPException(status_code=404, detail="Test file not found")
     return _scratch_file_response(p)
 

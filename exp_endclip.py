@@ -26,6 +26,7 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 OUT_DIR = Path(os.environ.get("PVS_SCRATCH_DIR", "/var/www/property-video-studio/jobs/_test_scratch"))
 PUBLIC = "https://api.propertyvideostudioai.com/test-scratch/"
+SCRATCH_ROOT = OUT_DIR   # block 236
 PROMPT = ("One continuous shot with a smooth, slow forward camera move at constant speed, from the first frame to the last frame. "
           "The room is completely still, nothing moves except the camera. Everything looks exactly as in the first frame.")
 
@@ -56,7 +57,7 @@ def main():
 
     global OUT_DIR, PUBLIC
     import test_runs                           # block 236: own run folder with a card
-    OUT_DIR = test_runs.start("endclip", scratch=OUT_DIR); PUBLIC = test_runs.public(OUT_DIR)
+    OUT_DIR = test_runs.start("endclip", scratch=SCRATCH_ROOT); PUBLIC = test_runs.public(OUT_DIR)
     # end frame resized to the START frame's exact size (same pixels in and out, no hidden rescale by the provider)
     s_name, e_name = f"endclip_{a.label}_start.jpg", f"endclip_{a.label}_end.jpg"
     si.convert("RGB").save(OUT_DIR / s_name, quality=95)
