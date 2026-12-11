@@ -20,8 +20,8 @@ def setup(pcts, paused=False, msg="", cleanup_jobs=0, fail=None):
     state = {"paused": paused, "message": msg}
     def pct():
         return seq.pop(0) if len(seq) > 1 else seq[0]
-    def scratch():
-        CALLS.append("scratch"); return {"items_removed": 2, "reclaimed_mb": 300.0}
+    def scratch(include_open=False):   # block 236: open runs only at >= 90%
+        CALLS.append("scratch_open" if include_open else "scratch"); return {"items_removed": 2, "reclaimed_mb": 300.0}
     def server():
         CALLS.append("server")
         if fail == "server": raise RuntimeError("down")
@@ -56,6 +56,8 @@ pct, st = setup([92.0, 91.0, 91.0])
 r = ms.disk_pressure(pct)
 check("D5 at 91% after the cleanup: new generations paused with the routine's mark", r["paused"] and st["paused"] and st["message"].startswith(ms.DISK_PAUSE_MARK), (r, st))
 check("D6 the pause message says why", "IN PAUSA" in (ms.disk_pressure_message(r) or ""))
+check("D23 (block 236) at >= 90% tier 1 also takes the media of OPEN test runs; at 82% only closed runs / old loose media",
+      CALLS[0] == "scratch_open" and "anche prove aperte" in r["steps"][0]["what"], (CALLS, r["steps"][:1]))
 
 pct, st = setup([92.0], paused=True, msg="Manutenzione in corso")
 r = ms.disk_pressure(pct)
@@ -121,7 +123,7 @@ Path.rglob = real_rglob
 # D19-D21: run_due_checks itself, with temporary state files, only the disk check, all HTTP/notifications stubbed
 ms.STATUS_FILE, ms.LAST_RUN_FILE = t / "status.json", t / "last.json"
 ms.CHECK_FUNCTIONS = {"disk_usage": lambda: {"name": "disk_usage", "title": "Storage Space", "status": "ok", "summary": "", "detail": ""}}
-ms.clean_test_scratch = lambda: {"items_removed": 0, "reclaimed_mb": 0}
+ms.clean_test_scratch = lambda include_open=False: {"items_removed": 0, "reclaimed_mb": 0}
 SENT = []
 ms.send_notification = lambda subj, body, **kw: (SENT.append(kw.get("push_message")), {"email": True, "push": True})[1]
 def down(*a, **k): raise RuntimeError("server down")

@@ -295,8 +295,8 @@ def cmd_review(argv):
     import math
     limit = float(argv[0])
     extra = int(argv[1]) if len(argv) > 1 else 0
-    out = _roots()[1] / "_test_scratch"
-    out.mkdir(parents=True, exist_ok=True)
+    import test_runs                                   # block 236: own run folder with a card (page: /clip-review?pace=1&run=<run>)
+    out = test_runs.start("pace_review", scratch=_roots()[1] / "_test_scratch")
     labels = {k: v for k, v in json.loads((HERE / "clip_pace_labels.json").read_text(encoding="utf-8")).items() if not k.startswith("_")}
     todo = []                                              # (key, label or "?", scene dict, mp4)
     for key, lab in labels.items():
@@ -337,16 +337,16 @@ def cmd_review(argv):
         print(key, lab, "picco", pk, "fattore", round(keep / orig, 3), "piano", ps, "sforamento", over, "ok" if ok else "ERRORE " + err)
         if ok:
             index.append({"key": key, "label": lab, "peak": pk, "factor": round(keep / orig, 3), "cat": s.get("category"), "depth": s.get("depth"), "plan": ps, "over": over,
-                          "prima": f"{name}_prima.mp4", "dopo": f"{name}_dopo.mp4"})
+                          "prima": f"{out.name}/{name}_prima.mp4", "dopo": f"{out.name}/{name}_dopo.mp4"})
     (out / "pace_review.json").write_text(json.dumps({"limit": limit, "items": index}), encoding="utf-8")
-    print("pagina: /clip-review?pace=1  (porta 8002), clip:", len(index))
+    print(f"pagina: /clip-review?pace=1&run={out.name}  (porta 8002), clip:", len(index))
     return 0
 
 
 def cmd_dopo():
     """Measured speed of every before/after copy in _test_scratch (to set the lower threshold from Michele's judgments of the AFTER clips)."""
     out = _roots()[1] / "_test_scratch"
-    for f in sorted(out.glob("pace_*_dopo.mp4")) + sorted(out.glob("pace_*_prima.mp4")):
+    for f in sorted(out.glob("pace_*_dopo.mp4")) + sorted(out.glob("*/pace_*_dopo.mp4")) + sorted(out.glob("pace_*_prima.mp4")) + sorted(out.glob("*/pace_*_prima.mp4")):
         g = measure_file(f)
         print(f.name, "picco", g.get("motion_peak"), "medio", g.get("motion_mean")) if g.get("ok") else print(f.name, "non misurabile")
     return 0
@@ -356,8 +356,8 @@ def cmd_compare(argv):
     """compare LIMIT JOB:SCENE [...] : the same clip slowed with blend AND with mci (540p, in _test_scratch) to judge the stutter; prints the links."""
     import preview_proxy
     limit = float(argv[0])
-    out = _roots()[1] / "_test_scratch"
-    out.mkdir(parents=True, exist_ok=True)
+    import test_runs                                   # block 236: own run folder with a card
+    out = test_runs.start("pace_compare", scratch=_roots()[1] / "_test_scratch")
     for key in argv[1:]:
         job, _, sc = key.partition(":")
         d = _find_job(job)
@@ -376,7 +376,7 @@ def cmd_compare(argv):
                 name = f"cmp_{job}_{n}_{mode}.mp4"
                 t0 = time.time()
                 ok, err = render(src, out / name, orig, keep, height=preview_proxy.PREVIEW_HEIGHT, mode=mode)
-                print(key, mode, "fattore", round(keep / orig, 3), "ok %.0fs" % (time.time() - t0) if ok else "ERRORE " + err, f"http://187.77.196.94:8002/test-scratch/{name}")
+                print(key, mode, "fattore", round(keep / orig, 3), "ok %.0fs" % (time.time() - t0) if ok else "ERRORE " + err, f"http://187.77.196.94:8002/test-scratch/{out.name}/{name}")
     return 0
 
 

@@ -54,7 +54,8 @@ def light_copy_cmd(src, dst) -> list:
 
 def build(timeline_job: str, clips_job: str, jobs_dir: Path = JOBS_DIR) -> Path:
     p = plan(timeline_job, clips_job, jobs_dir)
-    p["out"].parent.mkdir(parents=True, exist_ok=True)
+    import test_runs                                  # block 236: the preview goes into its own run folder with a card
+    p["out"] = test_runs.start("sync_preview", scratch=p["out"].parent) / p["out"].name
     from video_assembly import assemble_property_video
     n = len(p["targets"])
     ok = assemble_property_video(
@@ -78,5 +79,6 @@ if __name__ == "__main__":
         sys.exit(2)
     out = build(sys.argv[1], sys.argv[2])
     print(f"READY: {out}")
-    print(f"Open the LIGHT copy (fast): http://187.77.196.94:8000/test-scratch/{out.stem}_light.mp4")
-    print(f"Full quality:               http://187.77.196.94:8000/test-scratch/{out.name}")
+    import test_runs
+    print(f"Open the LIGHT copy (fast): {test_runs.public(out.parent, out.stem + '_light.mp4')}")
+    print(f"Full quality:               {test_runs.public(out.parent, out.name)}")

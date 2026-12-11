@@ -14,7 +14,8 @@ const Q=new URLSearchParams(location.search);
 const items=(Q.get('items')||'').split(',').filter(Boolean);
 if(Q.get('pace')){ paceMode(); }
 async function paceMode(){
-  const d=await (await fetch('/test-scratch/pace_review.json?'+Date.now())).json();
+  const run=Q.get('run')||'';   // block 236: the review lives in a run folder (test_runs); without run= the old flat file
+  const d=await (await fetch('/test-scratch/'+(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(run)?encodeURIComponent(run)+'/':'')+'pace_review.json?'+Date.now())).json();
   const radios=(k,w)=>[['lento','Lento'],['giusto','Giusto'],['veloce','Un po\' veloce'],['moltoveloce','Troppo veloce']].map(o=>'<label><input type="radio" name="'+k+w+'" value="'+o[0]+'" onchange="ans[\''+k+'|'+w+'\']=this.value;upd2()"> '+o[1]+'</label>').join('');
   document.getElementById('list').innerHTML='<p>Limite di prova: '+d.limit+'. Giudica PRIMA (originale) e DOPO (rallentato in proporzione).</p>'+d.items.map(it=>
     '<div class="c"><h2>'+it.key+' - '+it.cat+' - profondita '+it.depth+' - picco '+it.peak+' - dopo a '+Math.round(it.factor*100)+'% di velocita'+(it.label!=='?'?' - tuo giudizio precedente: '+it.label:'')+(it.plan?' - piano director '+it.plan+' sforamento '+it.over:'')+'</h2><b>Prima</b><video controls loop muted playsinline preload="none" src="/test-scratch/'+it.prima+'"></video><div>'+radios(it.key,'prima')+'</div><b>Dopo</b><video controls loop muted playsinline preload="none" src="/test-scratch/'+it.dopo+'"></video><div>'+radios(it.key,'dopo')+'</div></div>').join('');

@@ -103,7 +103,8 @@ GENERATORS = {"nextscene": gen_nextscene, "nb2": gen_nb2, "qwen": gen_qwen, "kon
 
 
 def load_plan(job: str, scene: int) -> dict:
-    p = ef.OUT_DIR / f"endd_{job}_s{scene}_log.json"
+    import test_runs                           # block 236: the plan was written by an earlier exp_director run (its run folder or the archive)
+    p = test_runs.find_file(f"endd_{job}_s{scene}_log.json") or ef.OUT_DIR / f"endd_{job}_s{scene}_log.json"
     if not p.is_file():
         raise SystemExit(f"plan not found: {p} (run exp_director.py for this scene first)")
     return json.load(open(p))["director"]
@@ -244,6 +245,8 @@ def main():
     if not a.go:
         print("PLAN ONLY (nothing spent). Add --go to run.")
         return
+    import test_runs                           # block 236: own run folder with a card
+    test_runs.begin("bakeoff", ef, geo)
     usage, out = {}, []
     t0 = time.time()
     for s in scenes:

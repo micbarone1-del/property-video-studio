@@ -94,6 +94,18 @@ def geo_measures(path) -> dict:
     return {"new_max": g["new_max"], "pan_frac": g["pan_frac"], "pan_per_s": round(abs(g["pan_frac"]) / dur, 3) if dur else None, "zoom_net": g["zoom_net"]}
 
 
+def _media(run_id):
+    """Block 236: the clips of a run: its run folder (test_runs) or the legacy <scratch>/facade/<run_id>."""
+    import test_runs
+    return test_runs.media_dir("facade", run_id, ev.SCRATCH) or ef.OUT / run_id
+
+
+def _link(run_id, name):
+    import test_runs
+    d = test_runs.media_dir("facade", run_id, ev.SCRATCH)
+    return test_runs.public(d, name) if d is not None and test_runs.read_card(d) else f"{ev.LINK_BASE}/{name}"
+
+
 def speed_table(rows, labels, run_dir, measure=None, geo=None) -> list:
     """[(code, label, standard, measures)] of the watched clips, fastest (e_all) first. `measure(path)` -> speed numbers (injected in tests; default = exp_motion_cal.clip_measures, the SAME numbers the
     motion thresholds were fitted on); `geo(path)` -> rotation numbers (default geo_measures). Both are merged into one dict per clip."""
@@ -216,7 +228,8 @@ def main(argv) -> int:
         else:
             ev.say(f"{job}:{i} no production prompt captured: skipped")
     run_id = time.strftime("%m%d_%H%M%S")
-    run_dir = ef.OUT / run_id; run_dir.mkdir(parents=True, exist_ok=True)
+    import test_runs                                   # block 236: clips in a run folder with a card; data stays in ef.OUT (the store)
+    run_dir = test_runs.start("validate", scratch=ev.SCRATCH, run_id=run_id)
     codes = set()
 
     def newcode():
@@ -257,8 +270,8 @@ def main(argv) -> int:
             if ev.label_clip(run_dir / f"{cd}.mp4", lab, cd):
                 parts.append(lab)
         name = f"validate_{run_id}_{k // PER_VIDEO + 1}.mp4"
-        if parts and ev.concat(parts, ev.SCRATCH / name):
-            ev.say(f"video {k // PER_VIDEO + 1}: {ev.LINK_BASE}/{name}\n   ordine: {' '.join(chunk)}")
+        if parts and ev.concat(parts, run_dir / name):
+            ev.say(f"video {k // PER_VIDEO + 1}: {test_runs.public(run_dir, name)}\n   ordine: {' '.join(chunk)}")
     ev.say(f"RUN {run_id} done. Label the codes (bad / part / ok), THEN: python3 exp_validate.py reveal {run_id}")
     return 0
 
@@ -279,7 +292,9 @@ if __name__ == "__main__":
         d = json.loads(Path(sys.argv[3]).read_text())
         lab = {c: k for k in ("bad", "part", "ok") for c in d.get(k, [])}
         cost = []
-        res = verify_run(_rows(sys.argv[2]), lab, ef.OUT / sys.argv[2], ev.SCRATCH, cost)
+        import test_runs
+        _md = _media(sys.argv[2])   # block 236: the sheets go into the run folder of the clips (legacy runs: the flat scratch, as before)
+        res = verify_run(_rows(sys.argv[2]), lab, _md, _md if test_runs.read_card(_md) else ev.SCRATCH, cost)
         (ef.OUT / f"verify_{sys.argv[2]}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
         print("code label | judge->verification | what the second look found")
         for x in res:
@@ -291,7 +306,7 @@ if __name__ == "__main__":
         print("TO LOOK AT (verification and your label disagree):")
         for x in res:
             if (x["confirmed"] and x["label"] == "ok") or (x["confirmed"] is False and x["label"] in ("bad", "part")):
-                print(f"  {x['code']} label {x['label']} verification {'confirmed' if x['confirmed'] else 'not confirmed'}: {ev.LINK_BASE}/{x['sheet']}")
+                print(f"  {x['code']} label {x['label']} verification {'confirmed' if x['confirmed'] else 'not confirmed'}: {_link(sys.argv[2], x['sheet'])}")
         sys.exit(0)
     if len(sys.argv) >= 4 and sys.argv[1] == "rejudge":
         from dotenv import load_dotenv
@@ -299,7 +314,7 @@ if __name__ == "__main__":
         d = json.loads(Path(sys.argv[3]).read_text())
         lab = {c: k for k in ("bad", "part", "ok") for c in d.get(k, [])}
         cost = []
-        res = rejudge_run(_rows(sys.argv[2]), lab, ef.OUT / sys.argv[2], cost)
+        res = rejudge_run(_rows(sys.argv[2]), lab, _media(sys.argv[2]), cost)
         (ef.OUT / f"rejudge_{sys.argv[2]}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
         print("code label | old judge -> new judge | edge_new (max share) : what")
         for x in sorted(res, key=lambda x: -x["edge_max"]):
@@ -311,7 +326,7 @@ if __name__ == "__main__":
         d = json.loads(Path(sys.argv[3]).read_text())
         lab = {c: k for k in ("bad", "part", "ok") for c in d.get(k, [])}
         print("code label standard | e_all accel_last/first drift_y zoom/s | new_max pan_frac pan_per_s zoom_net")
-        for c, k, st, m in speed_table(_rows(sys.argv[2]), lab, ef.OUT / sys.argv[2]):
+        for c, k, st, m in speed_table(_rows(sys.argv[2]), lab, _media(sys.argv[2])):
             print(f"{c} {k:4s} {st or '-':6s} | {m.get('e_all')} {m.get('accel_last_over_first')} {m.get('drift_y_std_px_s')} {m.get('zoom_rate_mean_per_s')} | {m.get('new_max')} {m.get('pan_frac')} {m.get('pan_per_s')} {m.get('zoom_net')}")
         sys.exit(0)
     if len(sys.argv) >= 4 and sys.argv[1] == "score":

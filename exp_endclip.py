@@ -54,7 +54,9 @@ def main():
         print("PLAN ONLY (nothing spent). Add --go to run.")
         return
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    global OUT_DIR, PUBLIC
+    import test_runs                           # block 236: own run folder with a card
+    OUT_DIR = test_runs.start("endclip", scratch=OUT_DIR); PUBLIC = test_runs.public(OUT_DIR)
     # end frame resized to the START frame's exact size (same pixels in and out, no hidden rescale by the provider)
     s_name, e_name = f"endclip_{a.label}_start.jpg", f"endclip_{a.label}_end.jpg"
     si.convert("RGB").save(OUT_DIR / s_name, quality=95)

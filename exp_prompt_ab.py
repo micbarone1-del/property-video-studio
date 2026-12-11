@@ -12,7 +12,7 @@ Ideas from Luma support (email of 2026-11-03), tested ONE AT A TIME on the same 
   N1 neutral    (round 4) N with the end-view description written as a still view: no path, no direction, no destination (PVS_DESCRIBE_NEUTRAL=1)
   N2 short      (round 4) N with the rules paragraph cut from about 150 to about 45 words (PVS_LUMA_SHORT_RULES=1)
                 N, N1 and N2 of one scene share the SAME director plan (cached): only the one thing under test differs
-Writes ONLY into jobs/_test_scratch/prompt_ab/ (never into a job, never deletes anything). The clips get blind codes: look first, then `reveal`.
+Writes ONLY into its run folder in jobs/_test_scratch/ and the store jobs/_test_results/prompt_ab/ (block 236; never into a job, never deletes anything). The clips get blind codes: look first, then `reveal`.
 Spend: own cap CAP_USD, every started clip counts (failed ones too, to be safe). Without --go nothing is generated and nothing is spent.
 
   python3 exp_prompt_ab.py plan   JOB:INDEX[,JOB:INDEX...] [--variants A,B,C,D] [--reps 2]     free: shows prompts, clip count and cost
@@ -31,7 +31,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 JOBS_DIR = Path(os.environ.get("PVS_JOBS_DIR") or (HERE / "jobs"))
-OUT = JOBS_DIR / "_test_scratch" / "prompt_ab"
+import test_runs   # block 236: data (keys, spend, director captures) in the permanent store, clips in a run folder with a card
+SCRATCH = JOBS_DIR / "_test_scratch"
+OUT = test_runs.results_dir(SCRATCH) / "prompt_ab"
 SPEND = OUT / "spend.json"
 CAP_USD = 6.0      # 2026-11-03: raised from 4.0 by Michele ("Ok proseguiamo") for round 3
 CLIP_USD = 0.06            # 360p, 5 s, SDR = 20 credits (docs.agents.lumalabs.ai/guides/pricing)
@@ -182,6 +184,7 @@ def mid_keyframe(photo: Path, scale: float, center, out: Path) -> Path:
 
 
 def spent() -> float:
+    test_runs.adopt_legacy(SPEND, SCRATCH)   # block 236: the counter moved to the store; the legacy total is copied in first
     try:
         return float(json.loads(SPEND.read_text()).get("total_usd", 0.0))
     except Exception:
@@ -189,6 +192,7 @@ def spent() -> float:
 
 
 def add_spend(usd: float, note: str):
+    test_runs.adopt_legacy(SPEND, SCRATCH)
     OUT.mkdir(parents=True, exist_ok=True)
     try:
         d = json.loads(SPEND.read_text())
@@ -309,6 +313,7 @@ def cmd_plan_or_run(arg: str, variants: list, reps: int, go: bool, generate=gene
         print("REFUSED: it would pass the cap."); return 3
     run_id = time.strftime("%m%d_%H%M%S")
     OUT.mkdir(parents=True, exist_ok=True)
+    run_dir = test_runs.start("prompt_ab", scratch=SCRATCH, run_id=run_id)
     random.shuffle(jobs)
     key, codes = [], set()
     for j in jobs:
@@ -321,14 +326,14 @@ def cmd_plan_or_run(arg: str, variants: list, reps: int, go: bool, generate=gene
             print(f"{j['job']}:{j['index']} photo not found, skipped"); continue
         kf = None
         if j["variant"] == "D":
-            kf = mid_keyframe(Path(photo), j["extra"]["scale"], j["extra"]["center"], OUT / f"mid_{run_id}_{code}.jpg")
-        out = OUT / f"ab_{run_id}_{code}.mp4"
+            kf = mid_keyframe(Path(photo), j["extra"]["scale"], j["extra"]["center"], run_dir / f"mid_{run_id}_{code}.jpg")
+        out = run_dir / f"ab_{run_id}_{code}.mp4"
         add_spend(CLIP_USD, f"{run_id} {j['job']}:{j['index']} {j['variant']} (counted when started)")
         ok = generate(Path(photo), j["prompt"], out, kf)
         key.append({"code": code, "case": f"{j['job']}:{j['index']}", "variant": j["variant"], "rep": j["rep"], "ok": bool(ok and out.exists()), "prompt": j["prompt"]})
         if ok and out.exists():
             sh = sheet(out)
-            print(f"{j['job']}:{j['index']}  {code}  {LINK_BASE}/{out.name}" + (f"   strip: {LINK_BASE}/{sh.name}" if sh else ""))
+            print(f"{j['job']}:{j['index']}  {code}  {test_runs.public(run_dir, out.name)}" + (f"   strip: {test_runs.public(run_dir, sh.name)}" if sh else ""))
         else:
             print(f"{j['job']}:{j['index']}  {code}  FAILED")
         (OUT / f"key_{run_id}.json").write_text(json.dumps(key, ensure_ascii=False, indent=1))

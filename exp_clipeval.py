@@ -123,7 +123,8 @@ def main():
     ap.add_argument("--claude", action="store_true", help="also ask Claude about the content of the key frames (cents)")
     ap.add_argument("--frames", type=int, default=6, help="number of key frames for the content check (more frames = fewer missed changes, more cost)")
     a = ap.parse_args()
-    ef.OUT_DIR.mkdir(parents=True, exist_ok=True)
+    import test_runs                           # block 236: own run folder with a card
+    test_runs.begin("clipeval", ef)
     usage = {}
     for item in a.clips:
         label, _, path = item.partition("=")

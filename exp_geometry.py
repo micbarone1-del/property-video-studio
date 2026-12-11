@@ -126,7 +126,9 @@ def main():
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
     label, start, end = sys.argv[1:4]
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    global OUT_DIR, PUBLIC
+    import test_runs                           # block 236: own run folder with a card
+    OUT_DIR = test_runs.start("geometry", scratch=OUT_DIR); PUBLIC = test_runs.public(OUT_DIR)
     out = OUT_DIR / f"geom_{label}.jpg"
     r = analyse(start, end, out)
     print(json.dumps(r))

@@ -1,5 +1,5 @@
 """learning_seed.py - phase 1b of the learning loop (2026-11-25): Michele's blind labels of the test clips as EXTRA, clearly separate rows. OFFLINE, READ-ONLY.
-Sources (all existing, nothing new is written): motion_labels.json (run -> bad / part / ok per blind code), jobs/_test_scratch/facade/key_<run>.json
+Sources (all existing, nothing new is written): motion_labels.json (run -> bad / part / ok per blind code), jobs/_test_results/facade/key_<run>.json (block 236; legacy jobs/_test_scratch/facade/)
 (code -> case "JOB:SCENE_INDEX", plan, ok), jobs/<job>/job_meta.json (scene fields). Same locations as risk_table.py / exp_motion_cal.py.
 Rules, written before looking at the data:
   - one row per SCENE (job, scene), never per clip: a scene seen in many prompt variants is one row (the loop's own LEARNING_LOOP.md risk);
@@ -39,7 +39,9 @@ def seed_rows(scratch, jobs, labels_file, skip=()):
     for run, d in labels.items():
         if not isinstance(d, dict) or not {"bad", "ok"} <= set(d):
             continue
-        key = {k.get("code"): k for k in _load(Path(scratch) / "facade" / f"key_{run}.json", []) if isinstance(k, dict)}
+        import test_runs   # block 236: keys live in the permanent store; the legacy <scratch>/facade/ copy is the fallback
+        kp = test_runs.results_dir(scratch) / "facade" / f"key_{run}.json"
+        key = {k.get("code"): k for k in _load(kp if kp.is_file() else Path(scratch) / "facade" / f"key_{run}.json", []) if isinstance(k, dict)}
         stats["runs"] += 1
         for cls in ("bad", "ok", "part"):
             for code in d.get(cls) or []:

@@ -14,8 +14,15 @@ import fal_client, requests
 S = Path("/var/www/property-video-studio/jobs/_test_scratch")
 SRC = S / "exp_0ad424d8_1_base_1796229956.mp4"            # 720p Luma clip, scene 2 (living) of 0ad424d8
 REF = Path("/var/www/property-video-studio/jobs/0ad424d8/clips/sc_2df642f6.mp4")   # the 1080p clip of the same scene (another generation)
-OUT = S / "exp_0ad424d8_1_topaz1080.mp4"
-REF_COPY = S / "exp_0ad424d8_1_ref1080.mp4"
+# block 236: outputs into a run folder with a card; RETIRED in practice: its source clip was removed by the old 3-day rule
+if not SRC.exists():
+    sys.exit(f"{SRC.name} no longer exists (one-off experiment of 2026-12-03, retired): nothing sent")
+import test_runs
+if test_runs.find_file("exp_0ad424d8_1_topaz1080.mp4", scratch=S):
+    sys.exit("exp_0ad424d8_1_topaz1080.mp4 exists already: nothing sent (no second payment)")
+_RUN = test_runs.start("topaz", scratch=S)
+OUT = _RUN / "exp_0ad424d8_1_topaz1080.mp4"
+REF_COPY = _RUN / "exp_0ad424d8_1_ref1080.mp4"
 
 if not os.environ.get("FAL_KEY"):
     sys.exit("FAL_KEY not found: nothing sent")

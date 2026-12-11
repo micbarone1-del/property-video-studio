@@ -69,12 +69,14 @@ def side_by_side(label, left, right, usage, titles=("first frame", "last frame")
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    ef.OUT_DIR.mkdir(parents=True, exist_ok=True)
+    import test_runs                           # block 236: inputs by bare name come from earlier runs; outputs go to this run's folder
+    def _src(x):
+        return Path(x) if "/" in x else (test_runs.find_file(x) or ef.OUT_DIR / x)
+    test_runs.begin("seecheck", ef)
     usage = {}
     if sys.argv[1] == "--pair":                      # --pair LABEL FIRST.jpg LAST.jpg
         label, a, b = sys.argv[2:5]
-        pa = Path(a) if "/" in a else ef.OUT_DIR / a
-        pb = Path(b) if "/" in b else ef.OUT_DIR / b
+        pa, pb = _src(a), _src(b)
         out, items = side_by_side(label, pa, pb, usage)
         for k, its in enumerate(items):
             print(f"== {label} {('first', 'last')[k]} frame: " + "; ".join(f"{i}. {x.get('name')} x{x.get('count')}" for i, x in enumerate(its, 1)))
@@ -83,7 +85,7 @@ def main():
         return
     for item in sys.argv[1:]:
         label, _, p = item.partition("=")
-        path = Path(p) if "/" in p else ef.OUT_DIR / p
+        path = _src(p)
         if not path.is_file():
             print(f"{label}: file not found ({path})")
             continue

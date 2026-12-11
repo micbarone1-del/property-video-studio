@@ -21,7 +21,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 SCRATCH = Path(os.environ.get("PVS_VOLUME_SCRATCH") or (HERE / "jobs" / "_test_scratch"))
-OUT = SCRATCH / "facade"
+import test_runs   # block 236: the facade data (keys, judge, calibrations) live in the permanent store; clips via test_runs.clip_path
+OUT = test_runs.results_dir(SCRATCH) / "facade"
 FEATURES_FILE = OUT / "risk_features.json"
 PROD_FEATURES_FILE = OUT / "risk_features_prod.json"
 CAND_FILE = OUT / "risk_features_cand.json"     # 2026-12-10: {"photos": {md5: checklist + url}, "jobs": {job: {"name", "cats": {cat: {"pool": [md5], "picked": md5}}}}}

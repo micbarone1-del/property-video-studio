@@ -73,6 +73,8 @@ logging.basicConfig(level=logging.INFO)
 BASE_DIR          = Path(__file__).parent
 JOBS_DIR          = BASE_DIR / "jobs"
 TEST_SCRATCH_DIR  = JOBS_DIR / "_test_scratch"
+# 2026-12-11 (block 236): the cleanup by events (test_runs) also covers the TEST instance scratch, which had no cleanup at all
+TEST_SCRATCH_DIRS = [TEST_SCRATCH_DIR, Path(os.environ.get("PVS_TEST_JOBS_DIR") or "/var/www/pvs_test_jobs") / "_test_scratch"]
 STATUS_FILE       = BASE_DIR / "maintenance_status.json"
 LAST_RUN_FILE     = BASE_DIR / "maintenance_last_run.json"
 ALERT_EMAILS_FILE = BASE_DIR / "maintenance_alert_emails.json"
@@ -103,11 +105,10 @@ DISK_FORECAST_WARN_DAYS   = 14   # 2026-11-23: days until full at the recent gro
 DISK_FORECAST_RED_DAYS    = 5
 BACKUP_STALE_HOURS        = 30   # the backup runs nightly; older than this = red
 BACKUP_SHARE_WARN         = 0.40 # the backup tarballs use more than this share of the disk = warn
-WARN_ALERT_CHECKS         = ("disk_usage", "backup_health")   # these also send ONE alert per day at "warn" (the generic alert only fires at red)
+WARN_ALERT_CHECKS         = ("disk_usage", "backup_health", "test_scratch_size")   # these also send ONE alert per day at "warn" (the generic alert only fires at red)
 WARN_ALERT_COOLDOWN_HOURS = 24
 STUCK_JOB_MINUTES         = 45
 TEST_SCRATCH_WARN_MB      = 500
-TEST_SCRATCH_MAX_AGE_DAYS = 3
 FALLBACK_RATE_RED         = 5
 FALLBACK_LOG_TAIL_LINES   = 5000  # bound scan cost regardless of run frequency
 
@@ -229,7 +230,7 @@ def disk_breakdown() -> dict:
     """2026-12-11 (block 231): GB used by the backup tarballs (the daily copies share unchanged files by hard links: not counted),
     by the jobs (without the test files) and by the test files. Read only."""
     gb = 1024 ** 3
-    test = _tree_bytes(TEST_SCRATCH_DIR) if TEST_SCRATCH_DIR.exists() else 0
+    test = sum(_tree_bytes(d) for d in TEST_SCRATCH_DIRS if d.exists())
     jobs = max(0, _tree_bytes(JOBS_DIR) - test) if JOBS_DIR.exists() else 0
     return {"backup_tar_gb": round(health_kpi.backup_info()["tar_bytes"] / gb, 1), "jobs_gb": round(jobs / gb, 1), "test_gb": round(test / gb, 1)}
 
@@ -332,8 +333,9 @@ def disk_pressure(pct_fn=None) -> dict:
     out["start_pct"] = round(p, 1)
     if p >= rp.HIGH_PCT:
         try:
-            r = clean_test_scratch()
-            out["steps"].append({"tier": 1, "what": "file di test (regola attuale)", "items": r.get("items_removed", 0), "mb": r.get("reclaimed_mb", 0)})
+            r = clean_test_scratch(include_open=p >= DISK_RED_PCT)   # block 236: at >= 90% also the media of OPEN test runs (Michele)
+            out["steps"].append({"tier": 1, "what": "file di test" + (" (anche prove aperte)" if p >= DISK_RED_PCT else " (prove chiuse, file vecchi senza scheda)"),
+                                 "items": r.get("items_removed", 0), "mb": r.get("reclaimed_mb", 0)})
         except Exception as e:
             out["errors"].append(f"tier 1: {e}")
         p = pct_fn()
@@ -512,16 +514,27 @@ def check_stuck_jobs() -> dict:
 
 
 def check_test_scratch() -> dict:
-    if not TEST_SCRATCH_DIR.exists():
+    """Size of the test scratch folders (production + test instance) and, since block 236, the OPEN test runs older than
+    test_runs.OPEN_REMIND_DAYS: they are never removed automatically, so they come back as a reminder (warn = one alert a day)."""
+    import test_runs
+    dirs = [d for d in TEST_SCRATCH_DIRS if d.exists()]
+    if not dirs:
         return {"name": "test_scratch_size", "title": "Test Files", "status": "ok",
                 "summary": "No test files directory found.", "detail": "directory does not exist"}
-    total_bytes = sum(f.stat().st_size for f in TEST_SCRATCH_DIR.rglob("*") if f.is_file())
-    mb = round(total_bytes / (1024**2), 1)
-    status = "warn" if mb >= TEST_SCRATCH_WARN_MB else "ok"
-    summary = (f"Test files taking up more space than usual ({mb} MB) — may need manual cleanup."
-               if status == "warn" else f"Test files are at a normal size ({mb} MB).")
+    mb = round(sum(_tree_bytes(d) for d in dirs) / (1024**2), 1)
+    old = test_runs.clean(dirs, dry=True)["open_old"]
+    status = "warn" if (mb >= TEST_SCRATCH_WARN_MB or old) else "ok"
+    if old:
+        summary = f"{len(old)} test run(s) still open after {test_runs.OPEN_REMIND_DAYS} days ({mb} MB of test files)."
+    elif status == "warn":
+        summary = f"Test files taking up more space than usual ({mb} MB) — may need manual cleanup."
+    else:
+        summary = f"Test files are at a normal size ({mb} MB)."
+    it = (f"{len(old)} prove ancora aperte dopo {test_runs.OPEN_REMIND_DAYS} giorni: "
+          + ", ".join(f"{o['run']} (blocco {o['block'] or '?'}, {o['days']} gg)" for o in old[:8]) + " - da chiudere") if old else f"{mb} MB di file di test"
     return {"name": "test_scratch_size", "title": "Test Files", "status": status,
-            "summary": summary, "detail": f"{mb} MB"}
+            "summary": summary, "it": it,
+            "detail": f"{mb} MB" + ("; open runs: " + ", ".join(f"{o['run']} (block {o['block'] or '?'}, {o['days']} d)" for o in old[:8]) if old else "")}
 
 
 def _diagnostics_headers() -> dict:
@@ -626,24 +639,17 @@ def check_fallback_rate() -> dict:
 
 # ── Housekeeping ─────────────────────────────────────────────────────────────
 
-def clean_test_scratch() -> dict:
-    if not TEST_SCRATCH_DIR.exists():
-        return {"reclaimed_mb": 0, "items_removed": 0, "detail": "directory does not exist"}
-    cutoff = datetime.now() - timedelta(days=TEST_SCRATCH_MAX_AGE_DAYS)
-    reclaimed = 0
-    removed = 0
-    for item in TEST_SCRATCH_DIR.iterdir():
-        try:
-            mtime = datetime.fromtimestamp(item.stat().st_mtime)
-            if mtime < cutoff:
-                size = (sum(f.stat().st_size for f in item.rglob("*") if f.is_file())
-                        if item.is_dir() else item.stat().st_size)
-                shutil.rmtree(item) if item.is_dir() else item.unlink()
-                reclaimed += size
-                removed += 1
-        except Exception as e:
-            log.error(f"[Maintenance] Could not clean {item}: {e}")
-    return {"reclaimed_mb": round(reclaimed / (1024**2), 1), "items_removed": removed}
+def clean_test_scratch(include_open: bool = False) -> dict:
+    """2026-12-11 (block 236, Michele option A): cleanup by EVENTS (test_runs.clean): closed runs whose results are archived are removed;
+    open runs never (only their media when include_open, i.e. disk >= 90%); material without a card: media older than
+    test_runs.LOOSE_MAX_AGE_DAYS (was: everything older than 3 days). Data files are never removed automatically."""
+    import test_runs
+    r = test_runs.clean([d for d in TEST_SCRATCH_DIRS if d.exists()], include_open=include_open)
+    for e in r["errors"]:
+        log.error(f"[Maintenance] test cleanup: {e}")
+    if r["removed"]:
+        log.info(f"[Maintenance] test cleanup removed {r['items_removed']} item(s), {r['reclaimed_mb']} MB: {r['removed'][:20]}")
+    return {"reclaimed_mb": r["reclaimed_mb"], "items_removed": r["items_removed"], "removed": r["removed"][:50], "errors": r["errors"]}
 
 
 # ── Email ────────────────────────────────────────────────────────────────────

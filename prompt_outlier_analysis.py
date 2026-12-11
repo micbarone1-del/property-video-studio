@@ -14,7 +14,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 JOBS_DIR = Path(os.environ.get("PVS_JOBS_DIR") or (HERE / "jobs"))
-D = JOBS_DIR / "_test_scratch" / "prompt_ab"
+import test_runs   # block 236: the prompt_ab keys live in the permanent store
+D = test_runs.results_dir(JOBS_DIR / "_test_scratch") / "prompt_ab"
 DEST = re.compile(r"\b(toward|towards|pushes|push-in|push|across|reach|reaches|beyond|entrance|gate|gates|door|building|house|houses|far|distant|path|ahead)\b", re.I)
 TARGET_RE = re.compile(r"push-in toward (.+?)(?:, advancing|, the camera keeps)", re.I | re.S)
 END_RE = re.compile(r"The shot ends on a view of the (?:room|scene) showing.*$", re.S)

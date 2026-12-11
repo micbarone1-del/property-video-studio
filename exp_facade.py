@@ -42,7 +42,8 @@ from pathlib import Path
 
 import exp_volume as ev
 
-OUT = ev.SCRATCH / "facade"
+import test_runs   # block 236: data (keys, spend, captures) in the permanent store, clips in a run folder with a card
+OUT = test_runs.results_dir(ev.SCRATCH) / "facade"
 BUILDING_TARGET = "the base of the front wall of the building"
 VARIANTS = ("G", "B", "S")
 VARIANTS_D = ("D1", "D2")
@@ -365,7 +366,7 @@ def run(job_ids, reps, cap, max_scenes, go, variants=VARIANTS, per_cat=2):
                 tasks.append((c, v, r + 1))
     random.shuffle(tasks)
     run_id = time.strftime("%m%d_%H%M%S")
-    run_dir = OUT / run_id; run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = test_runs.start("facade", scratch=ev.SCRATCH, run_id=run_id)
     codes, key = set(), []
 
     def code():
@@ -400,8 +401,8 @@ def run(job_ids, reps, cap, max_scenes, go, variants=VARIANTS, per_cat=2):
             if ev.label_clip(run_dir / f"{k['code']}.mp4", lab, k["code"]):
                 parts.append(lab)
         name = f"{'lum' if variants in (VARIANTS_L, VARIANTS_E, VARIANTS_C) else 'facade'}_{run_id}_{c['job']}_{c['scene']}.mp4"
-        if parts and ev.concat(parts, ev.SCRATCH / name):
-            ev.say(f"{c['job']} scena {c['scene']}: {ev.LINK_BASE}/{name}\n   ordine: {' '.join(k['code'] for k in mine)}")
+        if parts and ev.concat(parts, run_dir / name):
+            ev.say(f"{c['job']} scena {c['scene']}: {test_runs.public(run_dir, name)}\n   ordine: {' '.join(k['code'] for k in mine)}")
     ev.say(f"RUN {run_id} done. Look at the codes, tell me what you see, THEN: python3 exp_facade.py reveal {run_id}")
     return 0
 
