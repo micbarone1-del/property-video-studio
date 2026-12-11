@@ -201,6 +201,7 @@ Roles: **Operator** = person watching the library and notifications; **Tech** = 
 | 2026-10-09 | Relinx communication: short open-points list (webhook signing, video_url lifetime, agency logo field, privacy/DPA, test dates); quality spec sent for information; photos assumed high-res originals with reliable order/categories; Relinx contact is the test referent | RELINX_QUESTIONS.md, QUALITY_SPEC_FOR_RELINX.md, DPA_DRAFT.md |
 | 2026-10-09 | FMEA/test scores and control plan updated regularly like status/backlog | section 8, backlog 63 |
 | 2026-10-09 | Automating light-bug handling: evaluate after the pilot with real finding frequencies; auto-fix only deterministic, reversible, low-cost, check-verified defects, never content/facts/deploy/jobs data | backlog 64 |
+| 2026-12-11 | Price list (Michele, commercial decision, recorded only): video of about 30 s (8-10 scenes, 720p + upscale), progressive tiers per month: 1-1,000 = 20 EUR ($24); 1,001-3,000 = 15 EUR ($18); 3,001-6,500 = 12 EUR ($14); above = 10 EUR ($12); the discount applies only to the videos above each threshold. Relinx: 10 EUR per video seems accepted, trials in progress | backlog DOC-2026-12-11a; F47 (cost per video vs daily cap) |
 
 ## Appendix T -- test catalogue (system-level steps, kept from the first version; IDs are referenced above)
 Status words as in the first version of this plan. New required tests derived from the FMEA that are not in this catalogue yet: partner status endpoint contract (F34), partner video fetch with partner auth and in Relinx's real player (F35), expired photo URL (F03), webhook retry/replay/signature (F32/F33), Relinx-player playback (F37), balance-exhausted mid-batch (F14), concurrent jobs (F22), disk-low behaviour (F21), spend cap (F47), fake-flag-in-production guard (F46), narration fact check (F07), uptime/auto-restart (F41).
@@ -1201,3 +1202,19 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 
 ## 2026-12-10 (DOC-2026-12-10h) - a possible duplicate does not start by itself (DUPLICATE-HOLD, NOT merged, NOT deployed)
 - Failure mode: the same listing sent again by the partner with a new external_ref is generated a second time (f3c15388, ~7-8 USD). Control: auto_start.decide holds a draft with possible_duplicate_of ("held"); only the operator starts it. Test: test_auto_start S19-S23, test_partner_duplicates PD14b, fake_idempotency 10/10 + held state and manual start on the fake instance: PASS. Not covered: a duplicate the detection does not see (different photos AND different text): unchanged.
+
+## 2026-12-11 (DOC-2026-12-11a) - USA partners, volume, Relinx quality checks (scoping only; FMEA scores are PROPOSALS, not reviewed by Michele; every test NOT RUN)
+- Volume (update of T-V1..T-V4, 2026-12-09): no new test; bottlenecks added in backlog DOC-2026-12-11a. F47: the daily cap in production is 100 EUR (PVS_AUTO_START_CAP_EUR, pvs-status 2026-12-11) against about 145 EUR/day at 1,000 videos/month: at volume the cap stops legitimate jobs before the 1,000/month target; a per-partner daily and monthly cap stays to evaluate after T-V1..T-V3.
+- New FMEA rows (proposals):
+
+| ID | Step | Failure mode | Effect | Cause | S | O | D | RPN | Current control | Action | Status | Plan |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F73 | P3 | Self-service photographer account (USA pilot) without its own spend and volume limit | One account generates many paid videos, unpaid or above its card limit | Pay-per-use card payment, own API key per account | 8 | 3 | 5 | 120 | None (not built; today only per-agency 2/24h and the global daily cap) | Scoping only: per-account spend and volume limit checked BEFORE any paid call; card authorised before the job starts; test T-US3 when built | Open | scoping |
+| F74 | P4 | English narration (en-US) ships with Italian left in the pipeline | Wrong language, wrong pronunciation or wrong timing in a US video | Italian fixed in several places (voice default it-IT, prompt, tone rules, lexical fixes, subtitles, on-video texts, pronunciation file) | 7 | 5 | 4 | 140 | Off-app demo only (block 174/176) | List every Italian-fixed place first (backlog 2026-11 language item), one shared language parameter, test T-US1 | Open | ACT |
+
+- New tests, all NOT RUN:
+  - **T-US1** English narration in the normal flow: one test listing on the fake instance (no paid call), then one real test listing (estimate first, Michele's ok). PASS = narration text fully English, en-US voice, no Italian word or Italian pronunciation fix applied, sync with the scenes as in Italian (anchored timeline, no fallback), "Generated with AI" unchanged. NOT RUN.
+  - **T-US2** Portrait at 360p on 9da3088e (landscape photos, output_format=portrait): crop of every scene and camera moves, judged by Michele. Cost estimate first. NOT RUN.
+  - **T-US3** Per-account spend/volume limit (only when F73 is built): a request above the limit is refused before any paid call, on the fake instance. NOT RUN.
+  - **T-RX1** Relinx delivered file at about 30 MB: same resolution as the clips (1920x1080 or 1080x1920), no visible artefacts (SSIM against a high-bitrate re-encode of the same timeline, look by Michele) on the last 3 delivered videos. Zero cost, read only. NOT RUN.
+  - **T-RX2** The partner download (/v1/videos/{id}/download) gives Relinx the full-quality file: hash of the file downloaded with the test partner key = hash of delivered.mp4; the preview is a different file. Zero cost. NOT RUN.

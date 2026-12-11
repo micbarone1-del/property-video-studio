@@ -1881,3 +1881,10 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Tor di Quinto 14d49346: corrected narration delivered 14:09 UTC; Relinx did not re-download it (they had the first version); message to Relinx given to Michele (re-download from the same link). Relinx sent the listing again (f3c15388): auto-started, ~7-8 USD, scene 6 with white floating specks, NOT released (Michele).
 - Open PRs: 58 (DUPLICATE-HOLD, Opus reviewed, no blocker). Docs: this one.
 - Paid measurement data copied out of jobs/_test_scratch (/home/pvsdev/data_keep/risk_measure_2026-12-10).
+
+## 2026-12-11 (DOC-2026-12-11a) - state (documents only)
+- Production unchanged: 5c49d38 + PR 58 (DUPLICATE-HOLD) released 2026-12-10 (register 226, PR 60 to merge). PVS_FINAL_QUALITY=high and PVS_AUTO_START_CAP_EUR=100 (pvs-status 2026-12-11).
+- New project "Integrazioni partner USA" (deadline: HDPhotoHub integration call 2027-01-06; work items a-d by 2027-01-03): English narration, English API page, phase timing on 20 jobs, portrait test. NOTHING started; every spend with an estimate first.
+- Zen, 4 test videos without voice, with music and on-screen texts: NOT possible in the normal flow today (no music, captions off by a global switch, no "no voice" option). Two ways and costs in backlog DOC-2026-12-11a; waiting for Zen's written ok and Michele's choice.
+- [R&D]: separate session in /opt/pvs-rnd (folder not created yet on 2026-12-11), results in RND_LOG.md. 3D test before 2027-01-06 on the London apartment photos.
+- Prices recorded in the decision log (AUTOMATION_TEST_PLAN.md section 9). Relinx quality checks T-RX1, T-RX2 NOT RUN. Volume tests T-V1..T-V4 NOT RUN.
