@@ -15,6 +15,8 @@ partner CRM (Relinx / GIAL). One server, one operator (Michele), Claude as the m
   A second, unrelated codebase lives elsewhere on the same server and must never be touched.
 - Job state: in-memory dict `JOBS` persisted to `jobs/<job_id>/job_meta.json` (`_save_job`). One job = one folder:
   `images/ enhanced/ audio/ clips/ narration.mp3 Property_final.mp4 job_meta.json`.
+  Since 2026-12-11 (block 227) also `luma_original/`: the provider's 720p file of every upscaled generation (`<clip stem>_<UTC time>_720p.mp4`, a redo adds one, never overwrites),
+  kept by `video_generation._keep_original`; the clip's `<clip>.provenance.json` field `original` points to it. Outside `clips/` on purpose (nothing that lists clips may see it).
 - Paid providers: Luma (video clips, ~1.20 USD per 5 s 1080p clip), fal.ai (enhance, watermark/object removal, fallback video),
   ElevenLabs (voice), Anthropic Claude (vision, QC, narration text). `fake_providers.py` replaces all of them locally (fake instance, port 8001, zero cost).
 - Backups: `backup_jobs.sh` (cron 03:00, /var/backups/pvs_jobs, 30 days, outside the repo); `backup_mail.py` (weekly encrypted config + monthly code by mail).
