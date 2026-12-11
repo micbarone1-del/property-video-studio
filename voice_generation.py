@@ -29,6 +29,16 @@ if DEFAULT_VOICE_ID_GOOGLE not in [v["id"] for v in _IT_VOICES]:
     DEFAULT_VOICE_ID_GOOGLE = FALLBACK_VOICE_GOOGLE
 DEFAULT_VOICE_ID = DEFAULT_VOICE_ID_GOOGLE if TTS_PROVIDER == "google" else DEFAULT_VOICE_ID_ELEVENLABS
 
+# 2026-12-11 (USA item a, register block 245): English (US) voices, same Chirp3-HD family; Aoede was chosen in the demo of register 174/176.
+_EN_VOICES = [
+    {"id": "en-US-Chirp3-HD-Aoede",  "label": "Aoede (female)"},
+    {"id": "en-US-Chirp3-HD-Leda",   "label": "Leda (female)"},
+    {"id": "en-US-Chirp3-HD-Kore",   "label": "Kore (female)"},
+    {"id": "en-US-Chirp3-HD-Charon", "label": "Charon (male)"},
+    {"id": "en-US-Chirp3-HD-Puck",   "label": "Puck (male)"},
+    {"id": "en-US-Chirp3-HD-Orus",   "label": "Orus (male)"},
+]
+
 # 2026-10-08: language/voice registry -- single source of truth for which voices exist per language.
 # Adding a language = adding one entry here (the UI menus read it through /tts/voices).
 # NOTE: only the TTS voice is language-aware so far; narration prompts, captions,
@@ -40,7 +50,23 @@ TTS_LANGUAGES = {
         "default_voice": DEFAULT_VOICE_ID_GOOGLE,
         "voices": _IT_VOICES,
     },
+    "en-US": {
+        "label": "English (US)",
+        "default_voice": "en-US-Chirp3-HD-Aoede",
+        "voices": _EN_VOICES,
+    },
 }
+
+
+def text_language(voice_id) -> str:
+    """2026-12-11 (block 245): the narration language of a voice, as a short code: "en" for an en-* voice, otherwise "it" (every Italian voice,
+    an ElevenLabs id, an empty or unknown value: the behaviour before English existed). ONE rule, read by the narration and the voice text fixes."""
+    return "en" if str(voice_id or "").strip().lower().startswith("en-") else "it"
+
+
+def voice_for_language(language) -> str:
+    """The default voice of a short language code ("en" -> the en-US default; anything else -> the Italian default)."""
+    return TTS_LANGUAGES["en-US"]["default_voice"] if str(language or "").strip().lower()[:2] == "en" else DEFAULT_VOICE_ID
 
 
 def language_of_voice(voice_id):
@@ -124,23 +150,36 @@ _PRON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pronuncia
 _pron_cache = {"mtime": None, "rules": []}
 
 
-def sanitize_for_tts(text):
+def sanitize_for_tts(text, lang="it"):
     """2026-10-12: the Google voices are driven with SSML, so a raw '&' or '<' in the text made the whole request
     invalid (HTTP 400) and failed the job - e.g. the agency name "Engel & Völkers Roma" (every job of that agency).
     '&' is spoken as 'e'; '<' and '>' are dropped. Plain text only, like pronunciation_fixes.json."""
     import re
-    text = re.sub(r"\s*&\s*", " e ", text)
+    text = re.sub(r"\s*&\s*", " and " if lang == "en" else " e ", text)   # 2026-12-11 (block 245): "and" for an English voice
     text = text.replace("<", " ").replace(">", " ")
-    text = spoken_units(text)
+    text = spoken_units(text, lang)
     return re.sub(r"[ \t]{2,}", " ", text)
 
 
-def spoken_units(text):
+def spoken_units_en(text):
+    """2026-12-11 (block 245): the English counterpart of spoken_units: square feet always spoken in full ('1,800 sf' / 'sq ft' / 'sqft' / 'ft2'
+    -> 'square feet'), a decimal part made of zeros never spoken. US decimals keep their point; no Italian comma, no 'vani'."""
+    import re
+    num = r"(\d[\d,]*(?:\.\d+)?)"
+    text = re.sub(num + r"\s*(?:sq\.?\s*ft\.?|sqft|sf|ft2|ft\u00b2)(?![\w\u00b2])", r"\1 square feet", text, flags=re.I)
+    text = re.sub(r"(?<!\w)(?:sq\.?\s*ft\.?|sqft)(?!\w)", "square feet", text, flags=re.I)
+    text = re.sub(r"(?<=\d)\.0{1,2}(?!\d)", "", text)
+    return text
+
+
+def spoken_units(text, lang="it"):
     """2026-10-25: square metres are always spoken 'metri quadri' (never 'mq' spelled letter by letter, never
     'metri quadrati'). Single authority for every provider (called from sanitize_for_tts, which generate_speech
     always applies). It also removes the full stop of the abbreviation ('mq. 60' made the voice stop after 'M-Q'
-    because generate_speech adds a pause after every period)."""
+    because generate_speech adds a pause after every period). 2026-12-11 (block 245): lang "en" -> spoken_units_en (nothing Italian applied)."""
     import re
+    if lang == "en":
+        return spoken_units_en(text)
     num = r"(\d+(?:[.,]\d+)?)"
     text = re.sub(r"(?<!\w)(?:mq|m\u00b2|m2)\.?\s+" + num + r"(?![\d.,]*\w)", r"\1 metri quadri", text, flags=re.I)  # 'mq. 60' -> '60 metri quadri'
     text = re.sub(num + r"\s*(?:mq|m\u00b2|m2)(?![\w\u00b2])", r"\1 metri quadri", text, flags=re.I)  # '60 mq' / '60m2'
@@ -252,9 +291,11 @@ def generate_speech(
         print(f"Error: {key_env_var} not found. Please set it or pass it as an argument.")
         return False
 
-    text = apply_agency_pronunciations(text)  # 2026-11-19: agency names first (any case), then the global word file
-    text = apply_pronunciation_fixes(text)  # 2026-10-08: single choke point for all TTS callers
-    text = sanitize_for_tts(text)  # 2026-10-12: SSML-safe plain text (see sanitize_for_tts)
+    _lang = text_language(voice_id)   # 2026-12-11 (block 245): the Italian word fixes (agency names spelled for an Italian voice) are not applied to an English voice
+    if _lang == "it":
+        text = apply_agency_pronunciations(text)  # 2026-11-19: agency names first (any case), then the global word file
+        text = apply_pronunciation_fixes(text)  # 2026-10-08: single choke point for all TTS callers
+    text = sanitize_for_tts(text, _lang)  # 2026-10-12: SSML-safe plain text (see sanitize_for_tts)
     text = expand_ipa(text, ssml=(TTS_PROVIDER == "google"))  # 2026-11-19: IPA pronunciations become <phoneme> tags (Google) after the cleaning
     print(f"Generating speech for: \"{text[:30]}...\"")
     

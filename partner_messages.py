@@ -17,6 +17,12 @@ MESSAGES = {
         "generation_failed": "Non è stato possibile produrre il video. Il nostro team è stato avvisato.",
         "rejected_by_operator": "Il video non ha superato il controllo di qualità e non verrà consegnato. Il nostro team è a disposizione per chiarimenti.",
     },
+    # 2026-12-11 (USA item a, register block 245): English. A partner that sends no language keeps Italian (Relinx sends none).
+    "en": {
+        "input_not_suitable": "This listing cannot make a standard video: there are not enough usable photos, or their quality is not adequate.",
+        "generation_failed": "The video could not be produced. Our team has been notified.",
+        "rejected_by_operator": "The video did not pass our quality review and will not be delivered. Our team is available for any questions.",
+    },
 }
 
 # internal codes (what the job stores) that mean "the input is not suitable"

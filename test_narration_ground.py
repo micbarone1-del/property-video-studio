@@ -18,7 +18,7 @@ chk("G8 'ben organizzat' / 'su questo livello' now generic filler", len(gp) == 1
 chk("G9 'su due livelli' (real fact) is NOT filler", ss.generic_problems(["Appartamento su due livelli con terrazzo."]) == [])
 chk("G10 'domina la città verso l'orizzonte' is filler", len(ss.generic_problems(["Domina la città verso l'orizzonte."])) == 1)
 import inspect, re
-chk("G11 view check wired in validate_free_text (all paths that use it)", "view_problems(text, description)" in inspect.getsource(ss.validate_free_text))
+chk("G11 view check wired in validate_free_text (all paths that use it)", "view_problems(text, description, lang)" in inspect.getsource(ss.validate_free_text))   # 2026-12-11 (block 245): with the language
 src = open("listing_scraper.py").read() if __import__("os").path.exists("listing_scraper.py") else open("../fresh3/listing_scraper.py").read()
 chk("G12 marker equals the text the scraper puts before the photo facts", ss.PHOTO_FACTS_MARK in src)
 chk("G13 survivors of the battery are filler now", len(ss.generic_problems(["Un angolo cottura funzionale e accogliente."])) == 1 and len(ss.generic_problems(["Il cucinotto e pratico e funzionale."])) == 1)

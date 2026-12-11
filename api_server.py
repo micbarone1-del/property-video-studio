@@ -811,7 +811,8 @@ def list_tts_voices():
         "cost_per_char_eur": tts_cost_per_char(),
         "default_language": _vg.DEFAULT_LANGUAGE,
         "default_voice": _vg.DEFAULT_VOICE_ID,
-        "languages": _vg.TTS_LANGUAGES if _vg.TTS_PROVIDER == "google" else {},
+        # review of block 245: the operator menus (manual and URL jobs, Italian texts) keep the Italian voices only; English is for partner requests
+        "languages": ({k: v for k, v in _vg.TTS_LANGUAGES.items() if k == "it-IT"} if _vg.TTS_PROVIDER == "google" else {}),
     }
 
 
@@ -2579,11 +2580,16 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
     import listing_scraper as scraper
     try:
         scraper.reset_claude_usage()
-        description_full, agency_text_removed = scraper.strip_agency_text(payload.description)   # 2026-11-16: the agency's own presentation is never narrated
+        _lang = partner_messages.normalize_language(payload.language)   # 2026-12-11 (block 245): "en" = English narration and voice; anything else Italian as before
+        import voice_generation as _vg_l
+        _voice = payload.voice_id or None
+        if _lang == "en" and _vg_l.text_language(_voice) != "en":   # review of block 245: an English request never gets an Italian (or other) voice
+            _voice = _vg_l.voice_for_language("en")
+        description_full, agency_text_removed = scraper.strip_agency_text(payload.description, _lang)   # 2026-11-16: the agency's own presentation is never narrated
         if agency_text_removed:
             log.info(f"[Job {job_id}] agency presentation dropped from the description ({len(agency_text_removed)} sentences)")
         if payload.features:
-            description_full += "\n\nCaratteristiche: " + ", ".join(payload.features)
+            description_full += ("\n\nFeatures: " if _lang == "en" else "\n\nCaratteristiche: ") + ", ".join(payload.features)
 
         photos_for_selection = []
         for p in payload.photos:
@@ -2643,7 +2649,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
 
         narration = await asyncio.to_thread(
             scraper.generate_narration_and_derive_scenes,
-            description_full, (None if (payload.property_name or "").strip() in ("", "Property") else payload.property_name.strip()), None, payload.voice_id or None, False,
+            description_full, (None if (payload.property_name or "").strip() in ("", "Property") else payload.property_name.strip()), None, _voice, False,
             agency.get("name"), scene_category_order, scene_sequence,
             scraper.standard_scene_photos(pre_selection),
         )
@@ -2773,7 +2779,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             "model_tier": "luma",
             "lighting": "bright_natural",
             "intensity": DEFAULT_INTENSITY,
-            "voice_id": payload.voice_id,
+            "voice_id": _voice if _lang == "en" else payload.voice_id,   # 2026-12-11 (block 245): an English job keeps its English voice for the clips' audio and any rework
             "enhance_images": True,
             "upscale_images": default_upscale_images(),
             "cost_estimate": format_cost_display(cost_estimate),

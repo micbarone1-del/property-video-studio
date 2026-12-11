@@ -76,6 +76,8 @@ def main():
     body = {"external_ref": ext, "agency_name": "PVS FAKE E2E", "agency_external_id": "pvs-fake-e2e", "property_name": "Prova e2e " + ext[-4:],
             "description": "Trilocale luminoso di prova, con cucina abitabile, due camere e balcone. " * 2,
             "features": [], "photos": photos, "voice_id": "", "callback_url": local + "/hook"}
+    if os.getenv("PVS_E2E_LANGUAGE", "").strip().lower() == "en":   # 2026-12-11 (block 245): the same path with an English request
+        body.update({"language": "en", "description": "Bright two-bedroom apartment for sale, with an eat-in kitchen and a balcony. " * 2})
     r = requests.post(BASE + "/v1/videos", headers=auth, json=body, timeout=60)
     j = r.json() if r.status_code == 200 else {}
     jid = j.get("id")
