@@ -1222,3 +1222,9 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 ## 2026-12-11 (DOC-2026-12-11b) - keep the Luma original of every clip (LUMA-ORIGINAL, block 227, NOT merged, NOT deployed)
 - Failure mode addressed: a visual defect in a delivered clip (f3c15388 scene 6, floating white specks) cannot be traced to Luma or to the Topaz upscale, because the Luma 720p file was deleted. Control: the 720p file of every upscaled generation is kept in <job>/luma_original/, the clip's provenance points to it. Test test_luma_original.py O1-O12: 12/12 PASS (review fixes: no keep outside clips/, no rmdir race on _upscale_tmp) (fake providers). Regression: test_upscale_720, test_fake_video_cascade, test_clip_provenance, test_upload_fault_clip, test_clip_id_binding PASS.
 - New risk introduced (F21 disk): about 60-100 MB more per job (and in the backups). At today's volume about 3 GB/month, disk 32%. The disk threshold routine (DOC-2026-12-10i) must decide when originals can go (not while the speck/learning analysis needs them). NOT seen on a real job yet.
+
+## 2026-12-11 (DOC-2026-12-11c) - test results, zero cost (register block 229)
+- T-RX2: PASS by code and file hash (webhook link = download route = FileResponse of delivered.mp4, same md5 as the final on 14d49346). Partial: no HTTP download with a partner key; Relinx's player not checked.
+- T-RX1: PASS on 1 video (14d49346: 1920x1080, 7.7 Mbps, blockiness/sharpness within 2% of its source clips). Partial: one video; end-to-end on the video Relinx publishes still NOT RUN.
+- Fallback narration: 0 of 14 since 2026-11-08 (15 of 89 before, Oct-Nov). Proposed: watch only.
+- Speck detector (tools/speck_scan.py): NOT usable yet (exteriors with foliage give false alarms above the only positive). F-row for specks stays without an automatic control; the Luma original kept (block 227) is the current control for diagnosis.
