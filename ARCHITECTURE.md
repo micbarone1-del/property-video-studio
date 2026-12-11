@@ -44,6 +44,7 @@ partner CRM (Relinx / GIAL). One server, one operator (Michele), Claude as the m
   (`GET /standard-video`, `confirmBelowStandard`). Premium (11-13 scenes) is a separate, less developed template.
 - **Costs**: `cost_tracker` (technical), `cost_model` (commercial); shown to the operator before and after.
 - **Operator side**: dashboard and inbox (`operator_inbox`, `kpi_stats`, `health_kpi`, `status_log`), notifications (`maintenance_scheduler`), recovery after restart (`job_recovery`).
+- **Disk** (2026-12-11, block 231): `maintenance_scheduler` (root cron, every 5 min) warns at 70% with what takes space; from 80% `disk_pressure` removes test files, then asks the server (`/diagnostics` -> `retention_policy`, the ONLY place jobs are deleted) to remove whole idle jobs until 65%; at 90% it sets the existing generation pause (`generation_pause.json`, message starting `[disco]`) and lifts only its own pause under 80%. Backups: root's `/var/backups/pvs_jobs/backup_v2.sh` (outside the repo).
 
 ## 5. Module map (139 .py files; what matters in production vs. tools)
 Production core: `api_server.py`, `listing_scraper.py` (3486 lines), `video_generation.py`, `scene_script.py`, `vision_analysis.py`, `video_editor.py`, `video_assembly.py`,

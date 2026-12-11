@@ -95,7 +95,9 @@ CHECK_INTERVALS = {
 ALERT_COOLDOWN_MINUTES = 60  # don't re-email more than once/hour for an ongoing issue
 
 # ── Thresholds (tune as needed) ─────────────────────────────────────────────
-DISK_WARN_PCT             = 80   # 2026-11-02: equal to retention_policy.HIGH_PCT (cleanup starts here); kept as its own warn level, see test RT9
+DISK_WARN_PCT             = 70   # 2026-12-11 (block 231, Michele): warning WITH what takes space, before the cleanup starts at retention_policy.HIGH_PCT (80)
+DISK_ERR_ALERT_HOURS      = 6    # 2026-12-11 (block 231 review): a repeated disk-routine error (server down) is notified at most every 6 h
+DISK_PAUSE_MARK           = "[disco]"   # 2026-12-11 (block 231): prefix of the generation pause set by disk_pressure; only a pause carrying it is lifted automatically
 DISK_RED_PCT              = 90
 DISK_FORECAST_WARN_DAYS   = 14   # 2026-11-23: days until full at the recent growth; below this = warn, below RED = red (even when the % looks low)
 DISK_FORECAST_RED_DAYS    = 5
@@ -199,8 +201,138 @@ def check_disk() -> dict:
     else:
         summary = f"Storage is almost full ({pct}% used, only {free_gb} GB free) — action needed soon.{trend}"
     it = f"{pct:g}% usato - {free_gb} GB liberi" + (f" - pieno tra circa {days:g} giorni" if days is not None else " - previsione in raccolta (servono 2 giorni di dati)")
+    detail = f"{pct}% used ({free_gb} GB free)"
+    if status != "ok":   # 2026-12-11 (block 231, Michele): the warning says WHAT takes the space
+        b = disk_breakdown()
+        what = f"backup (archivi) {b['backup_tar_gb']:g} GB, job {b['jobs_gb']:g} GB, file di test {b['test_gb']:g} GB"
+        detail += f" - {what}"
+        it += f" - occupano: {what}"
     return {"name": "disk_usage", "title": "Storage Space", "status": status,
-            "summary": summary, "detail": f"{pct}% used ({free_gb} GB free)", "it": it}
+            "summary": summary, "detail": detail, "it": it}
+
+
+def _tree_bytes(path: Path) -> int:
+    total = 0
+    try:
+        for f in Path(path).rglob("*"):
+            try:   # review of block 231: a file removed during the walk must not zero the whole tree
+                if f.is_file() and not f.is_symlink():
+                    total += f.stat().st_size
+            except OSError:
+                pass
+    except Exception:
+        pass
+    return total
+
+
+def disk_breakdown() -> dict:
+    """2026-12-11 (block 231): GB used by the backup tarballs (the daily copies share unchanged files by hard links: not counted),
+    by the jobs (without the test files) and by the test files. Read only."""
+    gb = 1024 ** 3
+    test = _tree_bytes(TEST_SCRATCH_DIR) if TEST_SCRATCH_DIR.exists() else 0
+    jobs = max(0, _tree_bytes(JOBS_DIR) - test) if JOBS_DIR.exists() else 0
+    return {"backup_tar_gb": round(health_kpi.backup_info()["tar_bytes"] / gb, 1), "jobs_gb": round(jobs / gb, 1), "test_gb": round(test / gb, 1)}
+
+
+# ── Disk threshold routine (2026-12-11, block 231, Michele: DOC-2026-12-10i) ─
+# 70% warning with what takes space (check_disk). From retention_policy.HIGH_PCT (80%) automatic, step by step, until
+# retention_policy.LOW_PCT (65%): (1) test files, (2) backups beyond the minimum and (3) intermediate files of delivered jobs = NOT
+# built (Michele's decisions pending, block 230), (4) whole idle jobs with today's protections (retention_policy, run by the server
+# through /diagnostics, the only place jobs are deleted). From DISK_RED_PCT (90%) new generations are paused (the existing pause);
+# the routine lifts only its OWN pause (message starting with DISK_PAUSE_MARK) once the disk is back under 80%.
+
+def _disk_pct() -> float:
+    total, used, _free = shutil.disk_usage(BASE_DIR)
+    return used / total * 100
+
+
+def _server_cleanup() -> int:
+    """Runs the server's own job cleanup (retention_policy) through /diagnostics, as check_cleanup_ran does. Returns jobs removed."""
+    resp = requests.get(f"{API_BASE}/diagnostics", headers=_diagnostics_headers(), timeout=60)
+    resp.raise_for_status()
+    return int(resp.json().get("cleaned_jobs", 0) or 0)
+
+
+def _pause_state() -> dict:
+    resp = requests.get(f"{API_BASE}/admin/generation-status", headers=_diagnostics_headers(), timeout=15)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _set_pause(paused: bool, message: str = "") -> bool:
+    url = f"{API_BASE}/admin/{'pause' if paused else 'resume'}-generation"
+    resp = requests.post(url, headers=_diagnostics_headers(), data={"message": message} if paused else None, timeout=15)
+    resp.raise_for_status()
+    return True
+
+
+def disk_pressure(pct_fn=None) -> dict:
+    """One pass of the routine. Never raises: a failed step is recorded in the result and the next step still runs.
+    Under 80% the pause is lifted when its message starts with DISK_PAUSE_MARK (only this routine writes it; review of block 231:
+    no flag in maintenance_last_run.json, which could be lost on a full disk and leave the pause on forever)."""
+    import retention_policy as rp
+    _raw = pct_fn or _disk_pct
+    last = {"p": None}
+    def pct_fn():
+        try:
+            last["p"] = _raw()
+        except Exception as e:
+            out["errors"].append(f"disk usage: {e}")
+            if last["p"] is None:
+                raise
+        return last["p"]
+    out = {"start_pct": None, "end_pct": None, "steps": [], "paused": False, "resumed": False, "errors": []}
+    try:
+        p = pct_fn()
+    except Exception:
+        return out
+    out["start_pct"] = round(p, 1)
+    if p >= rp.HIGH_PCT:
+        try:
+            r = clean_test_scratch()
+            out["steps"].append({"tier": 1, "what": "file di test (regola attuale)", "items": r.get("items_removed", 0), "mb": r.get("reclaimed_mb", 0)})
+        except Exception as e:
+            out["errors"].append(f"tier 1: {e}")
+        p = pct_fn()
+        if p > rp.LOW_PCT:
+            try:
+                out["steps"].append({"tier": 4, "what": "job interi inattivi (retention_policy)", "jobs": _server_cleanup()})
+            except Exception as e:
+                out["errors"].append(f"tier 4: {e}")
+            p = pct_fn()
+    out["end_pct"] = round(p, 1)
+    try:
+        if p >= DISK_RED_PCT or p < rp.HIGH_PCT:
+            st = _pause_state()
+            if p >= DISK_RED_PCT and not st.get("paused"):
+                out["paused"] = _set_pause(True, f"{DISK_PAUSE_MARK} disco al {p:.0f}%: nuovi video in pausa finche' non scende sotto il {rp.HIGH_PCT:g}%")
+            elif p < rp.HIGH_PCT and st.get("paused") and str(st.get("message") or "").startswith(DISK_PAUSE_MARK):
+                out["resumed"] = _set_pause(False)
+    except Exception as e:
+        out["errors"].append(f"pause: {e}")
+    return out
+
+
+def _high_pct() -> float:
+    import retention_policy as rp
+    return rp.HIGH_PCT
+
+
+def disk_pressure_message(r: dict):
+    """Text of the one notification for a pass that did something (None when nothing happened)."""
+    did = [s for s in r.get("steps", []) if s.get("items") or s.get("mb") or s.get("jobs")]
+    if not (did or r.get("paused") or r.get("resumed") or (r.get("errors") and (r.get("end_pct") or 0) >= _high_pct())):   # errors under 80%: no mail every 30 min (a server down has its own alert)
+        return None
+    parts = [f"Disco da {r.get('start_pct')}% a {r.get('end_pct')}%."]
+    for s in did:
+        parts.append(f"Livello {s['tier']} ({s['what']}): " + (f"{s['jobs']} job rimossi" if "jobs" in s else f"{s['items']} elementi, {s['mb']} MB"))
+    if r.get("paused"):
+        parts.append("Nuovi video IN PAUSA (disco sopra il 90%).")
+    if r.get("resumed"):
+        parts.append("Pausa per disco tolta (disco sotto l'80%).")
+    if r.get("errors"):
+        parts.append("Errori: " + "; ".join(r["errors"]))
+    return " ".join(parts)
 
 
 def check_backup_health() -> dict:
@@ -531,10 +663,10 @@ def _alert_is_on_cooldown(last_run: dict) -> bool:
         return False
 
 
-def _warn_alert_on_cooldown(last_run: dict, name: str) -> bool:
+def _warn_alert_on_cooldown(last_run: dict, name: str, hours: float = None) -> bool:
     ts = last_run.get("_warn_alert_" + name)
     try:
-        return bool(ts) and datetime.now() - datetime.fromisoformat(ts) < timedelta(hours=WARN_ALERT_COOLDOWN_HOURS)
+        return bool(ts) and datetime.now() - datetime.fromisoformat(ts) < timedelta(hours=WARN_ALERT_COOLDOWN_HOURS if hours is None else hours)
     except Exception:
         return False
 
@@ -603,6 +735,26 @@ def run_due_checks() -> dict:
             last_run[name] = datetime.now().isoformat()
             ran_this_tick.append(name)
 
+    disk_routine = None
+    if "disk_usage" in ran_this_tick:   # 2026-12-11 (block 231): the disk threshold routine runs with the disk check (every 30 min)
+        try:
+            disk_routine = disk_pressure()
+            _only_errors = not ([x for x in disk_routine["steps"] if x.get("items") or x.get("mb") or x.get("jobs")]
+                                or disk_routine["paused"] or disk_routine["resumed"])
+            _msg = disk_pressure_message(disk_routine)
+            if _msg and _only_errors:   # review of block 231: the same error (server down) is notified at most once every DISK_ERR_ALERT_HOURS
+                if _warn_alert_on_cooldown(last_run, "disk_routine_err", hours=DISK_ERR_ALERT_HOURS):
+                    _msg = None
+                else:
+                    last_run["_warn_alert_disk_routine_err"] = datetime.now().isoformat()
+        except Exception as e:
+            disk_routine, _msg = {"errors": [f"routine crashed: {e}"]}, None
+            log.error(f"[Maintenance] disk routine crashed: {e}")
+        if _msg:
+            log.warning(f"[Maintenance] disk routine: {_msg}")
+            send_notification("Property Video Studio — Disco", f"<p>{_msg}</p>", push_message=_msg,
+                              priority="high" if disk_routine.get("paused") or disk_routine.get("errors") else "default", tags=["floppy_disk"])
+
     cleanup_result = (prior_status.get("_cleanup_housekeeping")
                        or {"reclaimed_mb": 0, "items_removed": 0})
     if "test_scratch_size" in ran_this_tick:
@@ -635,6 +787,7 @@ def run_due_checks() -> dict:
         "checks": checks_list,
         "job_stats": job_stats,
         "cleanup": cleanup_result,
+        "disk_routine": disk_routine,
         "any_red": any_red,
     }
     STATUS_FILE.write_text(json.dumps(report, indent=2))
