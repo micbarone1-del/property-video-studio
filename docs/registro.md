@@ -1436,3 +1436,11 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Dry run (read only, as on 2027-01-11, with the 14-day rule before the change to 30): production scratch 271 files / 324 MB, test instance scratch 71 files / 192 MB, 0 errors (includes the 64 paid facade clips of run 1209_142409, also copied in /home/pvsdev/data_keep, block 235).
 - Tests: test_test_runs TR1-TR47 PASS (TR47 new: legacy media kept on 2027-01-10, removed on 2027-01-11, data file kept; TR14 now also checks a 20-day clip is kept; ages in TR14/TR28/TR39 moved past 30 days); test_disk_routine 23/23. Docs: ARCHITECTURE.md (Test material), AUTOMATION_TEST_PLAN F21 line.
 - Review of block 240 (new sub-agent, no context): no blocker; the condition is right for every case; times compared in naive local time on both sides; data files, symlinks and _test_results never removed; nothing else assumes 14 days (OPEN_REMIND_DAYS is the reminder; retention_policy's 14 days is the job rule and skips _test_scratch). Note: on 2027-01-11 ALL legacy media go in the first cleanup (one large removal that day, as decided). Taken (minor): test_runs docstring now states the legacy protection and LEGACY_UNTIL; AUTOMATION_TEST_PLAN F21 lists TR39/TR47.
+
+## Block 241 - 2026-12-11 - release of PR 71 (T-V1 phase timing + fixed rule for test material)
+- Michele: "Fatto merge" then "Ok rilascio PR71".
+- Before: pvs-status: no job running (7 awaiting_approval, all old).
+- pvs-deploy 17:35 UTC: ROLLBACK commit c90512e; now at 2d4826a; py_compile PASS on the 8 changed .py files; health ok, fake_providers false, new tracebacks 0. "OK: deployed c90512e -> 2d4826a".
+- Checks after (read only): production api_server has 5 note_phase calls (3 callbacks + 2 rework QC); test_runs LOOSE_MAX_AGE_DAYS 30, LEGACY_UNTIL 2027-01-11; `python3 test_runs.py clean` (dry, production scratch): 0 removable, 0 open runs to remind, no errors.
+- Declared done: deployed. NOT yet seen: phase_log on a real job; the T-V1 report (20 real jobs); the legacy removal on 2027-01-11.
+- Michele (info): a separate Claude Code session works on [R&D] in /opt/pvs-rnd (own git repo, own .env, input copies): no shared files with this repo; shared only disk and CPU.
