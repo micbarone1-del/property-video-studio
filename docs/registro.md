@@ -1295,3 +1295,10 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Review (new sub-agent, no context): no blocker. Taken: (1) a clip written outside a `clips/` folder (camera_test_clips.py writes jobs/_test_scratch/x.mp4) would have created `jobs/luma_original/`, which retention_policy and the api_server cleanup could treat as an orphan job folder: _keep_original now keeps only when the clip's folder is `clips` (test O10); (2) pre-existing race (block 155): scene B's `os.rmdir(_upscale_tmp)` between scene A's makedirs and download made A's billed clip "lost": the rmdir is removed, an empty `_upscale_tmp` stays (test O12); test O11 makes the REAL keep fail. Not taken (minor): same clip stem twice in the same second in parallel (does not happen in the flows); a partial copy left on disk full; disk growth (disk routine); stale `original` after a move to rejected_photos.
 - Opus review: not required (no Relinx, delivery, cost, job state, narration, Luma text or QC threshold change). Rollback: main before the merge.
 - Declared done: code + tests on branch luma-original-keep. NOT deployed, NOT seen on a real job.
+
+## Block 228 - 2026-12-11 - release of PR 63 (LUMA-ORIGINAL)
+- Michele: "Ok PR63" (explicit ok for this release, after "Per il rilascio della PR 63 serve il tuo OK esplicito"); PR 63 merged 09:17 UTC.
+- Before: production d76b544, no job running (pvs-status).
+- Terminal block 6: `sudo /usr/local/bin/pvs-deploy` 09:18 UTC -> ROLLBACK commit d76b544; now at f86e3a0; py_compile PASS (clip_provenance, test_luma_original, video_generation); health ok, fake_providers false, new tracebacks 0.
+- Check after release: production video_generation.py contains _keep_original; test_luma_original 12/12 (fake providers).
+- Declared done: the Luma 720p original of every upscaled clip is kept in production from the next generation. NOT yet seen on a real job (check luma_original/ and the provenance field "original" on the next job).
