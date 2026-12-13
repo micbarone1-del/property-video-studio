@@ -6,6 +6,7 @@ cost_model.py's existing plain-JSON storage pattern rather than
 introducing a new mechanism.
 """
 import json
+import os
 import secrets
 import time
 import hashlib
@@ -43,7 +44,11 @@ def _load(path, default):
 
 
 def _save(path, data):
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    # 2026-12-13 (block 250 review): write a temp file then replace, so a reader never sees a half-written file (it would read [] and
+    # send a signed partner's webhook unsigned, or refuse its key)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    os.replace(tmp, path)
 
 
 def _hash_key(raw_key: str) -> str:
@@ -66,12 +71,40 @@ def create_partner(name: str) -> dict:
         "api_key_hash": _hash_key(raw_key),
         "created_at": datetime.utcnow().isoformat(),
         "active": True,
+        # 2026-12-13 (block 250): webhook signing secret of THIS partner. Kept in clear (it is needed to sign) in partners.json, outside
+        # the repo like .env; given to the partner once, with the key.
+        "webhook_secret": _new_webhook_secret(),
     }
     partners.append(partner)
     _save(PARTNERS_FILE, partners)
     result = dict(partner)
-    result["api_key"] = raw_key  # only ever present in THIS return value
+    result["api_key"] = raw_key  # only ever present in THIS return value (the webhook secret too is given out only here)
     return result
+
+
+def _new_webhook_secret() -> str:
+    return f"whsec_{secrets.token_urlsafe(32)}"
+
+
+def set_webhook_secret(partner_id: str):
+    """Gives an existing partner a NEW webhook signing secret (replaces any old one) and returns it, to be given to the partner (it stays
+    in partners.json, readable only on the server, because it is needed to sign); None if the partner is unknown.
+    Run by root on request (e.g. Relinx, if they ask for signed webhooks)."""
+    partners = list_partners()
+    for p in partners:
+        if p.get("partner_id") == partner_id:
+            p["webhook_secret"] = _new_webhook_secret()
+            _save(PARTNERS_FILE, partners)
+            return p["webhook_secret"]
+    return None
+
+
+def webhook_secret(partner_id: str) -> str:
+    """The partner's webhook signing secret, "" when it has none (the partners before 2026-12-13: Relinx) or is unknown."""
+    for p in list_partners():
+        if p.get("partner_id") == partner_id:
+            return p.get("webhook_secret") or ""
+    return ""
 
 
 def verify_partner_key(raw_key: str):

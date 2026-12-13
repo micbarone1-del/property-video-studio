@@ -148,8 +148,30 @@ When a video reaches `completed` or `failed`, we POST to your `callback_url`:
 - No `failed` webhook is sent for a video that was already delivered: you keep the delivered video.
 - **Success** = any `2xx` answer within 10 seconds. Otherwise we retry after **1, 5 and 15 minutes** (4 attempts in all). If all fail,
   our team is told; the status stays readable with `GET /v1/videos/{id}`.
-- **Signature**: when a signing secret is agreed with you, each webhook carries `X-Signature`: the hex HMAC-SHA256 of the raw request
-  body with that secret. Verify it on the raw bytes before parsing. **[on by default for new partners: not yet; ask us]**
+- **Signature**: each partner gets its own webhook signing secret (`whsec_...`) together with its API key, shown once. Every webhook carries:
+  - `X-PVS-Timestamp`: the time of sending, in Unix seconds;
+  - `X-PVS-Signature`: `v1=` followed by the hex HMAC-SHA256, with your secret, of the timestamp, a dot, and the raw request body
+    (`<timestamp>.<raw body>`).
+
+  Verify it on the raw bytes before parsing, and refuse a timestamp more than 5 minutes away from your clock (protection against a
+  replayed webhook). A retry is a new request with a new timestamp and signature. Example (Python):
+
+  ```python
+  import hmac, hashlib, time
+
+  def pvs_webhook_ok(secret: str, raw_body: bytes, ts_header: str, sig_header: str) -> bool:
+      try:
+          ts = int(ts_header)
+      except (TypeError, ValueError):
+          return False
+      if abs(time.time() - ts) > 300:
+          return False
+      expected = "v1=" + hmac.new(secret.encode(), str(ts).encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+      return hmac.compare_digest(expected, sig_header or "")
+  ```
+
+  Partners created before 2026-12-13 have no secret until they ask for one; their webhooks are unchanged. (legacy: an installation-wide secret, if
+  ever set, signs them with `X-Signature` = hex HMAC-SHA256 of the raw body, without timestamp).
 - Treat the webhook as a notification: the source of truth is `GET /v1/videos/{id}`.
 
 ## HTTP errors
