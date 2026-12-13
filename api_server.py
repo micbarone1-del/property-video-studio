@@ -2874,7 +2874,7 @@ async def rebuild_partner_draft(job_id: str, background_tasks: BackgroundTasks):
             "claude_usage": job.get("claude_usage"), "cost_estimate": job.get("cost_estimate")})
         for k in ("narration_text", "narration_path", "narration_duration_secs", "timeline", "scene_facts", "selection_report"):
             job.pop(k, None)   # kept in the copied job_meta.json; a failed rebuild must not show the old narration as current
-        for k in ("auto_start", "failure_code", "failure_reason", "failure_public_message"):
+        for k in ("auto_start", "failure_code", "failure_reason", "failure_public_message", "draft_stall_alerted"):
             job.pop(k, None)
         job.update({"status": "queued", "progress": 0, "scenes_config": [], "total_scenes": 0,
                     "message": f"Bozza ricostruita dalla richiesta di Relinx (external_ref={payload.external_ref}) -- elaborazione in corso"})

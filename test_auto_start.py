@@ -128,6 +128,10 @@ stk = src[src.index("async def _stalled_draft_tick"):src.index("async def _auto_
 chk("S34 the loop runs the stalled check AFTER the tick, on or off; the tick flags then alerts once",
     loop.index("_auto_start_tick()") < loop.index("_stalled_draft_tick(") and "enabled()" not in loop
     and stk.index('job["draft_stall_alerted"]') < stk.index("_save_job(jid)") < stk.index("_notify_operator"))
+chk("S35 possible duplicate with auto start off (no held state) -> not reported (review of block 248)", au.stalled_drafts(sd(possible_duplicate_of=[{"job_id": "y"}]), now, on=False) == [])
+chk("S36 one unreadable record does not stop the others", len(au.stalled_drafts({**sd(status_log=[{"s": "draft", "t": 5}], created_at=7), **{"z": sd()["x"]}}, now, on=False)) == 1)
+rb = src[src.index("async def rebuild_partner_draft"):][:6000] if "async def rebuild_partner_draft" in src else src[src.index("def rebuild_partner_draft"):][:6000]
+chk("S37 a rebuilt draft can be alerted again (flag cleared)", '"draft_stall_alerted")' in rb)
 import py_compile; py_compile.compile("api_server.py", doraise=True)
 chk("S18 api_server compiles", True)
 print("FAILS", F)

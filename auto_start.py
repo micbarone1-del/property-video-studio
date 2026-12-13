@@ -144,7 +144,7 @@ def _draft_since(job):
         if isinstance(e, dict) and e.get("s") == "draft":
             try:
                 return datetime.fromisoformat(e.get("t") or "")
-            except ValueError:
+            except (ValueError, TypeError):
                 break
     try:
         return datetime.fromisoformat(job.get("created_at") or "")
@@ -160,16 +160,19 @@ def stalled_drafts(jobs, now, minutes=DRAFT_STALL_MINUTES, on=None):
     on = enabled() if on is None else on
     nb = not_before()
     out = []
-    for jid, j in sorted(jobs.items(), key=lambda kv: kv[1].get("created_at") or ""):
+    for jid, j in sorted(jobs.items(), key=lambda kv: str(kv[1].get("created_at") or "")):
         if j.get("source") != "relinx" or j.get("status") != "draft" or j.get("draft_stall_alerted"):
             continue
-        if nb and (j.get("created_at") or "") < nb:
+        if nb and str(j.get("created_at") or "") < nb:
             continue
         st = j.get("auto_start") or {}
-        if st.get("state") in ("refused", "held", "started") or st.get("cap_alerted"):
-            continue
-        since = _draft_since(j)
-        if since is None or now - since < timedelta(minutes=minutes):
+        if st.get("state") in ("refused", "held", "started") or st.get("cap_alerted") or j.get("possible_duplicate_of"):
+            continue      # possible duplicate: told at creation, also when auto start is off (no "held" state then)
+        try:              # one unreadable record must not stop the check for the others
+            since = _draft_since(j)
+            if since is None or now - since < timedelta(minutes=minutes):
+                continue
+        except Exception:
             continue
         mins = int((now - since).total_seconds() // 60)
         if not on:
