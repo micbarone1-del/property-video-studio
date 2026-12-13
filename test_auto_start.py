@@ -102,6 +102,32 @@ cr = src[src.index("async def create_video_from_partner"):src.index("async def _
 exc = cr[cr.index("duplicate check failed (non-fatal)"):cr.index("background_tasks.add_task(_build_relinx_job_in_background")]
 chk("S24 a failed duplicate check holds the job (possible_duplicate_of set) and tells the operator (Opus review of block 225)",
     'possible_duplicate_of"] = [' in exc and "_notify_operator" in exc and exc.index('possible_duplicate_of"] = [') < exc.index("_notify_operator"))
+# 2026-12-13 (block 248): stalled partner drafts (0db60b92 waited about 30 h with auto start off, nobody told)
+def sd(**kw):
+    j = {"source": "relinx", "status": "draft", "created_at": iso(3), "status_log": [{"s": "queued", "t": iso(3)}, {"s": "draft", "t": iso(2)}]}
+    j.update(kw); return {"x": j}
+os.environ.pop("PVS_AUTO_START_NOT_BEFORE", None)
+r = au.stalled_drafts(sd(), now, on=False)
+chk("S25 draft for 120 min with auto start off -> reported with the reason", len(r) == 1 and r[0][0] == "x" and "OFF" in r[0][1] and "120 min" in r[0][1])
+r = au.stalled_drafts(sd(status_log=[{"s": "draft", "t": iso(0.5)}]), now, on=False)
+chk("S26 draft for 30 min -> not yet", r == [])
+chk("S27 already alerted -> not again", au.stalled_drafts(sd(draft_stall_alerted=iso(1)), now, on=False) == [])
+for st in ("refused", "held", "started"):
+    chk(f"S28 state {st} -> not reported (own path)", au.stalled_drafts(sd(auto_start={"state": st}), now, on=True) == [])
+chk("S29 daily-cap wait already alerted -> not reported", au.stalled_drafts(sd(auto_start={"state": "waiting", "cap_alerted": True}), now, on=True) == [])
+r = au.stalled_drafts(sd(auto_start={"state": "waiting", "reason": "2 jobs already generating (limit 2)"}), now, on=True)
+chk("S30 waiting for a slot over 1 h -> reported with that reason", len(r) == 1 and "2 jobs already generating" in r[0][1])
+chk("S31 not a partner job / not a draft -> no", au.stalled_drafts(sd(source="url"), now, on=False) == [] and au.stalled_drafts(sd(status="queued"), now, on=False) == [])
+os.environ["PVS_AUTO_START_NOT_BEFORE"] = iso(1)
+chk("S32 created before NOT_BEFORE -> no (old test drafts)", au.stalled_drafts(sd(), now, on=False) == [])
+os.environ.pop("PVS_AUTO_START_NOT_BEFORE", None)
+r = au.stalled_drafts(sd(status_log=[], created_at=iso(2)), now, on=False)
+chk("S33 no status_log -> created_at is used", len(r) == 1)
+loop = src[src.index("async def _auto_start_loop"):src.index("@app.on_event(\"startup\")\nasync def _auto_start_boot")]
+stk = src[src.index("async def _stalled_draft_tick"):src.index("async def _auto_start_loop")]
+chk("S34 the loop runs the stalled check AFTER the tick, on or off; the tick flags then alerts once",
+    loop.index("_auto_start_tick()") < loop.index("_stalled_draft_tick(") and "enabled()" not in loop
+    and stk.index('job["draft_stall_alerted"]') < stk.index("_save_job(jid)") < stk.index("_notify_operator"))
 import py_compile; py_compile.compile("api_server.py", doraise=True)
 chk("S18 api_server compiles", True)
 print("FAILS", F)

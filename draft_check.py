@@ -83,9 +83,18 @@ def evaluate(meta: dict, silences=None, image_hashes=None) -> list:
         elif longest > MAX_PAUSE_WARN:
             add("WARN", "C9", f"longest pause {longest:.1f} s")
     text = (meta.get("narration_text") or "").lower()
-    if "contatt" not in text:
+    # 2026-12-13 (block 248): the language of the narration from its voice (the ONE rule); English words from scene_script's English table.
+    # Italian unchanged: "contatt", "€" / "euro" (every English draft was refused by C10 before).
+    from voice_generation import text_language
+    if text_language(meta.get("voice_id")) == "en":
+        from scene_script import _rules
+        R = _rules("en")
+        no_invite, price = R["invite"] not in text, bool(R["mentions_price_re"].search(text))
+    else:
+        no_invite, price = "contatt" not in text, ("€" in text or bool(re.search(r"\beuro\b", text)))
+    if no_invite:
         add("FAIL", "C10", "the narration has no closing invitation to contact the agency")
-    if "€" in text or re.search(r"\beuro\b", text):
+    if price:
         add("FAIL", "C11", "the narration mentions a price")
     for i, c in enumerate(cfg):
         if c.get("category") == "outdoor" and c.get("pov_movement") not in OUTDOOR_MOVES:

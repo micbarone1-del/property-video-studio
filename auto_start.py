@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 EST_VIDEO_EUR = 8.7          # measured average per video at 1080p (video 6.62 + Claude + infrastructure): ONLY when a job has no estimate of its own (block 159)
 DEFAULT_CAP_EUR = 30.0
 DEFAULT_MAX_ACTIVE = 2
+DRAFT_STALL_MINUTES = 60     # 2026-12-13 (block 248, Michele: "1 ora"): a partner draft not started after this long is told to the operator once
 
 
 def enabled():
@@ -134,4 +135,48 @@ def decide(jobs, now, check, cap=None, max_act=None, est=EST_VIDEO_EUR):
         out.append({"job_id": jid, "action": "start", "reason": "draft ok, within limits"})
         active += 1
         spent += mine
+    return out
+
+
+def _draft_since(job):
+    """When the job last became a draft: the last "draft" entry of status_log, else created_at; None if unreadable."""
+    for e in reversed(job.get("status_log") or []):
+        if isinstance(e, dict) and e.get("s") == "draft":
+            try:
+                return datetime.fromisoformat(e.get("t") or "")
+            except ValueError:
+                break
+    try:
+        return datetime.fromisoformat(job.get("created_at") or "")
+    except ValueError:
+        return None
+
+
+def stalled_drafts(jobs, now, minutes=DRAFT_STALL_MINUTES, on=None):
+    """2026-12-13 (block 248): partner drafts (the same candidates as decide) still not started `minutes` after becoming a draft and
+    not yet told to the operator: [(job_id, reason)], oldest first. Excluded: refused, held and daily-cap waits (already alerted
+    once by their own path), drafts already alerted (draft_stall_alerted). on = auto start switch (None: read it). Pure: changes nothing.
+    Why: 0db60b92 (a real Relinx request) waited about 30 h in draft with auto start off and no alert."""
+    on = enabled() if on is None else on
+    nb = not_before()
+    out = []
+    for jid, j in sorted(jobs.items(), key=lambda kv: kv[1].get("created_at") or ""):
+        if j.get("source") != "relinx" or j.get("status") != "draft" or j.get("draft_stall_alerted"):
+            continue
+        if nb and (j.get("created_at") or "") < nb:
+            continue
+        st = j.get("auto_start") or {}
+        if st.get("state") in ("refused", "held", "started") or st.get("cap_alerted"):
+            continue
+        since = _draft_since(j)
+        if since is None or now - since < timedelta(minutes=minutes):
+            continue
+        mins = int((now - since).total_seconds() // 60)
+        if not on:
+            reason = "automatic start is OFF (PVS_AUTO_START)"
+        elif st.get("state") == "waiting":
+            reason = f"waiting: {st.get('reason') or '?'}"
+        else:
+            reason = "not evaluated by the automatic start"
+        out.append((jid, f"draft for {mins} min, {reason}"))
     return out
