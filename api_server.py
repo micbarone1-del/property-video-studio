@@ -2874,7 +2874,7 @@ async def rebuild_partner_draft(job_id: str, background_tasks: BackgroundTasks):
             "claude_usage": job.get("claude_usage"), "cost_estimate": job.get("cost_estimate")})
         for k in ("narration_text", "narration_path", "narration_duration_secs", "timeline", "scene_facts", "selection_report"):
             job.pop(k, None)   # kept in the copied job_meta.json; a failed rebuild must not show the old narration as current
-        for k in ("auto_start", "failure_code", "failure_reason", "failure_public_message"):
+        for k in ("auto_start", "failure_code", "failure_reason", "failure_public_message", "draft_stall_alerted"):
             job.pop(k, None)
         job.update({"status": "queued", "progress": 0, "scenes_config": [], "total_scenes": 0,
                     "message": f"Bozza ricostruita dalla richiesta di Relinx (external_ref={payload.external_ref}) -- elaborazione in corso"})
@@ -3756,12 +3756,35 @@ async def _auto_start_tick():
                 log.warning(f"[Job {jid}] auto-start could not start the job: {e}")
 
 
+async def _stalled_draft_tick(auto_start):
+    """2026-12-13 (block 248, Michele): ONE e-mail per partner draft not started within auto_start.DRAFT_STALL_MINUTES, whether auto
+    start is on or off (0db60b92 waited about 30 h unseen). Called by the loop AFTER _auto_start_tick, so a draft started now is not reported."""
+    for jid, reason in auto_start.stalled_drafts(dict(JOBS), datetime.utcnow()):
+        job = JOBS.get(jid)
+        if not job:
+            continue
+        job["draft_stall_alerted"] = datetime.utcnow().isoformat()
+        _save_job(jid)
+        name = job.get("property_name") or jid
+        log.warning(f"[Job {jid}] partner draft not started: {reason}")
+        await _notify_operator(
+            jid, "Draft stalled", subject=f"Bozza partner ferma, non avviata: {name}",
+            body_html=f"<p>La bozza di <b>{name}</b> (richiesta del partner) e' pronta da piu' di {auto_start.DRAFT_STALL_MINUTES} minuti e non e' partita.</p>"
+                      f"<p>Motivo: {reason}</p><p>Controlla l'avvio automatico o avviala a mano (Genera Video).</p><p>Job ID: {jid}</p>",
+            push_message=f"Bozza partner ferma: {name}", priority="high", tags=["warning"])
+
+
 async def _auto_start_loop():
     while True:
         try:
             await _auto_start_tick()
         except Exception as e:
             log.warning(f"[AutoStart] tick failed (non-fatal): {e}")
+        try:
+            import auto_start
+            await _stalled_draft_tick(auto_start)      # after the tick: a draft started in this tick is not reported
+        except Exception as e:
+            log.warning(f"[AutoStart] stalled-draft check failed (non-fatal): {e}")
         try:
             import heartbeat_watchdog      # 2026-11-23: mails once if the maintenance cron has stopped (blocking SMTP runs in a thread)
             await asyncio.to_thread(heartbeat_watchdog.tick)

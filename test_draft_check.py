@@ -39,4 +39,11 @@ m = good(); m["narration_text"] += " Costa 300.000 euro."; t("T13 price spoken",
 m = good(); m["scenes_config"][5]["pov_movement"] = "walk_in_gentle"; t("T14 outdoor wrong move", ("WARN", "C12") in ids(m))
 m = good(); m["claude_usage"]["cost_eur"] = 2; t("T15 claude cost high", ("WARN", "C13") in ids(m))
 t("T16 speech band equals listing_scraper", (dc.SPEECH_MIN, dc.SPEECH_MAX) == (ls.STANDARD_MIN_SPEECH_SECS, ls.STANDARD_MAX_SPEECH_SECS))
+m = good(); t("T17 Italian draft (no voice) with the closing passes C10/C11", not any(i in ("C10", "C11") for _, i, _ in dc.evaluate(m)))
+m = good(); m["voice_id"] = "en-US-Chirp3-HD-Aoede"; m["narration_text"] = "A bright loft in Harlem. Contact Pvs Test Us."
+t("T18 English draft with 'Contact <agency>' passes C10 (block 248: 06895a8f was refused)", ("FAIL", "C10") not in ids(m))
+m["narration_text"] = "A bright loft in Harlem."; t("T19 English draft without the closing fails C10", ("FAIL", "C10") in ids(m))
+m["narration_text"] = "A loft for $1,200,000. Contact us."; t("T20 English price in dollars fails C11", ("FAIL", "C11") in ids(m))
+m["narration_text"] = "A loft of 1,800 square feet. Contact us."; t("T21 English square feet is not a price", ("FAIL", "C11") not in ids(m))
+m = good(); m["voice_id"] = "it-IT-Chirp3-HD-Aoede"; m["narration_text"] = "Bella casa."; t("T22 Italian voice: Italian rule unchanged", ("FAIL", "C10") in ids(m))
 print(f"{sum(res)}/{len(res)}"); sys.exit(0 if all(res) else 1)
