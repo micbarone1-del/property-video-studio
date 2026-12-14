@@ -1842,3 +1842,4 @@ The tests are the same as 2026-12-09 (T-V1..T-V4, NOT RUN). Bottlenecks known, a
 - Relinx: tell them about the optional `presentation` field when convenient (proposal in block 255); never set a voiceless default on a Relinx agency without Relinx agreeing.
 - Noted from the review: the texts call (about 0.01 EUR) is not added to the job's claude_usage (global counter only).
 - Still open: Italian narration defects (needs ok); portrait (postponed); minimal-prompt test for risky scenes (about 3 USD, later).
+- 2026-12-14 (block 258): small voice spends with voice off on OLD per-scene jobs (redo-audio-only on a non-anchored job with scenes selected; pipeline Stage 3 TTS for scenes with voiceover text): cheap and rare, to close later.

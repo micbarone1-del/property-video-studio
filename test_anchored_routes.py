@@ -5,6 +5,8 @@ def chk(n, c):
     global ok; print(("PASS" if c else "FAIL"), n); ok &= bool(c)
 m = re.search(r'_JOB_DONE_STATES = .*?\n\n\n(?=@app\.post\("/jobs/\{job_id\}/narration"\))', src, re.S)
 ns = {}
+_jp = src[src.index("def _job_presentation("):src.index("\n\n\n", src.index("def _job_presentation("))]
+exec(_jp, ns)   # 2026-12-14 (block 256): _narration_regen_block reads the job's presentation (voice off = refused)
 exec(m.group(0), ns)
 blk, route = ns["_narration_regen_block"], ns["_audio_only_route"]
 for st in ("done", "failed", "awaiting_approval"):

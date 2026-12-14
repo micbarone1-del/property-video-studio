@@ -71,13 +71,15 @@ Each item of `photos`:
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `voice` | boolean | `true` | `false`: no narration; the video is about 30 seconds with music (and texts, if asked). |
-| `music` | `true`, `false`, `null` or a track name | none (with voice); our default track (without voice) | `true`: our default track. A track name must be one we gave you. A video without voice always has music. |
+| `voice` | boolean | `true` | `false`: no narration; the video is about 30 seconds (with music and texts, if asked). |
+| `music` | `true`, `false`, `null` or a track name | none | `true`: our default track. A track name must be one we gave you. |
 | `captions` | boolean | `false` | `true`: a short text on each scene (the room and at most one fact from your `description`), in the language of the video. |
 
-Examples: `{"voice": false, "captions": true}` (music and texts, no narration); `{"music": true}` (narration with soft music under it).
+Each choice is independent. Examples: `{"voice": false, "music": true, "captions": true}` (music and texts, no narration);
+`{"music": true}` (narration with soft music under it); `{"voice": false, "captions": true}` (a silent video with texts);
+`{"voice": false}` (a silent video).
 A `presentation` object replaces the choice agreed for the agency as a whole: fields you leave out take the defaults of this table, not
-the agency's choice. An unknown field, a wrong type, an unknown track, or `"voice": false` with `"music": false` gets `422` and creates nothing.
+the agency's choice. An unknown field, a wrong type or an unknown track gets `422` and creates nothing.
 
 What makes a listing suitable: at least **5 usable photos** covering at least **4 different environments** (for example living room,
 kitchen, bedroom, bathroom, exterior). Floor plans, photos with logos or watermarks, and portrait (vertical) photos are not used in the

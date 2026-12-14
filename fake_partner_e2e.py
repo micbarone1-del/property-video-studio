@@ -15,6 +15,7 @@ Start the fake instance first (. ~/pvs_fake/env.sh && ./start_fake.sh), then:   
   P1  an invalid presentation is refused (422) and creates nothing
   P2  the draft has no narration (no file, mode "none"), on-screen texts on every scene, the presentation stored with a track
   P3  the final video has an audio track (the music) and lasts the 6 scenes + the lead/trail pads (no voice overflow)
+  With PVS_E2E_PRESENTATION=silent (block 257): the same with {"voice": false, "music": false, "captions": true}: no music, an audio track of silence.
 Safety: refuses to run unless /health says fake_providers true and the partner file is in the fake data folder; deletes nothing.
 """
 import os, sys, json, time, uuid, random, threading, http.server, tempfile, hashlib
@@ -86,12 +87,13 @@ def main():
             "features": [], "photos": photos, "voice_id": "", "callback_url": local + "/hook"}
     if os.getenv("PVS_E2E_LANGUAGE", "").strip().lower() == "en":   # 2026-12-11 (block 245): the same path with an English request
         body.update({"language": "en", "description": "Bright two-bedroom apartment for sale, with an eat-in kitchen and a balcony. " * 2})
-    novoice = os.getenv("PVS_E2E_PRESENTATION", "").strip().lower() == "novoice"
+    _pmode = os.getenv("PVS_E2E_PRESENTATION", "").strip().lower()
+    novoice, silent = _pmode in ("novoice", "silent"), _pmode == "silent"   # silent (block 257): no voice, no music, texts
     if novoice:
         rb = requests.post(BASE + "/v1/videos", headers=auth, json=dict(body, external_ref=ext + "-bad", presentation={"voice": False, "music": "jazz-none"}), timeout=60)
         gb = requests.get(BASE + "/v1/videos", params={"external_ref": ext + "-bad"}, headers=auth, timeout=30)
         check("P1 an invalid presentation is refused (422) and creates nothing", rb.status_code == 422 and gb.status_code == 404, (rb.status_code, rb.text[:160], gb.status_code))
-        body["presentation"] = {"voice": False, "music": True, "captions": True}
+        body["presentation"] = {"voice": False, "music": (False if silent else True), "captions": True}
     r = requests.post(BASE + "/v1/videos", headers=auth, json=body, timeout=60)
     j = r.json() if r.status_code == 200 else {}
     jid = j.get("id")
@@ -117,7 +119,7 @@ def main():
         caps = [c.get("caption") for c in dm.get("scenes_config") or []]
         check("P2 draft without voice: no narration, texts on every scene, presentation stored with a track",
               dm.get("narration_mode") == "none" and not dm.get("narration_path") and not (JOBS / jid / "narration.mp3").exists()
-              and caps and all(caps) and pres.get("voice") is False and pres.get("music") and pres.get("captions") is True, (dm.get("narration_mode"), caps, pres))
+              and caps and all(caps) and pres.get("voice") is False and (not pres.get("music") if silent else bool(pres.get("music"))) and pres.get("captions") is True, (dm.get("narration_mode"), caps, pres))
     rs = requests.post(BASE + "/jobs/%s/start-generation" % jid, headers=OPH, timeout=60)
     info("start-generation -> HTTP %s %s" % (rs.status_code, rs.text[:100]))
 

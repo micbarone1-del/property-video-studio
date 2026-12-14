@@ -86,12 +86,12 @@ rr = src[src.index("async def run_reassemble_only"):src.index("job[\"output_path
 chk("P15 the one assembly reads the presentation: texts, voice off drops the narration, music passed to the one audio step",
     'show_captions=_job_presentation(job)["captions"]' in rr and 'if _pres["voice"] else None' in rr and "_overlay_narration_audio, output_path, narration_path" in rr and "_music)" in rr)
 ep = src[src.index('@app.post("/jobs/{job_id}/presentation")'):src.index('@app.post("/jobs/{job_id}/narration/reassemble")')]
-chk("P16 the endpoint refuses an unknown track and a video with neither voice nor music", "Brano sconosciuto" in ep and "senza voce deve avere la musica" in ep)
+chk("P16 the endpoint refuses an unknown track; a silent video is allowed (block 257)", "Brano sconosciuto" in ep and "senza voce deve avere la musica" not in ep)
 
 # --- block 254: drafts without voice, partner field, agency default
 N, PE, DP, PP = ns["_normalise_presentation"], ns["_partner_presentation_error"], ns["_draft_presentation"], ns["_presentation_problem"]
 chk("P17 nothing asked = today's video", N(None) == {"voice": True, "music": None, "captions": False} and N({}) == N(None))
-chk("P18 voice off without a track = the first track; music true / 'auto' = the first", N({"voice": False})["music"] == "a_track"
+chk("P18 voice off without a track = a silent video (block 257); music true / 'auto' = the first", N({"voice": False})["music"] is None
     and N({"music": True})["music"] == "a_track" and N({"music": "auto"})["music"] == "a_track" and N({"music": "none"})["music"] is None)
 chk("P19 the request wins over the agency default; the agency default over today's video",
     DP({"captions": True}, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": True, "music": None, "captions": True}
@@ -101,10 +101,10 @@ chk("P20 partner field: valid values pass", PE({}) is None and PE({"voice": Fals
 chk("P21 partner field: unknown key, non-bool voice, unknown track -> a message (422)",
     "unknown field" in (PE({"voices": False}) or "") and "true or false" in (PE({"voice": "no"}) or "")
     and "unknown track" in (PE({"music": "jazz"}) or "") and "must be" in (PE({"music": 3}) or ""))
-chk("P22 the one check: unknown track / neither voice nor music", PP({"voice": True, "music": "jazz"}) == "unknown_track"
-    and PP({"voice": False, "music": None}) == "no_audio" and PP({"voice": True, "music": None}) is None)
+chk("P22 the one check: unknown track only; neither voice nor music is fine (silent video)", PP({"voice": True, "music": "jazz"}) == "unknown_track"
+    and PP({"voice": False, "music": None}) is None and PP({"voice": True, "music": None}) is None)
 for f in list((tmp / "music").iterdir()): f.unlink()
-chk("P23 no track installed: a voiceless request is refused (never a silent video)", PE({"voice": False}) is not None and "needs music" in PE({"voice": False}))
+chk("P23 no track installed: a voiceless request is accepted (silent video); a named track is refused", PE({"voice": False}) is None and "unknown track" in (PE({"music": "a_track"}) or ""))
 nv = ns["_no_voice_narration"](6)
 chk("P24 a draft without voice: no text, no audio, classic 5 s clips (timeline None), mode 'none'",
     nv["ok"] and nv["scene_count"] == 6 and nv["audio_path"] is None and nv["timeline"] is None and nv["narration_mode"] == "none" and nv["narration_text"] == "")
@@ -166,21 +166,49 @@ chk("P36 draft_check: a voiced draft without a narration still fails C2/C3/C10 (
 JP = ns["_job_presentation"]
 chk("P37 the old show_captions flag counts only while the job has no presentation (unticking works)",
     JP({"show_captions": True})["captions"] is True and JP({"show_captions": True, "presentation": {"captions": False}})["captions"] is False)
-chk("P38 partner: voice false with music explicitly false / null -> 422; music missing -> the first track",
-    "needs music" in (PE({"voice": False, "music": False}) or "") and "needs music" in (PE({"voice": False, "music": None}) or ""))
+chk("P38 partner: voice false with music false / null = a silent video, accepted",
+    PE({"voice": False, "music": False}) is None and PE({"voice": False, "music": None}) is None and PE({"voice": False, "captions": True}) is None)
 rr3 = src[src.index("async def run_reassemble_only"):src.index("job[\"output_path\"] = output_path", src.index("async def run_reassemble_only"))]
-chk("P39 voice off with a missing track stops the reassembly before anything is written (never a silent video)",
-    "Video senza voce: il brano" in rr3 and rr3.index("Video senza voce: il brano") < rr3.index("assemble_property_video"))
+chk("P39 a chosen track missing on the server: the video is made without music and the operator is told; voice off always goes through the audio step",
+    '"Music track missing"' in rr3 and 'if narration_path or _music or not _pres["voice"]:' in rr3)
 chk("P40 voice off = no timeline (classic 5 s clips; an old timeline may be stale)", '_tl = job.get("timeline") if _job_presentation(job)["voice"] else None' in rr3)
 na = src[src.index('@app.post("/jobs/{job_id}/narration/reassemble")'):src.index('if not _acquire_job_lock(job_id, "reassemble with narration")')]
-chk("P41 a video without voice can be reassembled for its music", 'not _job_presentation(job)["music"]' in na)
+chk("P41 a video without voice (music or silent) can be reassembled", 'not job.get("narration_path") and _job_presentation(job)["voice"]' in na)
 ep2 = src[src.index('@app.post("/jobs/{job_id}/presentation")'):src.index('@app.post("/jobs/{job_id}/narration/reassemble")')]
 chk("P42 texts failure or a working job: voice and music still saved, texts off, a warning returned (no 400)",
     'warning = "Scritte non create' in ep2 and "captions = False" in ep2 and '"warning": warning' in ep2 and '.get("locked")' in ep2)
 ui = open("ui.html", encoding="utf-8").read()
 ej = ui[ui.index("async function editJob("):ui.index("sceneListChanged = false;", ui.index("async function editJob("))]
 chk("P43 UI: opening a job (editJob) shows its own presentation; the agency music list is read from the server",
-    "showPresentation(job)" in ej and "async function fillAgencyMusic" in ui and "jobData.presentation.music" in ui)
+    "showPresentation(job)" in ej and "async function fillAgencyMusic" in ui and "jobData.presentation.voice === false" in ui)
+
+
+# --- block 257: a chosen silent video still gets the pads and a silent audio track
+tone(tmp / "music" / "a_track.mp3", 3, 330)
+v5 = tmp / "v5.mp4"; shutil.copy(vid, v5)
+ns["_overlay_narration_audio"](str(v5), None, "fade", None)
+d5, st5 = probe(v5)
+chk("P49 silent video: same length as music only (pads), an audio track of silence", "audio" in st5 and abs(d5 - d1) < 0.15 and (vol(v5, 2, 1) is None or vol(v5, 2, 1) < -80), (d5, d1, st5, vol(v5, 2, 1)))
+
+# block 258 (review): music true with no track installed is kept as "auto" (accepted; the assembly e-mails the operator), never a silent video without a word
+for f in list((tmp / "music").iterdir()): f.unlink()
+chk("P50 music true / 'auto' with an empty folder -> 'auto' kept and accepted; the assembly reports a chosen track that is missing",
+    N({"voice": False, "music": True})["music"] == "auto" and PE({"voice": False, "music": True}) is None and PP({"voice": True, "music": "auto"}) is None
+    and ns["_music_path"]("auto") is None and 'if _pres["music"] and not _music:' in rr3)
+tone(tmp / "music" / "a_track.mp3", 3, 330)
+
+# --- block 256: Opus review
+sg = src[src.index('@app.post("/jobs/{job_id}/start-generation")'):src.index('_chosen_res = _chosen_resolution(luma_resolution)', src.index('@app.post("/jobs/{job_id}/start-generation")'))]
+at = src[src.index("async def _auto_start_tick"):src.index("actions = await asyncio.to_thread(auto_start.decide", src.index("async def _auto_start_tick"))]
+chk("P44-45 (block 257) no start is refused for a missing track: a silent video is allowed", "MUSIC" not in at and "_presentation_audio_missing" not in src)
+nb = src[src.index("def _narration_regen_block"):src.index("def _audio_only_route")]
+rv = src[src.index("async def revoice_anchored"):src.index("_acquire_job_lock(job_id, \"revoice anchored\")")]
+chk("P46 voice off: no paid narration (POST /narration) and no paid re-recording (revoice)", 'not _job_presentation(job or {})["voice"]' in nb and 'not _job_presentation(job)["voice"]' in rv)
+ep3 = src[src.index('@app.post("/jobs/{job_id}/presentation")'):src.index('@app.post("/jobs/{job_id}/narration/reassemble")')]
+chk("P47 saving while the draft is still being built is refused (the builder would overwrite it)", "Bozza in preparazione" in ep3)
+ui2 = open("ui.html", encoding="utf-8").read()
+sp = ui2[ui2.index("function showPresentation("):ui2.index("async function savePresentation(")]
+chk("P48 UI: the job's track stays selectable when the list lacks it (never saved away silently)", "p.music && !Array.from(sel.options)" in sp)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok_all else "SOME FAIL"); sys.exit(0 if ok_all else 1)
