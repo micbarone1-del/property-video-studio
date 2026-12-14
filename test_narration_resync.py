@@ -80,7 +80,7 @@ LS.generate_narration_and_derive_scenes = fake_gen
 LS.get_claude_cost = lambda: {"cost_eur": LOG.get("claude", 0.0)}
 LS.revoice_blocks = lambda *a, **k: (LOG.__setitem__("revoice", LOG["revoice"] + 1), {"ok": False, "reason": "not expected"})[1]
 VA.assemble_property_video = fake_assemble
-A._overlay_narration_audio = lambda out, narr, style: LOG["overlay"].append(Path(narr).read_bytes())
+A._overlay_narration_audio = lambda out, narr, style, music=None: LOG["overlay"].append(Path(narr).read_bytes())   # block 253: + music
 A._notify_operator = noop
 A._warm_previews = lambda *a, **k: None
 A._send_partner_webhook = noop

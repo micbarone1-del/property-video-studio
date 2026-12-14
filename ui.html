@@ -537,6 +537,13 @@
 
   <!-- ④ Generate -->
   <section>
+    <!-- 2026-12-14 (block 253): presentation of the video (voice, background music, on-screen texts); saved on the job, used by the assembly -->
+    <div id="presentation-panel" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:12px;font-size:.9rem">
+      <label><input type="checkbox" id="pres-voice" checked onchange="savePresentation()"> Voce</label>
+      <label>Musica <select id="pres-music" onchange="savePresentation()"><option value="">Nessuna</option></select></label>
+      <label><input type="checkbox" id="pres-captions" onchange="savePresentation()"> Scritte sul video</label>
+      <span id="pres-msg" style="color:var(--muted)"></span>
+    </div>
     <button class="btn-primary" id="generate-btn" disabled>Generate Video</button>
     <button class="lib-btn" id="audio-only-rework-btn" style="margin-left:8px" onclick="submitAudioOnlyRework()" title="Rigenera solo il voiceover delle scene selezionate per il rework, riusando il video esistente -- nessun costo Luma/Veo">&#128264; Rigenera solo audio</button>
     <div id="error-msg"></div>
@@ -698,6 +705,7 @@ async function generateNarration(extraSecsNeeded = 0) {
       }
       const data = await res.json();
       currentJobId = data.job_id;
+      savePresentation();   // 2026-12-14 (block 253)
       currentJobStatus = 'draft';  // 2026-07-17 fix: was never set for a
       // freshly-created job (only editJob() set it, for jobs loaded from
       // the library) -- left null forever otherwise, which made
@@ -1112,6 +1120,40 @@ function toggleLibNode(id) {
 }
 
 
+// 2026-12-14 (block 253): presentation panel. The choice is saved on the job (POST /jobs/{id}/presentation) and used at the next assembly:
+// on a finished video "Genera video" reassembles it with the new choice (no new clips).
+async function loadMusicTracks() {
+  try {
+    const r = await authFetch(`${API_BASE}/music/tracks`);
+    if (!r.ok) return;
+    const sel = document.getElementById('pres-music');
+    for (const t of ((await r.json()).tracks || [])) {
+      const o = document.createElement('option'); o.value = t; o.textContent = t.replace(/_/g, ' '); sel.appendChild(o);
+    }
+  } catch(_) {}
+}
+function showPresentation(job) {
+  const p = (job && job.presentation) || {};
+  document.getElementById('pres-voice').checked = p.voice !== false;
+  document.getElementById('pres-music').value = p.music || '';
+  document.getElementById('pres-captions').checked = !!(p.captions || (job && job.show_captions));
+  document.getElementById('pres-msg').textContent = '';
+}
+async function savePresentation() {
+  const msg = document.getElementById('pres-msg');
+  const voice = document.getElementById('pres-voice').checked, music = document.getElementById('pres-music').value;
+  if (!voice && !music) { msg.textContent = 'Senza voce serve la musica: scegli un brano.'; return; }
+  if (!currentJobId) { msg.textContent = 'Salvato all\'avvio del video.'; return; }
+  const fd = new FormData();
+  fd.append('voice', voice); fd.append('music', music); fd.append('captions', document.getElementById('pres-captions').checked);
+  try {
+    const r = await authFetch(`${API_BASE}/jobs/${currentJobId}/presentation`, { method: 'POST', body: fd });
+    if (!r.ok) { let d = `Errore ${r.status}`; try { d = (await r.json()).detail || d; } catch(_) {} msg.textContent = d; return; }
+    msg.textContent = 'Salvato: vale dal prossimo montaggio (su un video finito premi Genera video).';
+  } catch(e) { msg.textContent = e.message; }
+}
+window.addEventListener('load', loadMusicTracks);   // after every script variable exists
+
 async function loadJobIntoUI(jobId) {
   try {
     const res = await authFetch(`/jobs/${jobId}`);
@@ -1127,6 +1169,7 @@ async function loadJobIntoUI(jobId) {
 
 
     const baseJobId = jobId.split('_rw')[0];
+    showPresentation(job);   // 2026-12-14 (block 253)
 
 
     // Show read-only preview: final video + scene thumbnails with QC status
@@ -3283,6 +3326,7 @@ genBtn.addEventListener('click', async () => {
     const data = await res.json();
     currentJobId = data.job_id;   // original job — used for all reworks
     activeJobId  = data.job_id;
+    savePresentation();   // 2026-12-14 (block 253): the choice made before the job existed
     genBtn.textContent = 'In elaborazione…';
     if (data.cost_estimate) showCostPanel(data.cost_estimate, 'stima');
     startPolling(data.job_id);

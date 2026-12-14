@@ -246,7 +246,76 @@ def _get_rolling_monthly_job_count(exclude_job: str = None) -> int:
 
 
 
-def _overlay_narration_audio(video_path: str, narration_path: str, transition_style: str = "fade"):
+# 2026-12-14 (block 253, Michele): presentation options of a video: voice, background music, on-screen texts.
+# Music: free tracks (Pixabay Content License) in DATA_DIR/music, OUTSIDE the repo (the licence forbids redistributing the raw tracks).
+# The tracks differ by up to 7 dB (measured 2026-12-14: -11.1 to -18.4 dB mean): each is brought to a TARGET mean level, not by a fixed factor.
+# A narration in a final video measures about -21 dB while speaking (-24.7 dB mean with pauses, 0db60b92).
+MUSIC_LEVEL_DB_UNDER_VOICE = -38.0   # the bed under the narration, about 16 dB below the voice
+MUSIC_LEVEL_DB_ALONE = -20.0         # the music of a video without voice, about the level of a voice
+MUSIC_FADE_IN_SECS, MUSIC_FADE_OUT_SECS = 1.0, 2.5
+
+
+def _music_dir():
+    import cost_model as _cm
+    return _cm.DATA_DIR / "music"
+
+
+def _music_tracks() -> list:
+    """The ids (file names without .mp3) of the available tracks, sorted; [] when the folder is missing."""
+    d = _music_dir()
+    return sorted(p.stem for p in d.glob("*.mp3")) if d.is_dir() else []
+
+
+def _music_path(choice):
+    """The file of a music choice: None / "" / False = no music; True / "auto" = the first track; a track id = that track (None if missing)."""
+    if not choice:
+        return None
+    tracks = _music_tracks()
+    if not tracks:
+        return None
+    tid = tracks[0] if choice is True or str(choice).lower() == "auto" else str(choice)
+    p = _music_dir() / f"{tid}.mp3"
+    return str(p) if tid in tracks and p.exists() else None
+
+
+_MUSIC_LEVELS = {}
+
+
+def _mean_volume_db(path: str) -> float:
+    """Mean level of an audio file in dB (ffmpeg volumedetect), cached per file and change time; -14 dB when it cannot be measured."""
+    import subprocess
+    key = (path, os.path.getmtime(path))
+    if key not in _MUSIC_LEVELS:
+        val = -14.0
+        try:
+            err = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-af", "volumedetect", "-f", "null", "-"],
+                                 capture_output=True, text=True, timeout=120).stderr
+            for line in err.splitlines():
+                if "mean_volume:" in line:
+                    val = float(line.split("mean_volume:")[1].split("dB")[0])
+        except Exception as e:
+            log.warning(f"[Music] level of {path} not measured ({type(e).__name__}): -14 dB assumed")
+        _MUSIC_LEVELS[key] = val
+    return _MUSIC_LEVELS[key]
+
+
+def _music_gain(path: str, under_voice: bool) -> float:
+    """The factor that brings this track to its target level (under a voice, or alone)."""
+    target = MUSIC_LEVEL_DB_UNDER_VOICE if under_voice else MUSIC_LEVEL_DB_ALONE
+    return 10 ** ((target - _mean_volume_db(path)) / 20.0)
+
+
+def _job_presentation(job: dict) -> dict:
+    """THE presentation of a job: {"voice": bool, "music": track id | None, "captions": bool}. Missing = today's video (voice, no music,
+    no texts). The old job flag show_captions still turns the texts on."""
+    pr = job.get("presentation") if isinstance(job.get("presentation"), dict) else {}
+    music = pr.get("music")
+    return {"voice": pr.get("voice", True) is not False,
+            "music": (str(music) if music not in (None, False, "", "none") else None),
+            "captions": bool(pr.get("captions")) or bool(job.get("show_captions"))}
+
+
+def _overlay_narration_audio(video_path: str, narration_path, transition_style: str = "fade", music_path=None):
     """
     Overlays the continuous narration track onto the assembled video, with
     blank (black/white) padding at the start and end, and fades between the
@@ -277,14 +346,15 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
     pad_colour = (255, 255, 255) if "white" in (transition_style or "").lower() else (0, 0, 0)
 
     video = VideoFileClip(video_path)
-    narration = AudioFileClip(narration_path)
+    # 2026-12-14 (block 253): the narration is optional (a video with music only); the music bed is optional (under the voice or alone)
+    narration = AudioFileClip(narration_path) if narration_path else None
     fps = video.fps or 24
 
     # 2026-10-15: the lead/trail blank frames are concatenated AROUND the video,
     # so only speech that runs past the END OF THE VIDEO needs extra trailing
     # padding (it used to compare lead + speech + trail against the video
     # length, counting the buffers a second time and adding ~2 s of dead air).
-    overflow = max(0.0, narration.duration - video.duration)
+    overflow = max(0.0, narration.duration - video.duration) if narration else 0.0
 
     lead_pad  = LEAD_SECS
     trail_pad = TRAIL_SECS + overflow   # trailing padding absorbs the overflow
@@ -295,10 +365,22 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
     faded = video.with_effects([FadeIn(FADE_SECS), FadeOut(FADE_SECS)])
     padded = concatenate_videoclips([lead_clip, faded, trail_clip])
 
-    narration = narration.with_start(lead_pad)
+    tracks = []
+    if narration:
+        narration = narration.with_start(lead_pad)
+        tracks.append(narration)
+    music = None
+    if music_path:
+        from moviepy.audio.fx import AudioLoop, AudioFadeIn, AudioFadeOut, MultiplyVolume
+        music = AudioFileClip(music_path)
+        total = padded.duration
+        bed = music.with_effects([AudioLoop(duration=total)]) if music.duration < total else music.subclipped(0, total)
+        bed = bed.with_effects([MultiplyVolume(_music_gain(music_path, bool(narration))),
+                                AudioFadeIn(MUSIC_FADE_IN_SECS), AudioFadeOut(MUSIC_FADE_OUT_SECS)]).with_start(0)
+        tracks.insert(0, bed)
 
     log.info(
-        f"[Narration] video={video.duration:.1f}s narration={narration.duration:.1f}s "
+        f"[Narration] video={video.duration:.1f}s narration={(narration.duration if narration else 0):.1f}s music={'yes' if music else 'no'} "
         f"lead={lead_pad:.2f}s trail={trail_pad:.2f}s overflow_absorbed={overflow:.2f}s "
         f"pad={'white' if pad_colour == (255,255,255) else 'black'} "
         f"final={padded.duration:.1f}s"
@@ -310,7 +392,7 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
     # from t=0, completely ignoring with_start()). This was a REAL bug:
     # the lead/trail buffer above was computed correctly and logged
     # correctly, but never actually took effect in the rendered file.
-    final = padded.with_audio(CompositeAudioClip([narration]))
+    final = padded.with_audio(CompositeAudioClip(tracks)) if tracks else padded
     tmp_output = video_path + ".narration_tmp.mp4"
     final.write_videofile(
         tmp_output,
@@ -323,7 +405,10 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
         **final_video_encode_args(),   # 2026-12-08 (block 177): same settings as the assembly; was a fixed 4000k
     )
     video.close()
-    narration.close()
+    if narration:
+        narration.close()
+    if music:
+        music.close()
     final.close()
     os.replace(tmp_output, video_path)
 
@@ -1735,6 +1820,30 @@ async def apply_narration_durations(job_id: str, new_durations: str = Form(...))
     return {"job_id": job_id, "scenes_config": scenes_config}
 
 
+
+
+@app.get("/music/tracks")
+async def list_music_tracks():
+    """2026-12-14 (block 253): the background music tracks the operator (and later a partner) can choose."""
+    return {"tracks": _music_tracks()}
+
+
+@app.post("/jobs/{job_id}/presentation")
+async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str = Form(""), captions: bool = Form(False)):
+    """2026-12-14 (block 253): saves the presentation of a job (voice, music track or none, on-screen texts). It takes effect at the next
+    assembly ("Genera video" on a finished video = reassembly, no new clips); saving while the job works is harmless (only the assembly reads it)."""
+    if job_id not in JOBS:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = JOBS[job_id]
+    m = (music or "").strip()
+    if m and m.lower() not in ("none", "auto") and m not in _music_tracks():
+        raise HTTPException(status_code=400, detail=f"Brano sconosciuto: {m}")
+    if not voice and (not m or m.lower() == "none"):
+        raise HTTPException(status_code=400, detail="Un video senza voce deve avere la musica.")
+    job["presentation"] = {"voice": bool(voice), "music": (None if not m or m.lower() == "none" else m), "captions": bool(captions)}
+    _save_job(job_id)
+    log.info(f"[Job {job_id}] presentation set: {job['presentation']}")
+    return {"job_id": job_id, "presentation": _job_presentation(job)}
 
 
 @app.post("/jobs/{job_id}/narration/reassemble")
@@ -4890,7 +4999,7 @@ async def run_reassemble_only(job_id: str):
             transition_style=job.get("transition_style", "fade"),
             output_format=job.get("output_format", "landscape"),
             logo_path=_logo_path,
-            show_captions=job.get("show_captions", False),  # 2026-10-08: default OFF
+            show_captions=_job_presentation(job)["captions"],  # 2026-10-08: default OFF; 2026-12-14 (block 253): the job's presentation
             scene_target_secs=_targets,   # 2026-10-23 (Patch J): None for every job without an anchor-driven timeline
         )
         if not ok:
@@ -4901,11 +5010,18 @@ async def run_reassemble_only(job_id: str):
         # narration track — this is what makes "narration changed but
         # video durations unchanged" work correctly: reassembly still
         # runs and picks up the LATEST narration file every time.
-        narration_path = job.get("narration_path")
-        if narration_path and os.path.exists(narration_path):
-            update("running", 95, "Applying narration audio…")
-            await asyncio.to_thread(_overlay_narration_audio, output_path, narration_path, job.get("transition_style", "fade"))
-            log.info(f"[Job {job_id}] Narration audio applied: {narration_path}")
+        # 2026-12-14 (block 253): the job's presentation decides: voice off = no narration track even if one exists; music = a bed under it, or alone
+        _pres = _job_presentation(job)
+        narration_path = job.get("narration_path") if _pres["voice"] else None
+        if narration_path and not os.path.exists(narration_path):
+            narration_path = None
+        _music = _music_path(_pres["music"])
+        if _pres["music"] and not _music:
+            log.warning(f"[Job {job_id}] music track {_pres['music']!r} not found in {_music_dir()}: video without music")
+        if narration_path or _music:
+            update("running", 95, "Applying narration audio…" if narration_path else "Applying music…")
+            await asyncio.to_thread(_overlay_narration_audio, output_path, narration_path, job.get("transition_style", "fade"), _music)
+            log.info(f"[Job {job_id}] Audio applied: narration {narration_path}, music {_music}")
 
 
         job["output_path"] = output_path
