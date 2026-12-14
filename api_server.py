@@ -315,6 +315,73 @@ def _job_presentation(job: dict) -> dict:
             "captions": bool(pr.get("captions")) or bool(job.get("show_captions"))}
 
 
+def _normalise_presentation(raw) -> dict:
+    """2026-12-14 (block 254): any requested presentation (a partner's JSON, an agency default) as {"voice", "music", "captions"}, no checks.
+    Missing keys = today's video (voice on, no music, no texts). music: true / "auto" = the first track; false / null / "" / "none" = none;
+    a name = that track. Voice off without a track = the first track (a video without voice always has music)."""
+    raw = raw if isinstance(raw, dict) else {}
+    voice = raw.get("voice", True) is not False
+    m = raw.get("music")
+    if m is True or (isinstance(m, str) and m.strip().lower() == "auto"):
+        m = (_music_tracks() or [None])[0]
+    elif m in (None, False) or (isinstance(m, str) and m.strip().lower() in ("", "none")):
+        m = None
+    else:
+        m = str(m).strip()
+    if not voice and m is None:
+        m = (_music_tracks() or [None])[0]
+    return {"voice": voice, "music": m, "captions": bool(raw.get("captions"))}
+
+
+def _presentation_problem(pres: dict):
+    """THE check of a presentation: None when fine, else "unknown_track" or "no_audio" (neither voice nor music)."""
+    if pres.get("music") and pres["music"] not in _music_tracks():
+        return "unknown_track"
+    if not pres.get("voice") and not pres.get("music"):
+        return "no_audio"
+    return None
+
+
+def _partner_presentation_error(raw):
+    """The partner's `presentation` field: None when valid, else a message for the 422 answer (English, the API language)."""
+    extra = sorted(set(raw) - {"voice", "music", "captions"})
+    if extra:
+        return f"presentation: unknown field(s) {extra}"
+    for k in ("voice", "captions"):
+        if k in raw and not isinstance(raw[k], bool):
+            return f"presentation.{k} must be true or false"
+    if "music" in raw and not (raw["music"] is None or isinstance(raw["music"], (bool, str))):
+        return "presentation.music must be true, false, null or a track name"
+    why = _presentation_problem(_normalise_presentation(raw))
+    if why == "unknown_track":
+        return f"presentation.music: unknown track; available: {_music_tracks()}"
+    if why == "no_audio":
+        return "presentation: a video without voice needs music"
+    return None
+
+
+def _draft_presentation(requested, agency) -> dict:
+    """THE presentation of a new draft (URL and partner builders): the request's own choice, else the agency default, else today's video."""
+    if isinstance(requested, dict):
+        return _normalise_presentation(requested)
+    if agency and isinstance(agency.get("presentation"), dict):
+        return _normalise_presentation(agency["presentation"])
+    return _normalise_presentation(None)
+
+
+def _text_language_of(voice_id) -> str:
+    """The language of the texts of a job: the language of its voice (voice_generation.text_language, the ONE rule)."""
+    import voice_generation
+    return voice_generation.text_language(voice_id or None)
+
+
+def _no_voice_narration(scene_count: int) -> dict:
+    """2026-12-14 (block 254): what a draft without voice has instead of the narration result: no text, no audio, classic 5 s clips
+    (timeline None), the scene count of the selection. Nothing is paid."""
+    return {"ok": True, "scene_count": scene_count, "narration_text": "", "audio_path": None, "speech_duration_secs": None,
+            "sync": None, "narration_mode": "none", "timeline": None}
+
+
 def _overlay_narration_audio(video_path: str, narration_path, transition_style: str = "fade", music_path=None):
     """
     Overlays the continuous narration track onto the assembled video, with
@@ -495,6 +562,24 @@ async def update_agency_ep(agency_id: str, name: str = Form(None), notes: str = 
     if not cost_model.get_agency(agency_id):
         raise HTTPException(status_code=404, detail='Agency not found')
     return cost_model.update_agency(agency_id, name=name, notes=notes)
+
+@app.post('/agencies/{agency_id}/presentation')
+async def set_agency_presentation_ep(agency_id: str, voice: bool = Form(True), music: str = Form(''), captions: bool = Form(False),
+                                     reset: bool = Form(False)):
+    """2026-12-14 (block 254): the agency's default for its NEW drafts (URL and partner); reset = back to today's video. A partner request
+    that sends its own `presentation` wins over this default. Drafts already made keep theirs."""
+    if not cost_model.get_agency(agency_id):
+        raise HTTPException(status_code=404, detail='Agency not found')
+    if reset:
+        return cost_model.set_agency_presentation(agency_id, None)
+    m = (music or '').strip()
+    pres = {'voice': bool(voice), 'music': (None if not m or m.lower() == 'none' else m), 'captions': bool(captions)}
+    why = _presentation_problem(pres)
+    if why == 'unknown_track':
+        raise HTTPException(status_code=400, detail=f'Brano sconosciuto: {m}')
+    if why == 'no_audio':
+        raise HTTPException(status_code=400, detail='Un video senza voce deve avere la musica.')
+    return cost_model.set_agency_presentation(agency_id, pres)
 
 @app.get('/sales')
 async def list_sales_ep():
@@ -1828,6 +1913,26 @@ async def list_music_tracks():
     return {"tracks": _music_tracks()}
 
 
+async def _write_scene_texts(job: dict) -> int:
+    """Writes the on-screen texts of a job's scenes from its listing text (the ONE caption generator, in the job's language) into
+    scenes_config[i]["caption"]; returns how many scenes got one (0 = no listing text or the call failed)."""
+    import listing_scraper as scraper
+    desc = job.get("source_description") or ""
+    cfg = job.get("scenes_config") or []
+    cats = sorted({("outdoor" if c.get("category") in ("outdoor_early", "outdoor_late") else c.get("category")) for c in cfg if c.get("category")})
+    if not desc.strip() or not cats:
+        return 0
+    lang = "en" if str(job.get("language") or "").lower() == "en" else _text_language_of(job.get("voice_id"))
+    texts = await asyncio.to_thread(scraper.generate_captions_for_categories, desc, cats, lang, True)
+    n = 0
+    for c in cfg:
+        t = texts.get("outdoor" if c.get("category") in ("outdoor_early", "outdoor_late") else c.get("category"))
+        if t:
+            c["caption"] = t
+            n += 1
+    return n
+
+
 @app.post("/jobs/{job_id}/presentation")
 async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str = Form(""), captions: bool = Form(False)):
     """2026-12-14 (block 253): saves the presentation of a job (voice, music track or none, on-screen texts). It takes effect at the next
@@ -1840,6 +1945,14 @@ async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str
         raise HTTPException(status_code=400, detail=f"Brano sconosciuto: {m}")
     if not voice and (not m or m.lower() == "none"):
         raise HTTPException(status_code=400, detail="Un video senza voce deve avere la musica.")
+    if voice and not job.get("narration_path") and job.get("narration_mode") == "none":
+        raise HTTPException(status_code=400, detail="Questa bozza è stata creata senza voce: non c'è una narrazione da usare.")
+    _texts = None
+    if captions and not any(str((c or {}).get("caption") or "").strip() for c in (job.get("scenes_config") or [])):
+        # 2026-12-14 (block 254): texts asked for a job that has none: written once from the listing (Claude, about 0.01 EUR)
+        _texts = await _write_scene_texts(job)
+        if not _texts:
+            raise HTTPException(status_code=400, detail="Scritte non create (manca il testo dell'annuncio o la chiamata non è riuscita).")
     job["presentation"] = {"voice": bool(voice), "music": (None if not m or m.lower() == "none" else m), "captions": bool(captions)}
     _save_job(job_id)
     log.info(f"[Job {job_id}] presentation set: {job['presentation']}")
@@ -2097,11 +2210,15 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
             INTAKES[job_id]["refusal_report"] = scraper.refusal_report(extraction["photos"])
             raise _jr.PrepError(acceptance["message"])
 
-    agency_name = None
+    agency_name, _agency = None, None
     if agency_id:
         _agency = cost_model.get_agency(agency_id)
         if _agency:
             agency_name = _agency.get("name")
+    # 2026-12-14 (block 254): the agency's presentation (voice / music / texts); the premium video is voice only
+    presentation = _draft_presentation(None, _agency)
+    if premium and not presentation["voice"]:
+        presentation = dict(presentation, voice=True)
     scene_category_order = scraper.derive_available_category_order(extraction["photos"])
     property_name_final = property_name.strip() or extraction.get("address") or "Property"
     INTAKES[job_id]["property_name"] = property_name_final
@@ -2124,12 +2241,15 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
             raise _jr.PrepError(acceptance_final["message"])
         scene_category_order = scraper.derive_available_category_order(extraction["photos"])
 
-    narration = await asyncio.to_thread(
-        scraper.generate_narration_and_derive_scenes,
-        extraction["description"], extraction["address"], extraction["price"], voice_id or None,
-        premium, agency_name, scene_category_order, scene_sequence,
-        scraper.standard_scene_photos(pre_selection) if pre_selection is not None else None,
-    )
+    if presentation["voice"]:
+        narration = await asyncio.to_thread(
+            scraper.generate_narration_and_derive_scenes,
+            extraction["description"], extraction["address"], extraction["price"], voice_id or None,
+            premium, agency_name, scene_category_order, scene_sequence,
+            scraper.standard_scene_photos(pre_selection) if pre_selection is not None else None,
+        )
+    else:   # 2026-12-14 (block 254): no voice = no narration call (nothing paid), the scenes of the selection
+        narration = _no_voice_narration(len(scene_sequence))
     if not narration["ok"]:
         raise _jr.PrepError(f"Narration generation failed: {narration['error']}")
 
@@ -2194,7 +2314,8 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
     else:
         selected_categories = [cat for cat, photos in selection["selected"].items() if photos]
     captions = await asyncio.to_thread(
-        scraper.generate_captions_for_categories, extraction["description"], selected_categories
+        scraper.generate_captions_for_categories, extraction["description"], selected_categories,
+        _text_language_of(voice_id), presentation["captions"]
     )
 
     # 2026-07-21 unification fix (architecture assessment item 6): this
@@ -2205,8 +2326,10 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
     # every scraped job. Now stores the bare narration audio, exactly
     # like manual jobs, so the one shared assembly-time function applies
     # padding once, uniformly, for both workflows.
-    job_narration_path = str(job_dir / "narration.mp3")
-    shutil.copy2(narration["audio_path"], job_narration_path)
+    job_narration_path = None
+    if narration["audio_path"]:   # 2026-12-14 (block 254): a draft without voice has no narration file
+        job_narration_path = str(job_dir / "narration.mp3")
+        shutil.copy2(narration["audio_path"], job_narration_path)
 
     if premium:
         scenes_config = scraper.build_premium_video_scenes_config(selection, captions,
@@ -2303,6 +2426,7 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
         "awaiting_scenes": [],
         "narration_text": narration["narration_text"],
         "narration_path": job_narration_path,
+        "presentation": presentation,   # 2026-12-14 (block 254): voice / music / texts of this video
         "narration_duration_secs": narration["speech_duration_secs"],   # 2026-10-15: was the VIDEO length, mislabelled
         "narration_sync": narration.get("sync"),
         "narration_mode": narration.get("narration_mode"),   # 2026-10-22 (Patch B): per_scene | single_text
@@ -2404,6 +2528,7 @@ class RelinxVideoRequest(BaseModel):
     listing_url: str | None = None     # 2026-11-06 (optional): the original listing page, shown on the operator page to compare input and output
     language: str | None = None        # 2026-11-16 (optional): language of the messages to the agency; unknown or missing = "it" (partner_messages)
     agency_logo_url: str | None = None  # 2026-11-17 (optional): the agency logo; downloaded and stored as the agency logo (agency_logo.py)
+    presentation: dict | None = None    # 2026-12-14 (block 254, optional): {voice, music, captions}; missing = the agency default, else today's video
 
 
 def _map_internal_status_to_partner_status(internal_status: str, released: bool = False) -> str:
@@ -2582,6 +2707,12 @@ async def create_video_from_partner(
         return {"id": existing_id, "status": _partner_view_status(existing),
                 **({} if _has_delivered_copy(existing) else _partner_failure_fields(existing))}
 
+    # 2026-12-14 (block 254): the optional presentation is checked before anything is created (a wrong value = 422, nothing stored)
+    if payload.presentation is not None:
+        _bad = _partner_presentation_error(payload.presentation)
+        if _bad:
+            raise HTTPException(status_code=422, detail=_bad)
+
     # 2026-10-01 (backlog item 48): prefer the partner's own external
     # agency id when given -- name-only matching risks merging two real,
     # different agencies that happen to share a name. Falls back to
@@ -2694,6 +2825,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
         _voice = payload.voice_id or None
         if _lang == "en" and _vg_l.text_language(_voice) != "en":   # review of block 245: an English request never gets an Italian (or other) voice
             _voice = _vg_l.voice_for_language("en")
+        presentation = _draft_presentation(payload.presentation, agency)   # 2026-12-14 (block 254): the request's choice, else the agency default
         description_full, agency_text_removed = scraper.strip_agency_text(payload.description, _lang)   # 2026-11-16: the agency's own presentation is never narrated
         if agency_text_removed:
             log.info(f"[Job {job_id}] agency presentation dropped from the description ({len(agency_text_removed)} sentences)")
@@ -2756,12 +2888,15 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             return
         scene_category_order = scraper.derive_available_category_order(photos_for_selection)
 
-        narration = await asyncio.to_thread(
-            scraper.generate_narration_and_derive_scenes,
-            description_full, (None if (payload.property_name or "").strip() in ("", "Property") else payload.property_name.strip()), None, _voice, False,
-            agency.get("name"), scene_category_order, scene_sequence,
-            scraper.standard_scene_photos(pre_selection),
-        )
+        if presentation["voice"]:
+            narration = await asyncio.to_thread(
+                scraper.generate_narration_and_derive_scenes,
+                description_full, (None if (payload.property_name or "").strip() in ("", "Property") else payload.property_name.strip()), None, _voice, False,
+                agency.get("name"), scene_category_order, scene_sequence,
+                scraper.standard_scene_photos(pre_selection),
+            )
+        else:   # 2026-12-14 (block 254): no voice = no narration call (nothing paid), the scenes of the selection
+            narration = _no_voice_narration(len(scene_sequence or []))
         if not narration["ok"]:
             JOBS[job_id].update({"status": "failed", "message": f"Narration generation failed: {narration['error']}",
                                  "failure_code": "narration_failed",
@@ -2811,11 +2946,14 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
 
         selected_categories = [cat for cat, photos in selection["selected"].items() if photos]
         captions = await asyncio.to_thread(
-            scraper.generate_captions_for_categories, description_full, selected_categories
+            scraper.generate_captions_for_categories, description_full, selected_categories,
+            ("en" if _lang == "en" else _text_language_of(_voice)), presentation["captions"]
         )
 
-        job_narration_path = str(job_dir / "narration.mp3")
-        shutil.copy2(narration["audio_path"], job_narration_path)
+        job_narration_path = None
+        if narration["audio_path"]:   # 2026-12-14 (block 254): a draft without voice has no narration file
+            job_narration_path = str(job_dir / "narration.mp3")
+            shutil.copy2(narration["audio_path"], job_narration_path)
 
         # 2026-10-29: a partner (API) job never asks for watermark removal: the photos are the agency's originals
         scenes_config = scraper.build_standard_video_scenes_config(
@@ -2895,6 +3033,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             "claude_usage": claude_usage,
             "narration_text": narration["narration_text"],
             "narration_path": job_narration_path,
+        "presentation": presentation,   # 2026-12-14 (block 254): voice / music / texts of this video
             "narration_duration_secs": narration["speech_duration_secs"],   # 2026-10-15: was the VIDEO length, mislabelled
             "narration_sync": narration.get("sync"),
             "narration_mode": narration.get("narration_mode"),   # 2026-10-22 (Patch B): per_scene | single_text
@@ -4951,7 +5090,10 @@ async def run_reassemble_only(job_id: str):
         if not clip_paths:
             raise RuntimeError("Nessuna clip disponibile per l'assemblaggio")
 
-        if job.get("narration_stale"):
+        if job.get("narration_stale") and not _job_presentation(job)["voice"]:
+            # 2026-12-14 (block 254): voice off: no rewrite (nothing paid); the mark stays for when the voice is turned on again
+            log.info(f"[Job {job_id}] narration rewrite skipped: the presentation has no voice")
+        elif job.get("narration_stale"):
             # 2026-12-03 (block 146): scenes reordered / photo replaced on an anchored job: the voice follows the new order BEFORE the assembly (after the clip check:
             # nothing is spent when a clip is missing).
             # A failure goes to the existing "reassembly failed" path below: the previous video stays, the operator is told, the mark stays.

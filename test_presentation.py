@@ -87,5 +87,79 @@ chk("P15 the one assembly reads the presentation: texts, voice off drops the nar
     'show_captions=_job_presentation(job)["captions"]' in rr and 'if _pres["voice"] else None' in rr and "_overlay_narration_audio, output_path, narration_path" in rr and "_music)" in rr)
 ep = src[src.index('@app.post("/jobs/{job_id}/presentation")'):src.index('@app.post("/jobs/{job_id}/narration/reassemble")')]
 chk("P16 the endpoint refuses an unknown track and a video with neither voice nor music", "Brano sconosciuto" in ep and "senza voce deve avere la musica" in ep)
+
+# --- block 254: drafts without voice, partner field, agency default
+N, PE, DP, PP = ns["_normalise_presentation"], ns["_partner_presentation_error"], ns["_draft_presentation"], ns["_presentation_problem"]
+chk("P17 nothing asked = today's video", N(None) == {"voice": True, "music": None, "captions": False} and N({}) == N(None))
+chk("P18 voice off without a track = the first track; music true / 'auto' = the first", N({"voice": False})["music"] == "a_track"
+    and N({"music": True})["music"] == "a_track" and N({"music": "auto"})["music"] == "a_track" and N({"music": "none"})["music"] is None)
+chk("P19 the request wins over the agency default; the agency default over today's video",
+    DP({"captions": True}, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": True, "music": None, "captions": True}
+    and DP(None, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": False, "music": "b_track", "captions": False}
+    and DP(None, {"name": "x"}) == N(None) and DP(None, None) == N(None))
+chk("P20 partner field: valid values pass", PE({}) is None and PE({"voice": False, "music": True, "captions": True}) is None and PE({"music": "b_track"}) is None)
+chk("P21 partner field: unknown key, non-bool voice, unknown track -> a message (422)",
+    "unknown field" in (PE({"voices": False}) or "") and "true or false" in (PE({"voice": "no"}) or "")
+    and "unknown track" in (PE({"music": "jazz"}) or "") and "must be" in (PE({"music": 3}) or ""))
+chk("P22 the one check: unknown track / neither voice nor music", PP({"voice": True, "music": "jazz"}) == "unknown_track"
+    and PP({"voice": False, "music": None}) == "no_audio" and PP({"voice": True, "music": None}) is None)
+for f in list((tmp / "music").iterdir()): f.unlink()
+chk("P23 no track installed: a voiceless request is refused (never a silent video)", PE({"voice": False}) is not None and "needs music" in PE({"voice": False}))
+nv = ns["_no_voice_narration"](6)
+chk("P24 a draft without voice: no text, no audio, classic 5 s clips (timeline None), mode 'none'",
+    nv["ok"] and nv["scene_count"] == 6 and nv["audio_path"] is None and nv["timeline"] is None and nv["narration_mode"] == "none" and nv["narration_text"] == "")
+
+# builders: the narration call is skipped without voice, the texts are asked in the job's language and only when wanted
+for name, start in (("URL", "async def _prepare_url_draft_work"), ("partner", "async def _build_relinx_job_in_background")):
+    b = src[src.index(start):src.index("\n\n\n", src.index('"presentation": presentation', src.index(start)))]
+    chk(f"P25 {name} builder: presentation resolved, narration only with voice, no file copy without audio, texts forced by the presentation, stored",
+        "_draft_presentation(" in b and 'if presentation["voice"]:' in b and "_no_voice_narration(" in b and 'if narration["audio_path"]:' in b
+        and 'presentation["captions"]' in b and '"presentation": presentation' in b)
+rr2 = src[src.index("async def run_reassemble_only"):src.index("job[\"output_path\"] = output_path", src.index("async def run_reassemble_only"))]
+chk("P26 voice off: no narration rewrite at the assembly (nothing paid)", 'if job.get("narration_stale") and not _job_presentation(job)["voice"]' in rr2)
+chk("P27 the operator cannot turn the voice on for a draft made without one; texts asked for a job without them are written once",
+    "creata senza voce" in ep and "_write_scene_texts(job)" in ep)
+cp = src[src.index("async def create_video_from_partner"):src.index("async def _build_relinx_job_in_background")]
+chk("P28 partner: an invalid presentation is refused (422) before anything is created", cp.index("_partner_presentation_error") < cp.index("create_agency"))
+
+# captions generator: no call when not wanted; forced = in the job's language; a failure gives no texts
+import listing_scraper as ls
+calls = []
+class _Msg:
+    def __init__(self, t): self.content = [types.SimpleNamespace(type="text", text=t)]
+class _Cl:
+    def __init__(self, **k): self.messages = self
+    def create(self, **k):
+        calls.append(k["messages"][0]["content"])
+        if "FAILME" in k["messages"][0]["content"]: raise RuntimeError("down")
+        return _Msg('{"kitchen": "Eat-in kitchen", "bedroom": ""}')
+_real_anthropic, _real_track = ls.anthropic, ls._track_claude
+ls.anthropic = types.SimpleNamespace(Anthropic=_Cl); ls._track_claude = lambda r: r
+try:
+    r0 = ls.generate_captions_for_categories("desc", ["kitchen"])
+    chk("P29 switch off and not forced: no call, no texts (today's drafts unchanged)", r0 == {} and calls == [] and ls.SCENE_CAPTIONS_ENABLED is False)
+    r1 = ls.generate_captions_for_categories("desc", ["kitchen", "bedroom"], "en", True)
+    chk("P30 forced: one call in American English, room + one fact; empty texts dropped", r1 == {"kitchen": "Eat-in kitchen"}
+        and "in American English" in calls[-1] and "ONE plain fact" in calls[-1])
+    ls.generate_captions_for_categories("desc", ["kitchen"], "it", True)
+    chk("P31 Italian job: texts asked in Italian", "in Italian" in calls[-1])
+    chk("P32 forced and the call fails: no texts (never raw category names on screen)", ls.generate_captions_for_categories("FAILME", ["kitchen"], "it", True) == {})
+    chk("P33 scene text: given texts used with the switch off; none = empty", ls._scene_caption({"kitchen": "Cucina"}, "kitchen") == "Cucina"
+        and ls._scene_caption({}, "kitchen") == "" and ls._scene_caption({"kitchen": "Cucina"}, "bedroom") == "")
+finally:
+    ls.anthropic, ls._track_claude = _real_anthropic, _real_track
+
+# draft_check: the voice checks do not apply to a draft made without voice
+import draft_check as dc
+cfg6 = [{"category": c, "duration": 5} for c in ("exterior", "living_room", "kitchen", "bedroom", "bathroom", "outdoor")]
+nov = {"status": "draft", "scenes_config": cfg6, "narration_mode": "none", "presentation": {"voice": False, "music": "x"}, "narration_text": ""}
+ids = [i for lvl, i, _ in dc.evaluate(nov, [5.0]) if lvl == "FAIL"]
+chk("P34 draft_check: no-voice draft has no FAIL (C2/C3/C9/C10 skipped)", ids == [], ids)
+ids5 = [i for lvl, i, _ in dc.evaluate(dict(nov, scenes_config=cfg6[:5])) if lvl == "FAIL"]
+chk("P35 draft_check: 5 scenes without voice accepted", ids5 == [], ids5)
+voiced = {"status": "draft", "scenes_config": cfg6, "narration_mode": "none", "narration_text": ""}
+ids_v = {i for lvl, i, _ in dc.evaluate(voiced) if lvl == "FAIL"}
+chk("P36 draft_check: a voiced draft without a narration still fails C2/C3/C10 (mode 'none' alone is not a pass)", {"C2", "C3", "C10"} <= ids_v, ids_v)
+
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok_all else "SOME FAIL"); sys.exit(0 if ok_all else 1)

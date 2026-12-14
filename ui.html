@@ -1844,6 +1844,8 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
 
   // Add agency + sale forms
   const agOpts = agencies.map(a => `<option value="${a.agency_id}">${a.name}</option>`).join('');
+  window._agenciesForPres = agencies;   // 2026-12-14 (block 254): default presentation per agency
+  const musicOpts = Array.from(document.getElementById('pres-music')?.options || []).filter(o => o.value).map(o => `<option value="${o.value}">${o.textContent}</option>`).join('');
   html += `<div style="background:var(--bg);border:1px solid var(--rule);border-radius:var(--radius);padding:14px;margin-bottom:20px">
     <div style="display:flex;gap:8px;margin-bottom:10px">
       <input id="new-agency-name" placeholder="Nome nuova agenzia" style="flex:1;padding:7px;border:1px solid var(--rule);border-radius:6px;font-size:.8rem" />
@@ -1859,6 +1861,15 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
       <select id="logo-agency-select" style="flex:1;min-width:140px;padding:7px;border:1px solid var(--rule);border-radius:6px;font-size:.8rem">${agOpts}</select>
       <input id="logo-file-input" type="file" accept="image/png" style="flex:1;min-width:140px;font-size:.75rem" />
       <button class="lib-btn" onclick="uploadAgencyLogo()">📎 Logo cliente</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;font-size:.78rem">
+      <select id="agpres-agency" onchange="showAgencyPresentation()" style="flex:1;min-width:140px;padding:7px;border:1px solid var(--rule);border-radius:6px;font-size:.8rem">${agOpts}</select>
+      <label><input type="checkbox" id="agpres-voice" checked> Voce</label>
+      <label>Musica <select id="agpres-music"><option value="">Nessuna</option>${musicOpts}</select></label>
+      <label><input type="checkbox" id="agpres-captions"> Scritte</label>
+      <button class="lib-btn" onclick="saveAgencyPresentation(false)">Predefinito agenzia</button>
+      <button class="lib-btn" onclick="saveAgencyPresentation(true)">Ripristina</button>
+      <span id="agpres-msg" style="color:var(--muted)"></span>
     </div>
   </div>`;
 
@@ -1880,6 +1891,36 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
   html += `</table>`;
 
   el.innerHTML = html;
+  showAgencyPresentation();
+}
+
+// 2026-12-14 (block 254): the agency's default presentation for its NEW drafts (URL and partner); "Ripristina" = today's video
+function showAgencyPresentation() {
+  const id = document.getElementById('agpres-agency')?.value;
+  const a = (window._agenciesForPres || []).find(x => x.agency_id === id) || {};
+  const p = a.presentation || {};
+  document.getElementById('agpres-voice').checked = p.voice !== false;
+  document.getElementById('agpres-music').value = p.music || '';
+  document.getElementById('agpres-captions').checked = !!p.captions;
+  document.getElementById('agpres-msg').textContent = a.presentation ? 'predefinito salvato' : 'video standard (voce)';
+}
+async function saveAgencyPresentation(reset) {
+  const id = document.getElementById('agpres-agency')?.value, msg = document.getElementById('agpres-msg');
+  if (!id) return;
+  const fd = new FormData();
+  if (reset) fd.append('reset', 'true');
+  else {
+    fd.append('voice', document.getElementById('agpres-voice').checked ? 'true' : 'false');
+    fd.append('music', document.getElementById('agpres-music').value);
+    fd.append('captions', document.getElementById('agpres-captions').checked ? 'true' : 'false');
+  }
+  const r = await authFetch(`${API_BASE}/agencies/${id}/presentation`, {method: 'POST', body: fd});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { msg.textContent = d.detail || 'errore'; return; }
+  const list = window._agenciesForPres || [], i = list.findIndex(x => x.agency_id === id);
+  if (i >= 0) list[i] = d;
+  showAgencyPresentation();
+  msg.textContent = reset ? 'ripristinato: video standard' : 'salvato per le nuove bozze';
 }
 
 async function setJobClass(jobId, classification) {
