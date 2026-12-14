@@ -46,7 +46,7 @@ Request body:
 | `agency_name` | string | yes | The agency (or photographer) the video is for. |
 | `agency_external_id` | string | no | Your stable id for that agency. Recommended: without it agencies are matched by name. |
 | `property_name` | string | no | Title of the property. Default `"Property"`. |
-| `description` | string | yes | The listing text. The agency's own self-presentation is removed before the narration is written. |
+| `description` | string | yes | The listing text, in the narration language (`language`): every fact the narration says is checked against it. The agency's own self-presentation is removed before the narration is written. |
 | `features` | list of strings | no | Extra features (e.g. `"terrace"`, `"parking"`). |
 | `photos` | list of objects | yes | See below. |
 | `callback_url` | string (URL) | yes | Where we POST the result (see Webhooks). May contain your own token. |
