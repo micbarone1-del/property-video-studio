@@ -6,6 +6,7 @@ Start the fake instance first (. ~/pvs_fake/env.sh && ./start_fake.sh), then:   
   E3  the operator starts it ("Genera Video"), it finishes  -> done (an awaiting_approval is approved whole, as the operator would)
   E4  before the release                                    -> partner sees in_review, no video_url, download 400, NO webhook
   E5  the operator releases it (POST /jobs/{id}/release)    -> ONE webhook "completed" with id, external_ref, video_url
+  E5s that webhook is signed with the partner's own secret (X-PVS-Timestamp, X-PVS-Signature)   (2026-12-13, block 250)
   E6  after the release                                     -> partner sees completed + the same video_url
   E7  download with the partner key                         -> 200, video/mp4, the SAME bytes as the operator's final file
   E8  download without a key / with another partner's key   -> refused (401 / not 200)
@@ -29,11 +30,13 @@ def main():
     if requests.get(BASE + "/health", timeout=5).json().get("fake_providers") is not True:
         print("ABORT: port 8001 is not a fake instance")
         return 2
-    key = partner_api.create_partner("TEST fake-e2e " + uuid.uuid4().hex[:4])["api_key"]
+    created = partner_api.create_partner("TEST fake-e2e " + uuid.uuid4().hex[:4])
+    key, whsec = created["api_key"], created.get("webhook_secret") or ""
     other = partner_api.create_partner("TEST fake-e2e other " + uuid.uuid4().hex[:4])["api_key"]
     auth = {"Authorization": "Bearer " + key}
     tmp = Path(tempfile.mkdtemp(prefix="fakee2e_"))
     hooks = []
+    signed = []      # (raw body, X-PVS-Timestamp, X-PVS-Signature, time received) of each webhook (block 250)
 
     class Local(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
@@ -44,6 +47,7 @@ def main():
 
         def do_POST(self):
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            signed.append((raw.decode("utf-8", "replace"), self.headers.get("X-PVS-Timestamp"), self.headers.get("X-PVS-Signature"), time.time()))
             try:
                 hooks.append(json.loads(raw))
             except Exception:
@@ -151,6 +155,13 @@ def main():
     h = mine[0] if mine else {}
     check("E5 ONE webhook 'completed' with id, external_ref and video_url", rr.status_code == 200 and len(mine) == 1 and h.get("status") == "completed"
           and h.get("external_ref") == ext and str(h.get("video_url", "")).endswith("/v1/videos/%s/download" % jid), (rr.status_code, mine))
+
+    # E5s (block 250): the webhook carries the partner's own signature, verified as the partner would (partner_webhook.verify_signature)
+    import partner_webhook
+    mine_sig = [x for x in signed if ('"%s"' % jid) in x[0]]
+    ok_sig = bool(whsec) and len(mine_sig) == 1 and partner_webhook.verify_signature(whsec, mine_sig[0][0], mine_sig[0][1], mine_sig[0][2], mine_sig[0][3])
+    bad_sig = bool(mine_sig) and not partner_webhook.verify_signature("whsec_wrong", mine_sig[0][0], mine_sig[0][1], mine_sig[0][2], mine_sig[0][3])
+    check("E5s the webhook is signed with the partner's secret (and a wrong secret fails)", ok_sig and bad_sig, [(m[1], (m[2] or "")[:12]) for m in mine_sig])
 
     # E6-E8
     p1 = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()

@@ -4508,17 +4508,26 @@ def _partner_webhook_payload(job_id: str, job: dict, event: str) -> dict:
     return payload
 
 
+_UNSIGNED_WEBHOOK_WARNED = set()     # job ids already warned about an unsigned webhook (block 250: once per job, not per attempt)
+
+
 def _post_partner_webhook_once(job_id: str, job: dict, event: str):
     """ONE delivery attempt, run in a thread. Returns (ok, http_status, error_name). The error is the exception NAME only: its text can carry the
-    callback URL, which holds a token. Signing stays optional (unsigned + a warning when WEBHOOK_SIGNING_SECRET is not set)."""
+    callback URL, which holds a token. 2026-12-13 (block 250): a partner with its own secret gets X-PVS-Timestamp + X-PVS-Signature
+    (partner_webhook.signature_headers); otherwise as before: X-Signature with WEBHOOK_SIGNING_SECRET when set, else unsigned
+    (the warning once per job, not per attempt)."""
     import requests, hmac, hashlib, json as _json
     body = _json.dumps(_partner_webhook_payload(job_id, job, event))
     headers = {"Content-Type": "application/json"}
+    own = partner_api.webhook_secret(job.get("partner_id") or "")
     secret = os.getenv("WEBHOOK_SIGNING_SECRET", "")
-    if secret:
+    if own:
+        headers.update(partner_webhook.signature_headers(own, body, int(time.time())))
+    elif secret:
         headers["X-Signature"] = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
-    else:
-        log.warning(f"[Job {job_id}] WEBHOOK_SIGNING_SECRET not set -- sending unsigned webhook")
+    elif job_id not in _UNSIGNED_WEBHOOK_WARNED:
+        _UNSIGNED_WEBHOOK_WARNED.add(job_id)
+        log.warning(f"[Job {job_id}] partner has no webhook secret and WEBHOOK_SIGNING_SECRET is not set -- sending unsigned webhook")
     try:
         resp = requests.post(job["callback_url"], data=body, headers=headers, timeout=10)
     except Exception as e:

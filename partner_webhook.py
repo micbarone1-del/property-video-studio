@@ -2,6 +2,8 @@
 Decided with Michele: first attempt at once, then 3 retries after 1, 5 and 15 minutes (4 attempts in all); the result is stored in the job
 (job["webhook_delivery"]: event, status pending|delivered|failed, attempts, last_http, last_error, last_at, next_at); when every attempt fails the
 operator is told ONCE. Never the callback URL (it carries a token) and never a change of the video's own status."""
+import hashlib
+import hmac
 from datetime import datetime, timedelta
 
 RETRY_DELAYS = (60, 300, 900)
@@ -62,3 +64,25 @@ def failure_html(job_id: str, job: dict, state: dict) -> str:
     return (f"<p>Il partner non ha ricevuto la notifica di video {event_it} dopo {state.get('attempts')} tentativi (ultimo esito: {last}).</p>"
             f"<p>Job {job_id}, external_ref {job.get('external_ref')}. Il video e il suo stato non sono cambiati: il partner puo' comunque leggerlo con "
             f"GET /v1/videos/{job_id}. Se il suo indirizzo di ritorno e' di nuovo raggiungibile, va riavvisato a mano.</p>")
+
+
+# 2026-12-13 (block 250, Michele: "Ok"): signature of a webhook for a partner that has its own signing secret.
+# Headers X-PVS-Timestamp (unix seconds) and X-PVS-Signature "v1=<hex HMAC-SHA256(secret, timestamp + "." + raw body)>": the timestamp is
+# inside the signature, so the partner can refuse an old (replayed) webhook. Documented in docs/partner-api.md.
+SIGNATURE_TOLERANCE_SECS = 300
+
+
+def signature_headers(secret: str, body: str, ts: int) -> dict:
+    mac = hmac.new(secret.encode("utf-8"), f"{int(ts)}.{body}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return {"X-PVS-Timestamp": str(int(ts)), "X-PVS-Signature": f"v1={mac}"}
+
+
+def verify_signature(secret: str, body: str, ts_header: str, sig_header: str, now: float, tolerance=SIGNATURE_TOLERANCE_SECS) -> bool:
+    """What a partner does on its side (used by the tests and shown in the docs): True when the signature matches and the timestamp is recent."""
+    try:
+        ts = int(ts_header)
+    except (TypeError, ValueError):
+        return False
+    if abs(now - ts) > tolerance:
+        return False
+    return hmac.compare_digest(signature_headers(secret, body, ts)["X-PVS-Signature"], str(sig_header or ""))

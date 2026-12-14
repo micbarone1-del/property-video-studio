@@ -51,7 +51,8 @@ async def _notify_operator(job_id, event, subject, body_html, push_message, prio
 def _save_job(job_id): calls["saves"] += 1
 ns = {"asyncio": asyncio, "os": os, "log": logging.getLogger("t"), "JOBS": JOBS, "partner_webhook": pw, "_save_job": _save_job,
       "_notify_operator": _notify_operator, "_partner_failure_fields": lambda j: {"failure_code": "generation_failed"},
-      "_has_delivered_copy": lambda j: False}   # 2026-12-03: no delivered copy in these jobs
+      "_has_delivered_copy": lambda j: False,   # 2026-12-03: no delivered copy in these jobs
+      "time": __import__("time"), "partner_api": types.SimpleNamespace(webhook_secret=lambda pid: "")}   # block 250: no partner secret here
 exec(compile(seg, "api_server_segment", "exec"), ns)
 pw.RETRY_DELAYS = (0.01, 0.01, 0.01)   # the glue reads partner_webhook.RETRY_DELAYS through retry_delay / record_attempt
 
@@ -98,4 +99,31 @@ chk("PW17 the webhook code never changes the job's own status", '["status"] =' n
 chk("PW18 payload builder keeps the failure fields, signing stays optional with its warning", 'if event == "failed":' in seg and "_partner_failure_fields(" in seg and "X-Signature" in seg and "sending unsigned webhook" in seg)
 chk("PW19 the error returned to the state is the exception NAME, not its text", "type(e).__name__" in seg and "str(e)" not in seg.split("async def _webhook_attempt")[0])
 chk("PW20 a restart resumes pending deliveries", '@app.on_event("startup")\nasync def _resume_pending_webhooks' in src and "partner_webhook.pending_event_jobs(JOBS)" in src and "first_delay=30" in src)
+# --- 2026-12-13 (block 250): signature per partner
+import time as _t
+body = '{"id": "a1", "status": "completed"}'
+hd = pw.signature_headers("whsec_x", body, 1700000000)
+chk("PW21 headers: timestamp and v1= hex HMAC of timestamp.body", hd["X-PVS-Timestamp"] == "1700000000" and hd["X-PVS-Signature"].startswith("v1=") and len(hd["X-PVS-Signature"]) == 67)
+import hmac as _h, hashlib as _hl
+chk("PW22 the documented recipe gives the same signature", hd["X-PVS-Signature"] == "v1=" + _h.new(b"whsec_x", b"1700000000." + body.encode(), _hl.sha256).hexdigest())
+v = lambda sec=None, b=body, ts="1700000000", sg=None, now=1700000010: pw.verify_signature(sec or "whsec_x", b, ts, sg if sg is not None else hd["X-PVS-Signature"], now)
+chk("PW23 verifies with the right secret, body and recent timestamp", v())
+chk("PW24 wrong secret / changed body / changed timestamp / missing headers fail", not v(sec="whsec_y") and not v(b=body + " ") and not v(ts="1700000001") and not v(ts=None) and not v(sg=""))
+chk("PW25 an old webhook (replay, > 5 min) fails", not v(now=1700000000 + 301) and v(now=1700000000 + 299))
+import tempfile, pathlib, partner_api as pa
+_orig = pa.PARTNERS_FILE
+pa.PARTNERS_FILE = pathlib.Path(tempfile.mkdtemp()) / "partners.json"
+try:
+    c = pa.create_partner("TEST sig")
+    chk("PW26 a new partner gets a webhook secret, returned with the key, readable for signing", c.get("webhook_secret", "").startswith("whsec_") and pa.webhook_secret(c["partner_id"]) == c["webhook_secret"])
+    old = [{"partner_id": "pt_old", "name": "Old", "api_key_hash": "h", "active": True}]
+    pa._save(pa.PARTNERS_FILE, pa.list_partners() + old)
+    chk("PW27 an older partner (Relinx) has none -> unsigned path as before", pa.webhook_secret("pt_old") == "" and pa.webhook_secret("pt_unknown") == "")
+    n = pa.set_webhook_secret("pt_old")
+    chk("PW28 set_webhook_secret gives an existing partner a secret once; unknown partner -> None", n.startswith("whsec_") and pa.webhook_secret("pt_old") == n and pa.set_webhook_secret("pt_nobody") is None)
+finally:
+    pa.PARTNERS_FILE = _orig
+snd = src[src.index("def _post_partner_webhook_once"):src.index("async def _webhook_attempt")]
+chk("PW29 the sender signs with the partner's own secret first, keeps the old path, warns once per job",
+    snd.index("partner_api.webhook_secret(") < snd.index("if own:") < snd.index("elif secret:") and "_UNSIGNED_WEBHOOK_WARNED" in snd and "signature_headers(own, body" in snd)
 print("ALL PASS" if ok_all else "SOME FAIL"); sys.exit(0 if ok_all else 1)
