@@ -3,7 +3,8 @@
 DRAFT 2026-12-11. Written from the code (`api_server.py` partner routes, `partner_api.py`, `partner_webhook.py`, `partner_messages.py`),
 not from memory. Items marked **[not yet available]** are planned, not live.
 
-Property Video Studio turns the photos and the description of a property listing into a narrated video (about 30 seconds, 1920x1080).
+Property Video Studio turns the photos and the description of a property listing into a video (about 30 seconds, 1920x1080), narrated
+or with music and on-screen texts.
 A partner (a CRM, a photography platform) sends a listing; we build the video, a person on our side checks it, and the partner is notified
 when it is ready to download.
 
@@ -55,6 +56,7 @@ Request body:
 | `agency_logo_url` | string (URL) | no | The agency logo, shown in a corner of the video. |
 | `voice_id` | string | no | Leave empty: the default voice is used. |
 | `output_format` | string | no | `"landscape"` (16:9). Leave empty to let us decide from the photos. **[portrait: not yet available]** |
+| `presentation` | object | no | How the video sounds and what it shows: voice, background music, on-screen texts. See below. Missing: the choice agreed for the agency, otherwise a narrated video without music or texts. |
 
 Each item of `photos`:
 
@@ -64,6 +66,18 @@ Each item of `photos`:
 | `category` | string | no | Room type if you have it (e.g. `living_room`, `kitchen`, `bedroom`, `bathroom`, `exterior`, `floorplan`). Missing or unknown: we classify the photo. |
 | `order` | integer | no | Your display order. |
 | `label` (or `caption`) | string | no | The caption the agency gave the photo. |
+
+`presentation` (all fields optional):
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `voice` | boolean | `true` | `false`: no narration; the video is about 30 seconds with music (and texts, if asked). |
+| `music` | `true`, `false`, `null` or a track name | none (with voice); our default track (without voice) | `true`: our default track. A track name must be one we gave you. A video without voice always has music. |
+| `captions` | boolean | `false` | `true`: a short text on each scene (the room and at most one fact from your `description`), in the language of the video. |
+
+Examples: `{"voice": false, "captions": true}` (music and texts, no narration); `{"music": true}` (narration with soft music under it).
+A `presentation` object replaces the choice agreed for the agency as a whole: fields you leave out take the defaults of this table, not
+the agency's choice. An unknown field, a wrong type, an unknown track, or `"voice": false` with `"music": false` gets `422` and creates nothing.
 
 What makes a listing suitable: at least **5 usable photos** covering at least **4 different environments** (for example living room,
 kitchen, bedroom, bathroom, exterior). Floor plans, photos with logos or watermarks, and portrait (vertical) photos are not used in the
@@ -182,7 +196,7 @@ When a video reaches `completed` or `failed`, we POST to your `callback_url`:
 | `401` | Missing, malformed or invalid API key. |
 | `403` | The video belongs to another account. |
 | `404` | Unknown id or `external_ref`. |
-| `422` | The request body is not valid (missing required field, wrong type). The answer lists the fields. |
+| `422` | The request body is not valid (missing required field, wrong type, invalid `presentation`). The answer says what is wrong. |
 | `429` | Videos-per-agency limit reached; see `Retry-After`. |
 | `500` | Our error. |
 

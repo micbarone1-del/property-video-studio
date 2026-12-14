@@ -1942,7 +1942,9 @@ CAPTIONS_PROMPT = """Based on this property description:
 {description}
 ---
 
-Write a short on-screen caption (3-6 words, in Italian) for each of these scenes/categories: {categories}
+Write a short on-screen caption (3-6 words, in {language}) for each of these scenes/categories: {categories}
+
+Each caption names the room and, when the description states one, ONE plain fact about it (for example its size, its view or what it opens onto).
 
 Stay objective and factual — describe what's actually in the description plainly, don't add promotional or subjective adjectives (e.g. "moderna," "stupendo," "esclusivo") unless the description itself uses that language. A caption like "Cucina abitabile" is better than "Cucina abitabile moderna" if "moderna" isn't actually stated anywhere in the description.
 
@@ -2104,17 +2106,27 @@ SCENE_CAPTIONS_ENABLED = False
 
 
 def _scene_caption(captions: dict, category: str) -> str:
-    return captions.get(category, category) if SCENE_CAPTIONS_ENABLED else ""
+    # 2026-12-14 (block 254): texts asked by the job's presentation are used even with the switch off (generate_captions_for_categories
+    # returns {} when the switch is off and the job did not ask for texts, so nothing changes for those jobs)
+    if SCENE_CAPTIONS_ENABLED:
+        return captions.get(category, category)
+    return (captions or {}).get(category, "")
 
 
-def generate_captions_for_categories(description: str, categories: list) -> dict:
+_CAPTION_LANGUAGES = {"it": "Italian", "en": "American English"}
+
+
+def generate_captions_for_categories(description: str, categories: list, language: str = "it", force: bool = False) -> dict:
     """Generates short on-screen captions for exactly the given categories —
     called AFTER scene count/category selection is known (see
     generate_narration_and_derive_scenes), not before, since which
-    categories end up selected depends on the real narration length."""
-    if not SCENE_CAPTIONS_ENABLED:
+    categories end up selected depends on the real narration length.
+    2026-12-14 (block 254): force = the job's presentation asks for texts (written even with SCENE_CAPTIONS_ENABLED off), in the job's
+    language; a forced call that fails returns {} (no raw category names on screen)."""
+    if not (SCENE_CAPTIONS_ENABLED or force) or not categories:
         return {}
-    prompt = CAPTIONS_PROMPT.format(description=description, categories=", ".join(categories))
+    prompt = CAPTIONS_PROMPT.format(description=description, categories=", ".join(categories),
+                                    language=_CAPTION_LANGUAGES.get(language, "Italian"))
     try:
         client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
         response = _track_claude(client.messages.create(model=MODEL, max_tokens=1024,
@@ -2128,8 +2140,12 @@ def generate_captions_for_categories(description: str, categories: list) -> dict
             brace_match = re.search(r"\{.*\}", raw, re.DOTALL)
             if brace_match:
                 json_str = brace_match.group(0)
-        return json.loads(json_str)
+        out = json.loads(json_str)
+        return {str(k): str(v).strip() for k, v in out.items() if str(v or "").strip()} if isinstance(out, dict) else {}
     except Exception as e:
+        if force:
+            log.warning(f"[Scraper] Caption generation failed: no on-screen texts ({e})")
+            return {}
         log.warning(f"[Scraper] Caption generation failed, using category names as fallback: {e}")
         return {cat: cat for cat in categories}
 

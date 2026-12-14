@@ -1836,3 +1836,9 @@ The tests are the same as 2026-12-09 (T-V1..T-V4, NOT RUN). Bottlenecks known, a
 - NOT NEEDED for the call (Michele 2026-12-14): English demo videos for HDPhotoHub already exist on the demo page (off-app demo, blocks 174/176). An English video through the app end to end only when a real US request comes. OPEN: English word bands (several clip speeds at 0.8, the minimum); photo facts in English; Claude cost of English drafts 0.73 EUR (Italian about 0.5).
 - OPEN, separate PR, needs Michele's ok (narration rules): Italian small defects ("una delle camere", plural room words).
 - WATCH: Claude cost of 0db60b92 0.72 EUR (usual about 0.5).
+
+## 2026-12-14 (evening)
+- Presentation options: PR open (blocks 253-255). Next: Michele merges, Opus review (narration path and delivery touched), root block to copy the tracks to production music/, release with Michele's ok. Then a first real voiceless video checked by Michele (F78).
+- Relinx: tell them about the optional `presentation` field when convenient (proposal in block 255); never set a voiceless default on a Relinx agency without Relinx agreeing.
+- Noted from the review: the texts call (about 0.01 EUR) is not added to the job's claude_usage (global counter only).
+- Still open: Italian narration defects (needs ok); portrait (postponed); minimal-prompt test for risky scenes (about 3 USD, later).

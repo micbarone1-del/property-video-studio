@@ -15,45 +15,69 @@ try:
 except ImportError:
     _PIL_AVAILABLE = False
 
-def _burn_caption(clip, caption_text, font_size=38):
-    """Burn a caption bar at the bottom of a MoviePy clip using PIL. No ImageMagick needed.
-    Uses fl_image() to preserve all clip metadata (fps, size, duration, audio)."""
+# 2026-12-14 (block 253, Michele): on-screen texts with the graphics of demo 2: Montserrat (SIL Open Font License, assets/fonts),
+# white text with a soft shadow over a light dark gradient, lower left. Size follows the video height (landscape and portrait).
+CAPTION_FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "Montserrat.ttf")
+
+
+def _caption_font(size):
+    try:
+        f = ImageFont.truetype(CAPTION_FONT, size)
+        try:
+            f.set_variation_by_name("Medium")
+        except Exception:
+            pass
+        return f
+    except Exception:
+        try:
+            return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size)
+        except Exception:
+            return ImageFont.load_default()
+
+
+def _caption_overlay(w, h, caption_text):
+    """The RGBA layer of one caption (drawn ONCE per clip, then composited on every frame). None if there is nothing to draw."""
+    text = " ".join(str(caption_text or "").split())
+    if not text:
+        return None
+    size = max(18, int(h * 0.042))
+    font = _caption_font(size)
+    margin_x, margin_y = int(w * 0.05), int(h * 0.11)   # above the "Generated with AI" label (bottom left, 40 px margin, 24 px high)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    band = int(h * 0.32)
+    grad = Image.new("L", (1, band))
+    for y in range(band):
+        grad.putpixel((0, y), int(150 * (y / max(1, band - 1)) ** 1.6))
+    shade = Image.new("RGBA", (w, band), (0, 0, 0, 255))
+    shade.putalpha(grad.resize((w, band)))
+    overlay.alpha_composite(shade, (0, h - band))
+    draw = ImageDraw.Draw(overlay)
+    max_w = int(w * 0.80)
+    while size > 18 and draw.textlength(text, font=font) > max_w:   # a long text gets smaller, never cut
+        size -= 2
+        font = _caption_font(size)
+    tx, ty = margin_x, h - margin_y - size
+    sh = max(1, size // 18)
+    draw.text((tx + sh, ty + sh), text, font=font, fill=(0, 0, 0, 140))
+    draw.text((tx, ty), text, font=font, fill=(255, 255, 255, 245))
+    return overlay
+
+
+def _burn_caption(clip, caption_text, font_size=None):
+    """Burn the scene's on-screen text into a MoviePy clip (PIL, no ImageMagick). Keeps fps/size/duration/audio.
+    font_size is ignored since 2026-12-14 (the size follows the video height); kept for old callers."""
     if not caption_text or not _PIL_AVAILABLE:
         return clip
     try:
         w, h = clip.size
-        bar_h = font_size + 24
-        padding = 12
-
-        # Try to load a system font, fall back to default
-        try:
-            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", font_size)
-        except Exception:
-            try:
-                font = ImageFont.truetype("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", font_size)
-            except Exception:
-                font = ImageFont.load_default()
+        overlay = _caption_overlay(w, h, caption_text)
+        if overlay is None:
+            return clip
 
         def add_caption_to_frame(frame):
-            """Applied per-frame via fl_image — preserves clip fps/duration/size."""
-            img = Image.fromarray(frame)
-            overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-            draw = ImageDraw.Draw(overlay)
-            draw.rectangle([(0, h - bar_h), (w, h)], fill=(0, 0, 0, 180))
-            try:
-                bbox = draw.textbbox((0, 0), caption_text, font=font)
-                tw = bbox[2] - bbox[0]
-            except Exception:
-                tw = len(caption_text) * (font_size // 2)
-            tx = max(padding, (w - tw) // 2)
-            ty = h - bar_h + (bar_h - font_size) // 2
-            draw.text((tx, ty), caption_text, font=font, fill=(255, 255, 255, 255))
-            base = img.convert("RGBA")
-            combined = Image.alpha_composite(base, overlay)
-            return np.array(combined.convert("RGB"))
+            base = Image.fromarray(frame).convert("RGBA")
+            return np.array(Image.alpha_composite(base, overlay).convert("RGB"))
 
-        # fl_image applies a function to every frame while keeping fps/size/duration intact
-        # MoviePy 2.x uses image_transform() instead of fl_image()
         try:
             return clip.image_transform(add_caption_to_frame)
         except AttributeError:

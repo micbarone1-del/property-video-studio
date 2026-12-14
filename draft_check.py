@@ -42,19 +42,25 @@ def evaluate(meta: dict, silences=None, image_hashes=None) -> list:
     sr = meta.get("selection_report") or {}
 
     mode = meta.get("narration_mode")
-    if mode not in ("per_scene", "anchored"):
+    # 2026-12-14 (block 254): a draft made without voice (presentation voice off, narration_mode "none"): the voice checks C2/C3/C9/C10/C11 do
+    # not apply; C4 takes 5 or 6 scenes of 5 s
+    pres = meta.get("presentation") if isinstance(meta.get("presentation"), dict) else {}
+    no_voice = pres.get("voice") is False and mode == "none"
+    if no_voice:
+        silences = None
+    elif mode not in ("per_scene", "anchored"):
         add("FAIL", "C2", f"narration mode is {mode!r} (the voice is not tied to the scenes); reason: {meta.get('narration_script_fallback')}")
     # 2026-12-04 (register block 170): 6 scenes, or 5 when the listing has only 5 usable photos; the voice band moves 5 s per scene
     # (listing_scraper._speech_band: 26-32 s for 6, 21-27 s for 5)
     n_sc = len(cfg)
     lo, hi = SPEECH_MIN + (n_sc - 6) * 5, SPEECH_MAX + (n_sc - 6) * 5
     dur = meta.get("narration_duration_secs")
-    if not isinstance(dur, (int, float)) or not (lo <= dur <= hi):
+    if not no_voice and (not isinstance(dur, (int, float)) or not (lo <= dur <= hi)):
         add("FAIL", "C3", f"voice lasts {dur} s, allowed {lo}-{hi} s for {n_sc} scenes")
     # 5 scenes only when the narration was WRITTEN for 5 (anchored, 5 targets): a 6-scene narration on 5 clips (a photo lost at download)
     # would be assembled without the timeline (review of block 170)
     _targets = len(((meta.get("timeline") or {}).get("targets")) or [])
-    if not (n_sc == 6 or (n_sc == 5 and mode == "anchored" and _targets == 5)) or any(c.get("duration") != 5 for c in cfg):
+    if not (n_sc == 6 or (n_sc == 5 and (no_voice or (mode == "anchored" and _targets == 5)))) or any(c.get("duration") != 5 for c in cfg):
         add("FAIL", "C4", f"expected 6 scenes of 5 s (or 5 with a narration written for 5), got {[c.get('duration') for c in cfg]}, "
                           f"narration {mode} with {_targets} targets")
     if image_hashes:
@@ -92,6 +98,8 @@ def evaluate(meta: dict, silences=None, image_hashes=None) -> list:
         no_invite, price = R["invite"] not in text, bool(R["mentions_price_re"].search(text))
     else:
         no_invite, price = "contatt" not in text, ("€" in text or bool(re.search(r"\beuro\b", text)))
+    if no_voice:
+        no_invite, price = False, False
     if no_invite:
         add("FAIL", "C10", "the narration has no closing invitation to contact the agency")
     if price:

@@ -246,7 +246,145 @@ def _get_rolling_monthly_job_count(exclude_job: str = None) -> int:
 
 
 
-def _overlay_narration_audio(video_path: str, narration_path: str, transition_style: str = "fade"):
+# 2026-12-14 (block 253, Michele): presentation options of a video: voice, background music, on-screen texts.
+# Music: free tracks (Pixabay Content License) in DATA_DIR/music, OUTSIDE the repo (the licence forbids redistributing the raw tracks).
+# The tracks differ by up to 7 dB (measured 2026-12-14: -11.1 to -18.4 dB mean): each is brought to a TARGET mean level, not by a fixed factor.
+# A narration in a final video measures about -21 dB while speaking (-24.7 dB mean with pauses, 0db60b92).
+MUSIC_LEVEL_DB_UNDER_VOICE = -38.0   # the bed under the narration, about 16 dB below the voice
+MUSIC_LEVEL_DB_ALONE = -20.0         # the music of a video without voice, about the level of a voice
+MUSIC_FADE_IN_SECS, MUSIC_FADE_OUT_SECS = 1.0, 2.5
+
+
+def _music_dir():
+    import cost_model as _cm
+    return _cm.DATA_DIR / "music"
+
+
+def _music_tracks() -> list:
+    """The ids (file names without .mp3) of the available tracks, sorted; [] when the folder is missing."""
+    d = _music_dir()
+    return sorted(p.stem for p in d.glob("*.mp3")) if d.is_dir() else []
+
+
+def _music_path(choice):
+    """The file of a music choice: None / "" / False = no music; True / "auto" = the first track; a track id = that track (None if missing)."""
+    if not choice:
+        return None
+    tracks = _music_tracks()
+    if not tracks:
+        return None
+    tid = tracks[0] if choice is True or str(choice).lower() == "auto" else str(choice)
+    p = _music_dir() / f"{tid}.mp3"
+    return str(p) if tid in tracks and p.exists() else None
+
+
+_MUSIC_LEVELS = {}
+
+
+def _mean_volume_db(path: str) -> float:
+    """Mean level of an audio file in dB (ffmpeg volumedetect), cached per file and change time; -14 dB when it cannot be measured."""
+    import subprocess
+    key = (path, os.path.getmtime(path))
+    if key not in _MUSIC_LEVELS:
+        val = -14.0
+        try:
+            err = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-af", "volumedetect", "-f", "null", "-"],
+                                 capture_output=True, text=True, timeout=120).stderr
+            for line in err.splitlines():
+                if "mean_volume:" in line:
+                    val = float(line.split("mean_volume:")[1].split("dB")[0])
+        except Exception as e:
+            log.warning(f"[Music] level of {path} not measured ({type(e).__name__}): -14 dB assumed")
+        _MUSIC_LEVELS[key] = val
+    return _MUSIC_LEVELS[key]
+
+
+def _music_gain(path: str, under_voice: bool) -> float:
+    """The factor that brings this track to its target level (under a voice, or alone)."""
+    target = MUSIC_LEVEL_DB_UNDER_VOICE if under_voice else MUSIC_LEVEL_DB_ALONE
+    return 10 ** ((target - _mean_volume_db(path)) / 20.0)
+
+
+def _job_presentation(job: dict) -> dict:
+    """THE presentation of a job: {"voice": bool, "music": track id | None, "captions": bool}. Missing = today's video (voice, no music,
+    no texts). The old job flag show_captions counts only while the job has no presentation (block 255: unticking must work)."""
+    pr = job.get("presentation") if isinstance(job.get("presentation"), dict) else {}
+    music = pr.get("music")
+    return {"voice": pr.get("voice", True) is not False,
+            "music": (str(music) if music not in (None, False, "", "none") else None),
+            "captions": bool(pr.get("captions")) if isinstance(job.get("presentation"), dict) else bool(job.get("show_captions"))}
+
+
+def _normalise_presentation(raw) -> dict:
+    """2026-12-14 (block 254): any requested presentation (a partner's JSON, an agency default) as {"voice", "music", "captions"}, no checks.
+    Missing keys = today's video (voice on, no music, no texts). music: true / "auto" = the first track; false / null / "" / "none" = none;
+    a name = that track. Voice off without a track = the first track (a video without voice always has music)."""
+    raw = raw if isinstance(raw, dict) else {}
+    voice = raw.get("voice", True) is not False
+    m = raw.get("music")
+    if m is True or (isinstance(m, str) and m.strip().lower() == "auto"):
+        m = (_music_tracks() or [None])[0]
+    elif m in (None, False) or (isinstance(m, str) and m.strip().lower() in ("", "none")):
+        m = None
+    else:
+        m = str(m).strip()
+    if not voice and m is None:
+        m = (_music_tracks() or [None])[0]
+    return {"voice": voice, "music": m, "captions": bool(raw.get("captions"))}
+
+
+def _presentation_problem(pres: dict):
+    """THE check of a presentation: None when fine, else "unknown_track" or "no_audio" (neither voice nor music)."""
+    if pres.get("music") and pres["music"] not in _music_tracks():
+        return "unknown_track"
+    if not pres.get("voice") and not pres.get("music"):
+        return "no_audio"
+    return None
+
+
+def _partner_presentation_error(raw):
+    """The partner's `presentation` field: None when valid, else a message for the 422 answer (English, the API language)."""
+    extra = sorted(set(raw) - {"voice", "music", "captions"})
+    if extra:
+        return f"presentation: unknown field(s) {extra}"
+    for k in ("voice", "captions"):
+        if k in raw and not isinstance(raw[k], bool):
+            return f"presentation.{k} must be true or false"
+    if "music" in raw and not (raw["music"] is None or isinstance(raw["music"], (bool, str))):
+        return "presentation.music must be true, false, null or a track name"
+    if raw.get("voice") is False and "music" in raw and (raw["music"] in (None, False) or str(raw["music"]).strip().lower() in ("", "none")):
+        return "presentation: a video without voice needs music"
+    why = _presentation_problem(_normalise_presentation(raw))
+    if why == "unknown_track":
+        return f"presentation.music: unknown track; available: {_music_tracks()}"
+    if why == "no_audio":
+        return "presentation: a video without voice needs music"
+    return None
+
+
+def _draft_presentation(requested, agency) -> dict:
+    """THE presentation of a new draft (URL and partner builders): the request's own choice, else the agency default, else today's video."""
+    if isinstance(requested, dict):
+        return _normalise_presentation(requested)
+    if agency and isinstance(agency.get("presentation"), dict):
+        return _normalise_presentation(agency["presentation"])
+    return _normalise_presentation(None)
+
+
+def _text_language_of(voice_id) -> str:
+    """The language of the texts of a job: the language of its voice (voice_generation.text_language, the ONE rule)."""
+    import voice_generation
+    return voice_generation.text_language(voice_id or None)
+
+
+def _no_voice_narration(scene_count: int) -> dict:
+    """2026-12-14 (block 254): what a draft without voice has instead of the narration result: no text, no audio, classic 5 s clips
+    (timeline None), the scene count of the selection. Nothing is paid."""
+    return {"ok": True, "scene_count": scene_count, "narration_text": "", "audio_path": None, "speech_duration_secs": None,
+            "sync": None, "narration_mode": "none", "timeline": None}
+
+
+def _overlay_narration_audio(video_path: str, narration_path, transition_style: str = "fade", music_path=None):
     """
     Overlays the continuous narration track onto the assembled video, with
     blank (black/white) padding at the start and end, and fades between the
@@ -277,14 +415,15 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
     pad_colour = (255, 255, 255) if "white" in (transition_style or "").lower() else (0, 0, 0)
 
     video = VideoFileClip(video_path)
-    narration = AudioFileClip(narration_path)
+    # 2026-12-14 (block 253): the narration is optional (a video with music only); the music bed is optional (under the voice or alone)
+    narration = AudioFileClip(narration_path) if narration_path else None
     fps = video.fps or 24
 
     # 2026-10-15: the lead/trail blank frames are concatenated AROUND the video,
     # so only speech that runs past the END OF THE VIDEO needs extra trailing
     # padding (it used to compare lead + speech + trail against the video
     # length, counting the buffers a second time and adding ~2 s of dead air).
-    overflow = max(0.0, narration.duration - video.duration)
+    overflow = max(0.0, narration.duration - video.duration) if narration else 0.0
 
     lead_pad  = LEAD_SECS
     trail_pad = TRAIL_SECS + overflow   # trailing padding absorbs the overflow
@@ -295,10 +434,22 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
     faded = video.with_effects([FadeIn(FADE_SECS), FadeOut(FADE_SECS)])
     padded = concatenate_videoclips([lead_clip, faded, trail_clip])
 
-    narration = narration.with_start(lead_pad)
+    tracks = []
+    if narration:
+        narration = narration.with_start(lead_pad)
+        tracks.append(narration)
+    music = None
+    if music_path:
+        from moviepy.audio.fx import AudioLoop, AudioFadeIn, AudioFadeOut, MultiplyVolume
+        music = AudioFileClip(music_path)
+        total = padded.duration
+        bed = music.with_effects([AudioLoop(duration=total)]) if music.duration < total else music.subclipped(0, total)
+        bed = bed.with_effects([MultiplyVolume(_music_gain(music_path, bool(narration))),
+                                AudioFadeIn(MUSIC_FADE_IN_SECS), AudioFadeOut(MUSIC_FADE_OUT_SECS)]).with_start(0)
+        tracks.insert(0, bed)
 
     log.info(
-        f"[Narration] video={video.duration:.1f}s narration={narration.duration:.1f}s "
+        f"[Narration] video={video.duration:.1f}s narration={(narration.duration if narration else 0):.1f}s music={'yes' if music else 'no'} "
         f"lead={lead_pad:.2f}s trail={trail_pad:.2f}s overflow_absorbed={overflow:.2f}s "
         f"pad={'white' if pad_colour == (255,255,255) else 'black'} "
         f"final={padded.duration:.1f}s"
@@ -310,7 +461,7 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
     # from t=0, completely ignoring with_start()). This was a REAL bug:
     # the lead/trail buffer above was computed correctly and logged
     # correctly, but never actually took effect in the rendered file.
-    final = padded.with_audio(CompositeAudioClip([narration]))
+    final = padded.with_audio(CompositeAudioClip(tracks)) if tracks else padded
     tmp_output = video_path + ".narration_tmp.mp4"
     final.write_videofile(
         tmp_output,
@@ -323,7 +474,10 @@ def _overlay_narration_audio(video_path: str, narration_path: str, transition_st
         **final_video_encode_args(),   # 2026-12-08 (block 177): same settings as the assembly; was a fixed 4000k
     )
     video.close()
-    narration.close()
+    if narration:
+        narration.close()
+    if music:
+        music.close()
     final.close()
     os.replace(tmp_output, video_path)
 
@@ -410,6 +564,24 @@ async def update_agency_ep(agency_id: str, name: str = Form(None), notes: str = 
     if not cost_model.get_agency(agency_id):
         raise HTTPException(status_code=404, detail='Agency not found')
     return cost_model.update_agency(agency_id, name=name, notes=notes)
+
+@app.post('/agencies/{agency_id}/presentation')
+async def set_agency_presentation_ep(agency_id: str, voice: bool = Form(True), music: str = Form(''), captions: bool = Form(False),
+                                     reset: bool = Form(False)):
+    """2026-12-14 (block 254): the agency's default for its NEW drafts (URL and partner); reset = back to today's video. A partner request
+    that sends its own `presentation` wins over this default. Drafts already made keep theirs."""
+    if not cost_model.get_agency(agency_id):
+        raise HTTPException(status_code=404, detail='Agency not found')
+    if reset:
+        return cost_model.set_agency_presentation(agency_id, None)
+    m = (music or '').strip()
+    pres = {'voice': bool(voice), 'music': (None if not m or m.lower() == 'none' else m), 'captions': bool(captions)}
+    why = _presentation_problem(pres)
+    if why == 'unknown_track':
+        raise HTTPException(status_code=400, detail=f'Brano sconosciuto: {m}')
+    if why == 'no_audio':
+        raise HTTPException(status_code=400, detail='Un video senza voce deve avere la musica.')
+    return cost_model.set_agency_presentation(agency_id, pres)
 
 @app.get('/sales')
 async def list_sales_ep():
@@ -1737,6 +1909,62 @@ async def apply_narration_durations(job_id: str, new_durations: str = Form(...))
 
 
 
+@app.get("/music/tracks")
+async def list_music_tracks():
+    """2026-12-14 (block 253): the background music tracks the operator (and later a partner) can choose."""
+    return {"tracks": _music_tracks()}
+
+
+async def _write_scene_texts(job: dict) -> int:
+    """Writes the on-screen texts of a job's scenes from its listing text (the ONE caption generator, in the job's language) into
+    scenes_config[i]["caption"]; returns how many scenes got one (0 = no listing text or the call failed)."""
+    import listing_scraper as scraper
+    desc = job.get("source_description") or ""
+    cfg = job.get("scenes_config") or []
+    cats = sorted({("outdoor" if c.get("category") in ("outdoor_early", "outdoor_late") else c.get("category")) for c in cfg if c.get("category")})
+    if not desc.strip() or not cats:
+        return 0
+    lang = "en" if str(job.get("language") or "").lower() == "en" else _text_language_of(job.get("voice_id"))
+    texts = await asyncio.to_thread(scraper.generate_captions_for_categories, desc, cats, lang, True)
+    n = 0
+    for c in cfg:
+        t = texts.get("outdoor" if c.get("category") in ("outdoor_early", "outdoor_late") else c.get("category"))
+        if t:
+            c["caption"] = t
+            n += 1
+    return n
+
+
+@app.post("/jobs/{job_id}/presentation")
+async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str = Form(""), captions: bool = Form(False)):
+    """2026-12-14 (block 253): saves the presentation of a job (voice, music track or none, on-screen texts). It takes effect at the next
+    assembly ("Genera video" on a finished video = reassembly, no new clips); saving while the job works is harmless (only the assembly reads it)."""
+    if job_id not in JOBS:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = JOBS[job_id]
+    m = (music or "").strip()
+    if m and m.lower() not in ("none", "auto") and m not in _music_tracks():
+        raise HTTPException(status_code=400, detail=f"Brano sconosciuto: {m}")
+    if not voice and (not m or m.lower() == "none"):
+        raise HTTPException(status_code=400, detail="Un video senza voce deve avere la musica.")
+    if voice and not job.get("narration_path") and job.get("narration_mode") == "none":
+        raise HTTPException(status_code=400, detail="Questa bozza è stata creata senza voce: non c'è una narrazione da usare.")
+    warning = None
+    if captions and not any(str((c or {}).get("caption") or "").strip() for c in (job.get("scenes_config") or [])):
+        # 2026-12-14 (block 254): texts asked for a job that has none: written once from the listing (Claude, about 0.01 EUR).
+        # Block 255 (review): never while the job works (its scene list may be replaced); a failure keeps voice and music and says so.
+        if job.get("status") in ("queued", "running") or _job_lock_status(job_id).get("locked"):
+            warning = "Scritte non create: il video è in lavorazione. Riprova quando ha finito."
+        elif not await _write_scene_texts(job):
+            warning = "Scritte non create (manca il testo dell'annuncio o la chiamata non è riuscita)."
+        if warning:
+            captions = False
+    job["presentation"] = {"voice": bool(voice), "music": (None if not m or m.lower() == "none" else m), "captions": bool(captions)}
+    _save_job(job_id)
+    log.info(f"[Job {job_id}] presentation set: {job['presentation']}")
+    return {"job_id": job_id, "presentation": _job_presentation(job), "warning": warning}
+
+
 @app.post("/jobs/{job_id}/narration/reassemble")
 async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTasks):
     """
@@ -1750,7 +1978,7 @@ async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTas
     job = JOBS[job_id]
 
 
-    if not job.get("narration_path"):
+    if not job.get("narration_path") and not _job_presentation(job)["music"]:   # 2026-12-14 (block 255): a video without voice is reassembled for its music
         raise HTTPException(status_code=400, detail="No narration generated yet for this job")
 
 
@@ -1988,11 +2216,15 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
             INTAKES[job_id]["refusal_report"] = scraper.refusal_report(extraction["photos"])
             raise _jr.PrepError(acceptance["message"])
 
-    agency_name = None
+    agency_name, _agency = None, None
     if agency_id:
         _agency = cost_model.get_agency(agency_id)
         if _agency:
             agency_name = _agency.get("name")
+    # 2026-12-14 (block 254): the agency's presentation (voice / music / texts); the premium video is voice only
+    presentation = _draft_presentation(None, _agency)
+    if premium and not presentation["voice"]:
+        presentation = dict(presentation, voice=True)
     scene_category_order = scraper.derive_available_category_order(extraction["photos"])
     property_name_final = property_name.strip() or extraction.get("address") or "Property"
     INTAKES[job_id]["property_name"] = property_name_final
@@ -2015,12 +2247,15 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
             raise _jr.PrepError(acceptance_final["message"])
         scene_category_order = scraper.derive_available_category_order(extraction["photos"])
 
-    narration = await asyncio.to_thread(
-        scraper.generate_narration_and_derive_scenes,
-        extraction["description"], extraction["address"], extraction["price"], voice_id or None,
-        premium, agency_name, scene_category_order, scene_sequence,
-        scraper.standard_scene_photos(pre_selection) if pre_selection is not None else None,
-    )
+    if presentation["voice"]:
+        narration = await asyncio.to_thread(
+            scraper.generate_narration_and_derive_scenes,
+            extraction["description"], extraction["address"], extraction["price"], voice_id or None,
+            premium, agency_name, scene_category_order, scene_sequence,
+            scraper.standard_scene_photos(pre_selection) if pre_selection is not None else None,
+        )
+    else:   # 2026-12-14 (block 254): no voice = no narration call (nothing paid), the scenes of the selection
+        narration = _no_voice_narration(len(scene_sequence))
     if not narration["ok"]:
         raise _jr.PrepError(f"Narration generation failed: {narration['error']}")
 
@@ -2085,7 +2320,8 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
     else:
         selected_categories = [cat for cat, photos in selection["selected"].items() if photos]
     captions = await asyncio.to_thread(
-        scraper.generate_captions_for_categories, extraction["description"], selected_categories
+        scraper.generate_captions_for_categories, extraction["description"], selected_categories,
+        _text_language_of(voice_id), presentation["captions"]
     )
 
     # 2026-07-21 unification fix (architecture assessment item 6): this
@@ -2096,8 +2332,10 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
     # every scraped job. Now stores the bare narration audio, exactly
     # like manual jobs, so the one shared assembly-time function applies
     # padding once, uniformly, for both workflows.
-    job_narration_path = str(job_dir / "narration.mp3")
-    shutil.copy2(narration["audio_path"], job_narration_path)
+    job_narration_path = None
+    if narration["audio_path"]:   # 2026-12-14 (block 254): a draft without voice has no narration file
+        job_narration_path = str(job_dir / "narration.mp3")
+        shutil.copy2(narration["audio_path"], job_narration_path)
 
     if premium:
         scenes_config = scraper.build_premium_video_scenes_config(selection, captions,
@@ -2194,6 +2432,7 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
         "awaiting_scenes": [],
         "narration_text": narration["narration_text"],
         "narration_path": job_narration_path,
+        "presentation": presentation,   # 2026-12-14 (block 254): voice / music / texts of this video
         "narration_duration_secs": narration["speech_duration_secs"],   # 2026-10-15: was the VIDEO length, mislabelled
         "narration_sync": narration.get("sync"),
         "narration_mode": narration.get("narration_mode"),   # 2026-10-22 (Patch B): per_scene | single_text
@@ -2295,6 +2534,7 @@ class RelinxVideoRequest(BaseModel):
     listing_url: str | None = None     # 2026-11-06 (optional): the original listing page, shown on the operator page to compare input and output
     language: str | None = None        # 2026-11-16 (optional): language of the messages to the agency; unknown or missing = "it" (partner_messages)
     agency_logo_url: str | None = None  # 2026-11-17 (optional): the agency logo; downloaded and stored as the agency logo (agency_logo.py)
+    presentation: dict | None = None    # 2026-12-14 (block 254, optional): {voice, music, captions}; missing = the agency default, else today's video
 
 
 def _map_internal_status_to_partner_status(internal_status: str, released: bool = False) -> str:
@@ -2473,6 +2713,12 @@ async def create_video_from_partner(
         return {"id": existing_id, "status": _partner_view_status(existing),
                 **({} if _has_delivered_copy(existing) else _partner_failure_fields(existing))}
 
+    # 2026-12-14 (block 254): the optional presentation is checked before anything is created (a wrong value = 422, nothing stored)
+    if payload.presentation is not None:
+        _bad = _partner_presentation_error(payload.presentation)
+        if _bad:
+            raise HTTPException(status_code=422, detail=_bad)
+
     # 2026-10-01 (backlog item 48): prefer the partner's own external
     # agency id when given -- name-only matching risks merging two real,
     # different agencies that happen to share a name. Falls back to
@@ -2585,6 +2831,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
         _voice = payload.voice_id or None
         if _lang == "en" and _vg_l.text_language(_voice) != "en":   # review of block 245: an English request never gets an Italian (or other) voice
             _voice = _vg_l.voice_for_language("en")
+        presentation = _draft_presentation(payload.presentation, agency)   # 2026-12-14 (block 254): the request's choice, else the agency default
         description_full, agency_text_removed = scraper.strip_agency_text(payload.description, _lang)   # 2026-11-16: the agency's own presentation is never narrated
         if agency_text_removed:
             log.info(f"[Job {job_id}] agency presentation dropped from the description ({len(agency_text_removed)} sentences)")
@@ -2647,12 +2894,15 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             return
         scene_category_order = scraper.derive_available_category_order(photos_for_selection)
 
-        narration = await asyncio.to_thread(
-            scraper.generate_narration_and_derive_scenes,
-            description_full, (None if (payload.property_name or "").strip() in ("", "Property") else payload.property_name.strip()), None, _voice, False,
-            agency.get("name"), scene_category_order, scene_sequence,
-            scraper.standard_scene_photos(pre_selection),
-        )
+        if presentation["voice"]:
+            narration = await asyncio.to_thread(
+                scraper.generate_narration_and_derive_scenes,
+                description_full, (None if (payload.property_name or "").strip() in ("", "Property") else payload.property_name.strip()), None, _voice, False,
+                agency.get("name"), scene_category_order, scene_sequence,
+                scraper.standard_scene_photos(pre_selection),
+            )
+        else:   # 2026-12-14 (block 254): no voice = no narration call (nothing paid), the scenes of the selection
+            narration = _no_voice_narration(len(scene_sequence or []))
         if not narration["ok"]:
             JOBS[job_id].update({"status": "failed", "message": f"Narration generation failed: {narration['error']}",
                                  "failure_code": "narration_failed",
@@ -2702,11 +2952,14 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
 
         selected_categories = [cat for cat, photos in selection["selected"].items() if photos]
         captions = await asyncio.to_thread(
-            scraper.generate_captions_for_categories, description_full, selected_categories
+            scraper.generate_captions_for_categories, description_full, selected_categories,
+            ("en" if _lang == "en" else _text_language_of(_voice)), presentation["captions"]
         )
 
-        job_narration_path = str(job_dir / "narration.mp3")
-        shutil.copy2(narration["audio_path"], job_narration_path)
+        job_narration_path = None
+        if narration["audio_path"]:   # 2026-12-14 (block 254): a draft without voice has no narration file
+            job_narration_path = str(job_dir / "narration.mp3")
+            shutil.copy2(narration["audio_path"], job_narration_path)
 
         # 2026-10-29: a partner (API) job never asks for watermark removal: the photos are the agency's originals
         scenes_config = scraper.build_standard_video_scenes_config(
@@ -2786,6 +3039,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
             "claude_usage": claude_usage,
             "narration_text": narration["narration_text"],
             "narration_path": job_narration_path,
+        "presentation": presentation,   # 2026-12-14 (block 254): voice / music / texts of this video
             "narration_duration_secs": narration["speech_duration_secs"],   # 2026-10-15: was the VIDEO length, mislabelled
             "narration_sync": narration.get("sync"),
             "narration_mode": narration.get("narration_mode"),   # 2026-10-22 (Patch B): per_scene | single_text
@@ -4842,7 +5096,14 @@ async def run_reassemble_only(job_id: str):
         if not clip_paths:
             raise RuntimeError("Nessuna clip disponibile per l'assemblaggio")
 
-        if job.get("narration_stale"):
+        _pres0 = _job_presentation(job)
+        if not _pres0["voice"] and not _music_path(_pres0["music"]):
+            # 2026-12-14 (block 255): never a silent video: the previous video stays, the operator is told (the reassembly-failed path)
+            raise RuntimeError(f"Video senza voce: il brano {_pres0['music']!r} non c'è nella cartella musica")
+        if job.get("narration_stale") and not _pres0["voice"]:
+            # 2026-12-14 (block 254): voice off: no rewrite (nothing paid); the mark stays for when the voice is turned on again
+            log.info(f"[Job {job_id}] narration rewrite skipped: the presentation has no voice")
+        elif job.get("narration_stale"):
             # 2026-12-03 (block 146): scenes reordered / photo replaced on an anchored job: the voice follows the new order BEFORE the assembly (after the clip check:
             # nothing is spent when a clip is missing).
             # A failure goes to the existing "reassembly failed" path below: the previous video stays, the operator is told, the mark stays.
@@ -4856,7 +5117,7 @@ async def run_reassemble_only(job_id: str):
         # 2026-10-23 (Patch J, backlog 82): anchor-driven timeline. Only when the job carries one, every scene has its clip
         # (a missing clip would shift the targets) and the scene count is the one the timeline was calculated for.
         _targets = None
-        _tl = job.get("timeline")
+        _tl = job.get("timeline") if _job_presentation(job)["voice"] else None   # 2026-12-14 (block 255): no voice = classic 5 s clips (an old timeline may be stale)
         if _tl and _tl.get("mode") == "anchored":
             _t = _tl.get("targets") or []
             if len(_t) == len(scenes_config) == len(clip_paths):
@@ -4890,7 +5151,7 @@ async def run_reassemble_only(job_id: str):
             transition_style=job.get("transition_style", "fade"),
             output_format=job.get("output_format", "landscape"),
             logo_path=_logo_path,
-            show_captions=job.get("show_captions", False),  # 2026-10-08: default OFF
+            show_captions=_job_presentation(job)["captions"],  # 2026-10-08: default OFF; 2026-12-14 (block 253): the job's presentation
             scene_target_secs=_targets,   # 2026-10-23 (Patch J): None for every job without an anchor-driven timeline
         )
         if not ok:
@@ -4901,11 +5162,18 @@ async def run_reassemble_only(job_id: str):
         # narration track — this is what makes "narration changed but
         # video durations unchanged" work correctly: reassembly still
         # runs and picks up the LATEST narration file every time.
-        narration_path = job.get("narration_path")
-        if narration_path and os.path.exists(narration_path):
-            update("running", 95, "Applying narration audio…")
-            await asyncio.to_thread(_overlay_narration_audio, output_path, narration_path, job.get("transition_style", "fade"))
-            log.info(f"[Job {job_id}] Narration audio applied: {narration_path}")
+        # 2026-12-14 (block 253): the job's presentation decides: voice off = no narration track even if one exists; music = a bed under it, or alone
+        _pres = _job_presentation(job)
+        narration_path = job.get("narration_path") if _pres["voice"] else None
+        if narration_path and not os.path.exists(narration_path):
+            narration_path = None
+        _music = _music_path(_pres["music"])
+        if _pres["music"] and not _music:
+            log.warning(f"[Job {job_id}] music track {_pres['music']!r} not found in {_music_dir()}: video without music")
+        if narration_path or _music:
+            update("running", 95, "Applying narration audio…" if narration_path else "Applying music…")
+            await asyncio.to_thread(_overlay_narration_audio, output_path, narration_path, job.get("transition_style", "fade"), _music)
+            log.info(f"[Job {job_id}] Audio applied: narration {narration_path}, music {_music}")
 
 
         job["output_path"] = output_path

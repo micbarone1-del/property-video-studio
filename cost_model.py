@@ -183,6 +183,20 @@ def mark_agency_setup_notified(agency_id):
     return get_agency(agency_id)
 
 
+def set_agency_presentation(agency_id, presentation):
+    """2026-12-14 (block 254): the agency's default presentation of its new videos ({voice, music, captions}; None = today's video).
+    Checked by the caller (api_server). Nothing else is touched."""
+    agencies = list_agencies()
+    for a in agencies:
+        if a["agency_id"] == agency_id:
+            if presentation is None:
+                a.pop("presentation", None)
+            else:
+                a["presentation"] = dict(presentation)
+    _save(AGENCIES_FILE, agencies)
+    return get_agency(agency_id)
+
+
 def set_agency_logo_hidden(agency_id, hidden=True):
     """2026-11-02: hides (or restores) the agency logo on its future video assemblies without touching the logo file or its path."""
     agencies = list_agencies()

@@ -1895,3 +1895,8 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Incident 2026-12-12/13: real Relinx request 0db60b92 waited about 30 h in draft (auto start off server-wide for the English test, no alert). Fixed by the stalled-draft alert (PR 75) and the rule: never switch auto start off server-wide for tests. Video released 2026-12-13, Relinx downloaded it. Cost 6.09 EUR (server share 3.16).
 - Webhook signing: new partners get a secret and signed webhooks (X-PVS-Timestamp + X-PVS-Signature); Relinx unchanged (no secret). docs/partner-api.md updated (draft, for HDPhotoHub).
 - Test material: kept 30 days (Michele); legacy material same rule from 2027-01-11.
+
+## 2026-12-14 (evening) - presentation options (branch presentation-options, NOT merged, NOT deployed)
+- Built and tested on the fake instance, spend 0: per-job presentation (voice / music / on-screen texts); music bed brought to a target level (Michele: "Volume sembra ok", more feedback later with Relinx); texts with the OFL Montserrat font above the "Generated with AI" label; drafts without voice (no narration call); agency default (cost page); optional partner field `presentation` (Relinx does not send it: unchanged).
+- English narration on existing clips (block 252): test passed (0.26 EUR); an English narration needs an English listing text.
+- NOT RUN: a real voiceless video in production (Claude texts, real track). The tracks are not on the production server yet (root block before the release).

@@ -115,8 +115,10 @@ check("T6 re-assembly without clips (nothing to reuse) returns None", ls._resync
 sel = {"selected": {"living": [{"local_path": "a.jpg"}], "kitchen": [{"local_path": "b.jpg"}]}}
 caps = {"living": "Soggiorno", "kitchen": "Cucina"}
 check("C0 flag is OFF by default", ls.SCENE_CAPTIONS_ENABLED is False)
-sc = ls.build_standard_video_scenes_config(sel, caps)
+sc = ls.build_standard_video_scenes_config(sel, {})   # 2026-12-14 (block 254): with the switch off the generator gives {} unless the job asks for texts (C3)
 check("C1 standard builder: empty captions", len(sc) == 2 and all(s["caption"] == "" for s in sc), sc)
+sc_t = ls.build_standard_video_scenes_config(sel, caps)
+check("C1b texts asked by the job's presentation are used with the switch off", [s["caption"] for s in sc_t] == ["Soggiorno", "Cucina"], sc_t)
 psel = {"selected": {ls.PREMIUM_PRIORITY_ORDER[0]: [{"local_path": "a.jpg"}]}}
 pc = ls.build_premium_video_scenes_config(psel, {}, )
 check("C2 premium builder: empty captions", len(pc) == 1 and pc[0]["caption"] == "", pc)

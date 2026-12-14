@@ -42,6 +42,12 @@ partner CRM (Relinx / GIAL). One server, one operator (Michele), Claude as the m
   add/remove/redo-batch) binds old `scene_NNN` files to their ids and switches the by-position fallback off (marker `clips/.ids_frozen`).
 - **Standard video**: 6 scenes x 5 s = 30 s; accepted range 5-7 scenes (`listing_scraper.MIN_SCENES/MAX_SCENES`). The UI warns (never blocks) below the minimum
   (`GET /standard-video`, `confirmBelowStandard`). Premium (11-13 scenes) is a separate, less developed template.
+- **Presentation** (2026-12-14, blocks 253-254): `job["presentation"]` = {voice, music, captions} (missing = narrated video, no music, no texts); read by
+  `_job_presentation`. A new draft takes `_draft_presentation`: the partner request's `presentation`, else the agency default (`agencies.json` field
+  `presentation`, set from the cost page), else today's video. Voice off = no narration call, classic 5 s clips (`_no_voice_narration`). Audio: ONE step,
+  `_overlay_narration_audio` (voice and/or a music bed brought to a target level). Music tracks: `DATA_DIR/music/*.mp3` (outside the repo, Pixabay
+  licence; production `/var/www/property-video-studio/music/`, copied by root). On-screen texts: `listing_scraper.generate_captions_for_categories`
+  (forced by the presentation, job language), drawn by `video_assembly._caption_overlay` with the OFL font `assets/fonts/Montserrat.ttf`.
 - **Costs**: `cost_tracker` (technical), `cost_model` (commercial); shown to the operator before and after.
 - **Operator side**: dashboard and inbox (`operator_inbox`, `kpi_stats`, `health_kpi`, `status_log`), notifications (`maintenance_scheduler`), recovery after restart (`job_recovery`).
 - **Disk** (2026-12-11, block 231): `maintenance_scheduler` (root cron, every 5 min) warns at 70% with what takes space; from 80% `disk_pressure` goes step by step until 65%: (1) test files, (2) backups beyond the minimum (`backups_beyond_minimum`: keeps the last 2 weekly tarballs verified with `.ok`), then asks the server (`/diagnostics` -> `retention_policy`, the ONLY place job files are deleted) for (3) intermediate files of finished jobs (`select_intermediate`: identical `scene_NNN` copies, preview cache, old copies, then Luma originals) and (4) whole idle jobs; at 90% it sets the existing generation pause (`generation_pause.json`, message starting `[disco]`) and lifts only its own pause under 80%. Backups: root's `/var/backups/pvs_jobs/backup_v2.sh`; reviewed source and tests in `ops/` (block 232).
