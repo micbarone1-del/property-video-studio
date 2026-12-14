@@ -323,7 +323,7 @@ def _normalise_presentation(raw) -> dict:
     voice = raw.get("voice", True) is not False
     m = raw.get("music")
     if m is True or (isinstance(m, str) and m.strip().lower() == "auto"):
-        m = (_music_tracks() or [None])[0]
+        m = (_music_tracks() or ["auto"])[0]   # block 258 (review): no track installed = "auto" kept, so the assembly tells the operator
     elif m in (None, False) or (isinstance(m, str) and m.strip().lower() in ("", "none")):
         m = None
     else:
@@ -333,7 +333,7 @@ def _normalise_presentation(raw) -> dict:
 
 def _presentation_problem(pres: dict):
     """THE check of a presentation: None when fine, else "unknown_track". A silent video (no voice, no music) is allowed (block 257)."""
-    if pres.get("music") and pres["music"] not in _music_tracks():
+    if pres.get("music") and pres["music"] != "auto" and pres["music"] not in _music_tracks():
         return "unknown_track"
     return None
 
@@ -376,7 +376,7 @@ def _no_voice_narration(scene_count: int) -> dict:
             "sync": None, "narration_mode": "none", "timeline": None}
 
 
-def _overlay_narration_audio(video_path: str, narration_path, transition_style: str = "fade", music_path=None, silent_track=True):
+def _overlay_narration_audio(video_path: str, narration_path, transition_style: str = "fade", music_path=None):
     """
     Overlays the continuous narration track onto the assembled video, with
     blank (black/white) padding at the start and end, and fades between the
@@ -453,7 +453,7 @@ def _overlay_narration_audio(video_path: str, narration_path, transition_style: 
     # from t=0, completely ignoring with_start()). This was a REAL bug:
     # the lead/trail buffer above was computed correctly and logged
     # correctly, but never actually took effect in the rendered file.
-    if not tracks and silent_track:
+    if not tracks:
         # 2026-12-14 (block 257): a chosen silent video still carries an audio track (silence): some players and platforms expect one
         import numpy as _np
         from moviepy.audio.AudioClip import AudioArrayClip
@@ -5173,7 +5173,7 @@ async def run_reassemble_only(job_id: str):
                           f"il video è stato montato senza musica.</p><p>Job ID: {job_id}</p>",
                 push_message=f"Brano {_pres['music']} mancante: {job.get('property_name') or job_id} senza musica", tags=["warning"])
         if narration_path or _music or not _pres["voice"]:   # block 257: a video without voice gets the same pads (and a silent track) even with no music
-            update("running", 95, "Applying narration audio…" if narration_path else "Applying music…")
+            update("running", 95, "Applying narration audio…" if narration_path else ("Applying music…" if _music else "Silent audio track…"))
             await asyncio.to_thread(_overlay_narration_audio, output_path, narration_path, job.get("transition_style", "fade"), _music)
             log.info(f"[Job {job_id}] Audio applied: narration {narration_path}, music {_music}")
 

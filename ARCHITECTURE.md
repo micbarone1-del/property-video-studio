@@ -45,7 +45,7 @@ partner CRM (Relinx / GIAL). One server, one operator (Michele), Claude as the m
 - **Presentation** (2026-12-14, blocks 253-254): `job["presentation"]` = {voice, music, captions} (missing = narrated video, no music, no texts); read by
   `_job_presentation`. A new draft takes `_draft_presentation`: the partner request's `presentation`, else the agency default (`agencies.json` field
   `presentation`, set from the cost page), else today's video. Voice off = no narration call, classic 5 s clips (`_no_voice_narration`). Audio: ONE step,
-  `_overlay_narration_audio` (voice and/or a music bed brought to a target level). Music tracks: `DATA_DIR/music/*.mp3` (outside the repo, Pixabay
+  `_overlay_narration_audio` (voice and/or a music bed brought to a target level; a video without voice and without music is silent by choice, with the same pads and an audio track of silence; a chosen track missing on the server = no music + an e-mail to the operator). Music tracks: `DATA_DIR/music/*.mp3` (outside the repo, Pixabay
   licence; production `/var/www/property-video-studio/music/`, copied by root). On-screen texts: `listing_scraper.generate_captions_for_categories`
   (forced by the presentation, job language), drawn by `video_assembly._caption_overlay` with the OFL font `assets/fonts/Montserrat.ttf`.
 - **Costs**: `cost_tracker` (technical), `cost_model` (commercial); shown to the operator before and after.

@@ -190,6 +190,13 @@ ns["_overlay_narration_audio"](str(v5), None, "fade", None)
 d5, st5 = probe(v5)
 chk("P49 silent video: same length as music only (pads), an audio track of silence", "audio" in st5 and abs(d5 - d1) < 0.15 and (vol(v5, 2, 1) is None or vol(v5, 2, 1) < -80), (d5, d1, st5, vol(v5, 2, 1)))
 
+# block 258 (review): music true with no track installed is kept as "auto" (accepted; the assembly e-mails the operator), never a silent video without a word
+for f in list((tmp / "music").iterdir()): f.unlink()
+chk("P50 music true / 'auto' with an empty folder -> 'auto' kept and accepted; the assembly reports a chosen track that is missing",
+    N({"voice": False, "music": True})["music"] == "auto" and PE({"voice": False, "music": True}) is None and PP({"voice": True, "music": "auto"}) is None
+    and ns["_music_path"]("auto") is None and 'if _pres["music"] and not _music:' in rr3)
+tone(tmp / "music" / "a_track.mp3", 3, 330)
+
 # --- block 256: Opus review
 sg = src[src.index('@app.post("/jobs/{job_id}/start-generation")'):src.index('_chosen_res = _chosen_resolution(luma_resolution)', src.index('@app.post("/jobs/{job_id}/start-generation")'))]
 at = src[src.index("async def _auto_start_tick"):src.index("actions = await asyncio.to_thread(auto_start.decide", src.index("async def _auto_start_tick"))]
