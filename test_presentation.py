@@ -116,7 +116,7 @@ for name, start in (("URL", "async def _prepare_url_draft_work"), ("partner", "a
         "_draft_presentation(" in b and 'if presentation["voice"]:' in b and "_no_voice_narration(" in b and 'if narration["audio_path"]:' in b
         and 'presentation["captions"]' in b and '"presentation": presentation' in b)
 rr2 = src[src.index("async def run_reassemble_only"):src.index("job[\"output_path\"] = output_path", src.index("async def run_reassemble_only"))]
-chk("P26 voice off: no narration rewrite at the assembly (nothing paid)", 'if job.get("narration_stale") and not _job_presentation(job)["voice"]' in rr2)
+chk("P26 voice off: no narration rewrite at the assembly (nothing paid)", 'if job.get("narration_stale") and not _pres0["voice"]' in rr2)
 chk("P27 the operator cannot turn the voice on for a draft made without one; texts asked for a job without them are written once",
     "creata senza voce" in ep and "_write_scene_texts(job)" in ep)
 cp = src[src.index("async def create_video_from_partner"):src.index("async def _build_relinx_job_in_background")]
@@ -160,6 +160,27 @@ chk("P35 draft_check: 5 scenes without voice accepted", ids5 == [], ids5)
 voiced = {"status": "draft", "scenes_config": cfg6, "narration_mode": "none", "narration_text": ""}
 ids_v = {i for lvl, i, _ in dc.evaluate(voiced) if lvl == "FAIL"}
 chk("P36 draft_check: a voiced draft without a narration still fails C2/C3/C10 (mode 'none' alone is not a pass)", {"C2", "C3", "C10"} <= ids_v, ids_v)
+
+
+# --- block 255: fixes after the review
+JP = ns["_job_presentation"]
+chk("P37 the old show_captions flag counts only while the job has no presentation (unticking works)",
+    JP({"show_captions": True})["captions"] is True and JP({"show_captions": True, "presentation": {"captions": False}})["captions"] is False)
+chk("P38 partner: voice false with music explicitly false / null -> 422; music missing -> the first track",
+    "needs music" in (PE({"voice": False, "music": False}) or "") and "needs music" in (PE({"voice": False, "music": None}) or ""))
+rr3 = src[src.index("async def run_reassemble_only"):src.index("job[\"output_path\"] = output_path", src.index("async def run_reassemble_only"))]
+chk("P39 voice off with a missing track stops the reassembly before anything is written (never a silent video)",
+    "Video senza voce: il brano" in rr3 and rr3.index("Video senza voce: il brano") < rr3.index("assemble_property_video"))
+chk("P40 voice off = no timeline (classic 5 s clips; an old timeline may be stale)", '_tl = job.get("timeline") if _job_presentation(job)["voice"] else None' in rr3)
+na = src[src.index('@app.post("/jobs/{job_id}/narration/reassemble")'):src.index('if not _acquire_job_lock(job_id, "reassemble with narration")')]
+chk("P41 a video without voice can be reassembled for its music", 'not _job_presentation(job)["music"]' in na)
+ep2 = src[src.index('@app.post("/jobs/{job_id}/presentation")'):src.index('@app.post("/jobs/{job_id}/narration/reassemble")')]
+chk("P42 texts failure or a working job: voice and music still saved, texts off, a warning returned (no 400)",
+    'warning = "Scritte non create' in ep2 and "captions = False" in ep2 and '"warning": warning' in ep2 and '.get("locked")' in ep2)
+ui = open("ui.html", encoding="utf-8").read()
+ej = ui[ui.index("async function editJob("):ui.index("sceneListChanged = false;", ui.index("async function editJob("))]
+chk("P43 UI: opening a job (editJob) shows its own presentation; the agency music list is read from the server",
+    "showPresentation(job)" in ej and "async function fillAgencyMusic" in ui and "jobData.presentation.music" in ui)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok_all else "SOME FAIL"); sys.exit(0 if ok_all else 1)

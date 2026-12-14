@@ -1149,6 +1149,8 @@ async function savePresentation() {
   try {
     const r = await authFetch(`${API_BASE}/jobs/${currentJobId}/presentation`, { method: 'POST', body: fd });
     if (!r.ok) { let d = `Errore ${r.status}`; try { d = (await r.json()).detail || d; } catch(_) {} msg.textContent = d; return; }
+    const d = await r.json().catch(() => ({}));
+    if (d.warning) { document.getElementById('pres-captions').checked = false; msg.textContent = d.warning + ' Voce e musica salvate.'; return; }
     msg.textContent = 'Salvato: vale dal prossimo montaggio (su un video finito premi Genera video).';
   } catch(e) { msg.textContent = e.message; }
 }
@@ -1357,6 +1359,7 @@ async function editJob(jobId, baseJobId) {
 
 
     currentJobId = baseJobId;
+    showPresentation(job);   // 2026-12-14 (block 255): the panel shows THIS job's voice / music / texts
     sceneListChanged = false;   // 2026-12-02: a job just opened: its scene list is the server's
     currentJobStatus = job.status || null;
     currentJobAnchored = job.narration_mode === 'anchored';   // 2026-12-03 (block 146)
@@ -1845,7 +1848,7 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
   // Add agency + sale forms
   const agOpts = agencies.map(a => `<option value="${a.agency_id}">${a.name}</option>`).join('');
   window._agenciesForPres = agencies;   // 2026-12-14 (block 254): default presentation per agency
-  const musicOpts = Array.from(document.getElementById('pres-music')?.options || []).filter(o => o.value).map(o => `<option value="${o.value}">${o.textContent}</option>`).join('');
+  const musicOpts = '';   // filled by fillAgencyMusic() from the server (block 255: the page list may not be loaded yet)
   html += `<div style="background:var(--bg);border:1px solid var(--rule);border-radius:var(--radius);padding:14px;margin-bottom:20px">
     <div style="display:flex;gap:8px;margin-bottom:10px">
       <input id="new-agency-name" placeholder="Nome nuova agenzia" style="flex:1;padding:7px;border:1px solid var(--rule);border-radius:6px;font-size:.8rem" />
@@ -1891,6 +1894,16 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
   html += `</table>`;
 
   el.innerHTML = html;
+  fillAgencyMusic();
+}
+async function fillAgencyMusic() {
+  try {
+    const r = await authFetch(`${API_BASE}/music/tracks`);
+    const sel = document.getElementById('agpres-music');
+    if (r.ok && sel) for (const t of ((await r.json()).tracks || [])) {
+      const o = document.createElement('option'); o.value = t; o.textContent = t.replace(/_/g, ' '); sel.appendChild(o);
+    }
+  } catch(_) {}
   showAgencyPresentation();
 }
 
@@ -3292,7 +3305,7 @@ genBtn.addEventListener('click', async () => {
       if (jobRes.ok) {
         const jobData = await jobRes.json();
         renderFalWarning(jobData);
-        jobHasNarration = !!jobData.narration_path;
+        jobHasNarration = !!jobData.narration_path || !!(jobData.presentation && jobData.presentation.music);   // 2026-12-14 (block 255): a video without voice is reassembled for its music
       }
     } catch(_) {}
 

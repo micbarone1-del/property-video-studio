@@ -307,12 +307,12 @@ def _music_gain(path: str, under_voice: bool) -> float:
 
 def _job_presentation(job: dict) -> dict:
     """THE presentation of a job: {"voice": bool, "music": track id | None, "captions": bool}. Missing = today's video (voice, no music,
-    no texts). The old job flag show_captions still turns the texts on."""
+    no texts). The old job flag show_captions counts only while the job has no presentation (block 255: unticking must work)."""
     pr = job.get("presentation") if isinstance(job.get("presentation"), dict) else {}
     music = pr.get("music")
     return {"voice": pr.get("voice", True) is not False,
             "music": (str(music) if music not in (None, False, "", "none") else None),
-            "captions": bool(pr.get("captions")) or bool(job.get("show_captions"))}
+            "captions": bool(pr.get("captions")) if isinstance(job.get("presentation"), dict) else bool(job.get("show_captions"))}
 
 
 def _normalise_presentation(raw) -> dict:
@@ -352,6 +352,8 @@ def _partner_presentation_error(raw):
             return f"presentation.{k} must be true or false"
     if "music" in raw and not (raw["music"] is None or isinstance(raw["music"], (bool, str))):
         return "presentation.music must be true, false, null or a track name"
+    if raw.get("voice") is False and "music" in raw and (raw["music"] in (None, False) or str(raw["music"]).strip().lower() in ("", "none")):
+        return "presentation: a video without voice needs music"
     why = _presentation_problem(_normalise_presentation(raw))
     if why == "unknown_track":
         return f"presentation.music: unknown track; available: {_music_tracks()}"
@@ -1947,16 +1949,20 @@ async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str
         raise HTTPException(status_code=400, detail="Un video senza voce deve avere la musica.")
     if voice and not job.get("narration_path") and job.get("narration_mode") == "none":
         raise HTTPException(status_code=400, detail="Questa bozza è stata creata senza voce: non c'è una narrazione da usare.")
-    _texts = None
+    warning = None
     if captions and not any(str((c or {}).get("caption") or "").strip() for c in (job.get("scenes_config") or [])):
-        # 2026-12-14 (block 254): texts asked for a job that has none: written once from the listing (Claude, about 0.01 EUR)
-        _texts = await _write_scene_texts(job)
-        if not _texts:
-            raise HTTPException(status_code=400, detail="Scritte non create (manca il testo dell'annuncio o la chiamata non è riuscita).")
+        # 2026-12-14 (block 254): texts asked for a job that has none: written once from the listing (Claude, about 0.01 EUR).
+        # Block 255 (review): never while the job works (its scene list may be replaced); a failure keeps voice and music and says so.
+        if job.get("status") in ("queued", "running") or _job_lock_status(job_id).get("locked"):
+            warning = "Scritte non create: il video è in lavorazione. Riprova quando ha finito."
+        elif not await _write_scene_texts(job):
+            warning = "Scritte non create (manca il testo dell'annuncio o la chiamata non è riuscita)."
+        if warning:
+            captions = False
     job["presentation"] = {"voice": bool(voice), "music": (None if not m or m.lower() == "none" else m), "captions": bool(captions)}
     _save_job(job_id)
     log.info(f"[Job {job_id}] presentation set: {job['presentation']}")
-    return {"job_id": job_id, "presentation": _job_presentation(job)}
+    return {"job_id": job_id, "presentation": _job_presentation(job), "warning": warning}
 
 
 @app.post("/jobs/{job_id}/narration/reassemble")
@@ -1972,7 +1978,7 @@ async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTas
     job = JOBS[job_id]
 
 
-    if not job.get("narration_path"):
+    if not job.get("narration_path") and not _job_presentation(job)["music"]:   # 2026-12-14 (block 255): a video without voice is reassembled for its music
         raise HTTPException(status_code=400, detail="No narration generated yet for this job")
 
 
@@ -5090,7 +5096,11 @@ async def run_reassemble_only(job_id: str):
         if not clip_paths:
             raise RuntimeError("Nessuna clip disponibile per l'assemblaggio")
 
-        if job.get("narration_stale") and not _job_presentation(job)["voice"]:
+        _pres0 = _job_presentation(job)
+        if not _pres0["voice"] and not _music_path(_pres0["music"]):
+            # 2026-12-14 (block 255): never a silent video: the previous video stays, the operator is told (the reassembly-failed path)
+            raise RuntimeError(f"Video senza voce: il brano {_pres0['music']!r} non c'è nella cartella musica")
+        if job.get("narration_stale") and not _pres0["voice"]:
             # 2026-12-14 (block 254): voice off: no rewrite (nothing paid); the mark stays for when the voice is turned on again
             log.info(f"[Job {job_id}] narration rewrite skipped: the presentation has no voice")
         elif job.get("narration_stale"):
@@ -5107,7 +5117,7 @@ async def run_reassemble_only(job_id: str):
         # 2026-10-23 (Patch J, backlog 82): anchor-driven timeline. Only when the job carries one, every scene has its clip
         # (a missing clip would shift the targets) and the scene count is the one the timeline was calculated for.
         _targets = None
-        _tl = job.get("timeline")
+        _tl = job.get("timeline") if _job_presentation(job)["voice"] else None   # 2026-12-14 (block 255): no voice = classic 5 s clips (an old timeline may be stale)
         if _tl and _tl.get("mode") == "anchored":
             _t = _tl.get("targets") or []
             if len(_t) == len(scenes_config) == len(clip_paths):
