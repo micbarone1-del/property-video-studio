@@ -318,7 +318,7 @@ def _job_presentation(job: dict) -> dict:
 def _normalise_presentation(raw) -> dict:
     """2026-12-14 (block 254): any requested presentation (a partner's JSON, an agency default) as {"voice", "music", "captions"}, no checks.
     Missing keys = today's video (voice on, no music, no texts). music: true / "auto" = the first track; false / null / "" / "none" = none;
-    a name = that track. Voice off without a track = the first track (a video without voice always has music)."""
+    a name = that track. 2026-12-14 (block 257, Michele): voice, music and texts are each optional; no voice and no music = a silent video."""
     raw = raw if isinstance(raw, dict) else {}
     voice = raw.get("voice", True) is not False
     m = raw.get("music")
@@ -328,17 +328,13 @@ def _normalise_presentation(raw) -> dict:
         m = None
     else:
         m = str(m).strip()
-    if not voice and m is None:
-        m = (_music_tracks() or [None])[0]
     return {"voice": voice, "music": m, "captions": bool(raw.get("captions"))}
 
 
 def _presentation_problem(pres: dict):
-    """THE check of a presentation: None when fine, else "unknown_track" or "no_audio" (neither voice nor music)."""
+    """THE check of a presentation: None when fine, else "unknown_track". A silent video (no voice, no music) is allowed (block 257)."""
     if pres.get("music") and pres["music"] not in _music_tracks():
         return "unknown_track"
-    if not pres.get("voice") and not pres.get("music"):
-        return "no_audio"
     return None
 
 
@@ -352,13 +348,9 @@ def _partner_presentation_error(raw):
             return f"presentation.{k} must be true or false"
     if "music" in raw and not (raw["music"] is None or isinstance(raw["music"], (bool, str))):
         return "presentation.music must be true, false, null or a track name"
-    if raw.get("voice") is False and "music" in raw and (raw["music"] in (None, False) or str(raw["music"]).strip().lower() in ("", "none")):
-        return "presentation: a video without voice needs music"
     why = _presentation_problem(_normalise_presentation(raw))
     if why == "unknown_track":
         return f"presentation.music: unknown track; available: {_music_tracks()}"
-    if why == "no_audio":
-        return "presentation: a video without voice needs music"
     return None
 
 
@@ -369,15 +361,6 @@ def _draft_presentation(requested, agency) -> dict:
     if agency and isinstance(agency.get("presentation"), dict):
         return _normalise_presentation(agency["presentation"])
     return _normalise_presentation(None)
-
-
-def _presentation_audio_missing(job: dict):
-    """2026-12-14 (block 256, Opus review): a video without voice whose track is not on the server would be silent. The refusal text, else None.
-    Checked BEFORE any spend (manual start, auto start) and before an assembly writes anything."""
-    pr = _job_presentation(job)
-    if not pr["voice"] and not _music_path(pr["music"]):
-        return f"Video senza voce: il brano {pr['music']!r} non c'è nella cartella musica"
-    return None
 
 
 def _text_language_of(voice_id) -> str:
@@ -393,7 +376,7 @@ def _no_voice_narration(scene_count: int) -> dict:
             "sync": None, "narration_mode": "none", "timeline": None}
 
 
-def _overlay_narration_audio(video_path: str, narration_path, transition_style: str = "fade", music_path=None):
+def _overlay_narration_audio(video_path: str, narration_path, transition_style: str = "fade", music_path=None, silent_track=True):
     """
     Overlays the continuous narration track onto the assembled video, with
     blank (black/white) padding at the start and end, and fades between the
@@ -470,6 +453,11 @@ def _overlay_narration_audio(video_path: str, narration_path, transition_style: 
     # from t=0, completely ignoring with_start()). This was a REAL bug:
     # the lead/trail buffer above was computed correctly and logged
     # correctly, but never actually took effect in the rendered file.
+    if not tracks and silent_track:
+        # 2026-12-14 (block 257): a chosen silent video still carries an audio track (silence): some players and platforms expect one
+        import numpy as _np
+        from moviepy.audio.AudioClip import AudioArrayClip
+        tracks.append(AudioArrayClip(_np.zeros((int(padded.duration * 44100) + 1, 2)), fps=44100).with_duration(padded.duration))
     final = padded.with_audio(CompositeAudioClip(tracks)) if tracks else padded
     tmp_output = video_path + ".narration_tmp.mp4"
     final.write_videofile(
@@ -588,8 +576,6 @@ async def set_agency_presentation_ep(agency_id: str, voice: bool = Form(True), m
     why = _presentation_problem(pres)
     if why == 'unknown_track':
         raise HTTPException(status_code=400, detail=f'Brano sconosciuto: {m}')
-    if why == 'no_audio':
-        raise HTTPException(status_code=400, detail='Un video senza voce deve avere la musica.')
     return cost_model.set_agency_presentation(agency_id, pres)
 
 @app.get('/sales')
@@ -1560,8 +1546,6 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
     job = JOBS[job_id]
     if job.get("status") != "draft":
         raise HTTPException(status_code=400, detail=f"Job is not in draft state (status: {job.get('status')})")
-    if _presentation_audio_missing(job):   # 2026-12-14 (block 256): refused before any clip is paid
-        raise HTTPException(status_code=400, detail=_presentation_audio_missing(job))
     _chosen_res = _chosen_resolution(luma_resolution)   # 2026-12-03 (block 156): the page's choice, before anything is generated
 
 
@@ -1960,8 +1944,6 @@ async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str
     m = (music or "").strip()
     if m and m.lower() not in ("none", "auto") and m not in _music_tracks():
         raise HTTPException(status_code=400, detail=f"Brano sconosciuto: {m}")
-    if not voice and (not m or m.lower() == "none"):
-        raise HTTPException(status_code=400, detail="Un video senza voce deve avere la musica.")
     if voice and not job.get("narration_path") and job.get("narration_mode") == "none":
         raise HTTPException(status_code=400, detail="Questa bozza è stata creata senza voce: non c'è una narrazione da usare.")
     warning = None
@@ -1993,7 +1975,7 @@ async def reassemble_with_narration(job_id: str, background_tasks: BackgroundTas
     job = JOBS[job_id]
 
 
-    if not job.get("narration_path") and not _job_presentation(job)["music"]:   # 2026-12-14 (block 255): a video without voice is reassembled for its music
+    if not job.get("narration_path") and _job_presentation(job)["voice"]:   # 2026-12-14 (blocks 255, 257): a video without voice is reassembled (music or silent)
         raise HTTPException(status_code=400, detail="No narration generated yet for this job")
 
 
@@ -3972,9 +3954,6 @@ async def _auto_start_tick():
                 res.append(("FAIL", "DUP", f"the same listing already has a finished video ({', '.join(dup)})"))
         except Exception as e:
             log.warning(f"[AutoStart] duplicate check failed (non-fatal): {e}")
-        _no_audio = _presentation_audio_missing(JOBS[jid])   # 2026-12-14 (block 256): read at every tick (the folder can change), not cached
-        if _no_audio:
-            res.append(("FAIL", "MUSIC", _no_audio))
         return res
 
     actions = await asyncio.to_thread(auto_start.decide, dict(JOBS), datetime.utcnow(), _check) if auto_start.enabled() else []
@@ -5117,9 +5096,6 @@ async def run_reassemble_only(job_id: str):
             raise RuntimeError("Nessuna clip disponibile per l'assemblaggio")
 
         _pres0 = _job_presentation(job)
-        if _presentation_audio_missing(job):
-            # 2026-12-14 (block 255): never a silent video: the previous video stays, the operator is told (the reassembly-failed path)
-            raise RuntimeError(_presentation_audio_missing(job))
         if job.get("narration_stale") and not _pres0["voice"]:
             # 2026-12-14 (block 254): voice off: no rewrite (nothing paid); the mark stays for when the voice is turned on again
             log.info(f"[Job {job_id}] narration rewrite skipped: the presentation has no voice")
@@ -5189,8 +5165,14 @@ async def run_reassemble_only(job_id: str):
             narration_path = None
         _music = _music_path(_pres["music"])
         if _pres["music"] and not _music:
+            # 2026-12-14 (block 257, Michele: a silent video is allowed): the video is made without music and the operator is told once per assembly
             log.warning(f"[Job {job_id}] music track {_pres['music']!r} not found in {_music_dir()}: video without music")
-        if narration_path or _music:
+            await _notify_operator(job_id, "Music track missing",
+                subject=f"Brano non trovato, video montato senza musica: {job.get('property_name') or job_id}",
+                body_html=f"<p>Il brano <b>{_pres['music']}</b> scelto per {job.get('property_name') or job_id} non è nella cartella musica del server: "
+                          f"il video è stato montato senza musica.</p><p>Job ID: {job_id}</p>",
+                push_message=f"Brano {_pres['music']} mancante: {job.get('property_name') or job_id} senza musica", tags=["warning"])
+        if narration_path or _music or not _pres["voice"]:   # block 257: a video without voice gets the same pads (and a silent track) even with no music
             update("running", 95, "Applying narration audio…" if narration_path else "Applying music…")
             await asyncio.to_thread(_overlay_narration_audio, output_path, narration_path, job.get("transition_style", "fade"), _music)
             log.info(f"[Job {job_id}] Audio applied: narration {narration_path}, music {_music}")

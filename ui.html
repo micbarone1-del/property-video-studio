@@ -1146,7 +1146,6 @@ function showPresentation(job) {
 async function savePresentation() {
   const msg = document.getElementById('pres-msg');
   const voice = document.getElementById('pres-voice').checked, music = document.getElementById('pres-music').value;
-  if (!voice && !music) { msg.textContent = 'Senza voce serve la musica: scegli un brano.'; return; }
   if (!currentJobId) { msg.textContent = 'Salvato all\'avvio del video.'; return; }
   const fd = new FormData();
   fd.append('voice', voice); fd.append('music', music); fd.append('captions', document.getElementById('pres-captions').checked);
@@ -3309,7 +3308,7 @@ genBtn.addEventListener('click', async () => {
       if (jobRes.ok) {
         const jobData = await jobRes.json();
         renderFalWarning(jobData);
-        jobHasNarration = !!jobData.narration_path || !!(jobData.presentation && jobData.presentation.music);   // 2026-12-14 (block 255): a video without voice is reassembled for its music
+        jobHasNarration = !!jobData.narration_path || !!(jobData.presentation && jobData.presentation.voice === false);   // 2026-12-14 (blocks 255, 257): a video without voice is reassembled (music or silent)
       }
     } catch(_) {}
 
