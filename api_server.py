@@ -371,6 +371,15 @@ def _draft_presentation(requested, agency) -> dict:
     return _normalise_presentation(None)
 
 
+def _presentation_audio_missing(job: dict):
+    """2026-12-14 (block 256, Opus review): a video without voice whose track is not on the server would be silent. The refusal text, else None.
+    Checked BEFORE any spend (manual start, auto start) and before an assembly writes anything."""
+    pr = _job_presentation(job)
+    if not pr["voice"] and not _music_path(pr["music"]):
+        return f"Video senza voce: il brano {pr['music']!r} non c'è nella cartella musica"
+    return None
+
+
 def _text_language_of(voice_id) -> str:
     """The language of the texts of a job: the language of its voice (voice_generation.text_language, the ONE rule)."""
     import voice_generation
@@ -1551,6 +1560,8 @@ async def start_generation_for_draft(job_id: str, background_tasks: BackgroundTa
     job = JOBS[job_id]
     if job.get("status") != "draft":
         raise HTTPException(status_code=400, detail=f"Job is not in draft state (status: {job.get('status')})")
+    if _presentation_audio_missing(job):   # 2026-12-14 (block 256): refused before any clip is paid
+        raise HTTPException(status_code=400, detail=_presentation_audio_missing(job))
     _chosen_res = _chosen_resolution(luma_resolution)   # 2026-12-03 (block 156): the page's choice, before anything is generated
 
 
@@ -1728,6 +1739,8 @@ def _narration_regen_block(job) -> str | None:
     """2026-11-19: POST /narration overwrites narration.mp3 and sets the timeline to None. On a FINISHED job with an anchored narration
     (one audio aligned to the clips) that silently destroys the alignment (what happened to the Marino job on 2026-11-17). Returns the
     refusal text, or None when the call is fine (drafts and non-anchored jobs behave as before)."""
+    if not _job_presentation(job or {})["voice"]:   # 2026-12-14 (block 256): a voice that would not be used is not paid
+        return "La voce è spenta per questo video (pannello Voce / Musica / Scritte): la narrazione non verrebbe usata."
     if (job or {}).get("narration_mode") == "anchored" and (job or {}).get("status") in _JOB_DONE_STATES:
         return ("Questo video ha la narrazione allineata ai clip: rigenerarla qui cancellerebbe l'allineamento. "
                 "Per ri-registrare la voce usa «Rigenera solo audio» (rigenera la voce intera, costo solo voce).")
@@ -1942,6 +1955,8 @@ async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str
     if job_id not in JOBS:
         raise HTTPException(status_code=404, detail="Job not found")
     job = JOBS[job_id]
+    if job.get("status") == "queued" and not job.get("scenes_config"):   # 2026-12-14 (block 256): the builder would overwrite it
+        raise HTTPException(status_code=409, detail="Bozza in preparazione: riprova quando è pronta.")
     m = (music or "").strip()
     if m and m.lower() not in ("none", "auto") and m not in _music_tracks():
         raise HTTPException(status_code=400, detail=f"Brano sconosciuto: {m}")
@@ -2105,6 +2120,8 @@ async def revoice_anchored(job_id: str, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=400, detail=f"Job must be completed first (current status: {job.get('status')})")
     if job.get("narration_mode") != "anchored":
         raise HTTPException(status_code=400, detail="Only for jobs with an anchored (3-block) narration")
+    if not _job_presentation(job)["voice"]:   # 2026-12-14 (block 256): a voice that would not be used is not paid
+        raise HTTPException(status_code=400, detail="La voce è spenta per questo video: la nuova registrazione non verrebbe usata.")
     if not (job.get("narration_text") or "").strip():
         raise HTTPException(status_code=400, detail="The job has no narration text")
     if not _acquire_job_lock(job_id, "revoice anchored"):
@@ -3955,6 +3972,9 @@ async def _auto_start_tick():
                 res.append(("FAIL", "DUP", f"the same listing already has a finished video ({', '.join(dup)})"))
         except Exception as e:
             log.warning(f"[AutoStart] duplicate check failed (non-fatal): {e}")
+        _no_audio = _presentation_audio_missing(JOBS[jid])   # 2026-12-14 (block 256): read at every tick (the folder can change), not cached
+        if _no_audio:
+            res.append(("FAIL", "MUSIC", _no_audio))
         return res
 
     actions = await asyncio.to_thread(auto_start.decide, dict(JOBS), datetime.utcnow(), _check) if auto_start.enabled() else []
@@ -5097,9 +5117,9 @@ async def run_reassemble_only(job_id: str):
             raise RuntimeError("Nessuna clip disponibile per l'assemblaggio")
 
         _pres0 = _job_presentation(job)
-        if not _pres0["voice"] and not _music_path(_pres0["music"]):
+        if _presentation_audio_missing(job):
             # 2026-12-14 (block 255): never a silent video: the previous video stays, the operator is told (the reassembly-failed path)
-            raise RuntimeError(f"Video senza voce: il brano {_pres0['music']!r} non c'è nella cartella musica")
+            raise RuntimeError(_presentation_audio_missing(job))
         if job.get("narration_stale") and not _pres0["voice"]:
             # 2026-12-14 (block 254): voice off: no rewrite (nothing paid); the mark stays for when the voice is turned on again
             log.info(f"[Job {job_id}] narration rewrite skipped: the presentation has no voice")

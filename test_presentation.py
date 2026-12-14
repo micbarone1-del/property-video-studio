@@ -170,7 +170,7 @@ chk("P38 partner: voice false with music explicitly false / null -> 422; music m
     "needs music" in (PE({"voice": False, "music": False}) or "") and "needs music" in (PE({"voice": False, "music": None}) or ""))
 rr3 = src[src.index("async def run_reassemble_only"):src.index("job[\"output_path\"] = output_path", src.index("async def run_reassemble_only"))]
 chk("P39 voice off with a missing track stops the reassembly before anything is written (never a silent video)",
-    "Video senza voce: il brano" in rr3 and rr3.index("Video senza voce: il brano") < rr3.index("assemble_property_video"))
+    "raise RuntimeError(_presentation_audio_missing(job))" in rr3 and rr3.index("_presentation_audio_missing(job)") < rr3.index("assemble_property_video"))
 chk("P40 voice off = no timeline (classic 5 s clips; an old timeline may be stale)", '_tl = job.get("timeline") if _job_presentation(job)["voice"] else None' in rr3)
 na = src[src.index('@app.post("/jobs/{job_id}/narration/reassemble")'):src.index('if not _acquire_job_lock(job_id, "reassemble with narration")')]
 chk("P41 a video without voice can be reassembled for its music", 'not _job_presentation(job)["music"]' in na)
@@ -181,6 +181,24 @@ ui = open("ui.html", encoding="utf-8").read()
 ej = ui[ui.index("async function editJob("):ui.index("sceneListChanged = false;", ui.index("async function editJob("))]
 chk("P43 UI: opening a job (editJob) shows its own presentation; the agency music list is read from the server",
     "showPresentation(job)" in ej and "async function fillAgencyMusic" in ui and "jobData.presentation.music" in ui)
+
+
+# --- block 256: Opus review
+AM = ns["_presentation_audio_missing"]
+chk("P44 voice off and the track not on the server -> refusal text; voiced or track present -> None",
+    AM({"presentation": {"voice": False, "music": "gone"}}) is not None and AM({}) is None and AM({"presentation": {"voice": True, "music": "gone"}}) is None)
+sg = src[src.index('@app.post("/jobs/{job_id}/start-generation")'):src.index('_chosen_res = _chosen_resolution(luma_resolution)', src.index('@app.post("/jobs/{job_id}/start-generation")'))]
+at = src[src.index("async def _auto_start_tick"):src.index("actions = await asyncio.to_thread(auto_start.decide", src.index("async def _auto_start_tick"))]
+chk("P45 a voiceless draft without its track is stopped BEFORE any clip is paid: manual start 400, auto start FAIL (not cached)",
+    "_presentation_audio_missing(job)" in sg and '("FAIL", "MUSIC", _no_audio)' in at and at.index("_no_audio = ") > at.index("return res" if False else "_AUTO_START_CHECKED[jid] = "))
+nb = src[src.index("def _narration_regen_block"):src.index("def _audio_only_route")]
+rv = src[src.index("async def revoice_anchored"):src.index("_acquire_job_lock(job_id, \"revoice anchored\")")]
+chk("P46 voice off: no paid narration (POST /narration) and no paid re-recording (revoice)", 'not _job_presentation(job or {})["voice"]' in nb and 'not _job_presentation(job)["voice"]' in rv)
+ep3 = src[src.index('@app.post("/jobs/{job_id}/presentation")'):src.index('@app.post("/jobs/{job_id}/narration/reassemble")')]
+chk("P47 saving while the draft is still being built is refused (the builder would overwrite it)", "Bozza in preparazione" in ep3)
+ui2 = open("ui.html", encoding="utf-8").read()
+sp = ui2[ui2.index("function showPresentation("):ui2.index("async function savePresentation(")]
+chk("P48 UI: the job's track stays selectable when the list lacks it (never saved away silently)", "p.music && !Array.from(sel.options)" in sp)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok_all else "SOME FAIL"); sys.exit(0 if ok_all else 1)

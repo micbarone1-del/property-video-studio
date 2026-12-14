@@ -1128,12 +1128,16 @@ async function loadMusicTracks() {
     if (!r.ok) return;
     const sel = document.getElementById('pres-music');
     for (const t of ((await r.json()).tracks || [])) {
+      if (Array.from(sel.options).some(o => o.value === t)) continue;   // block 256: already added by showPresentation
       const o = document.createElement('option'); o.value = t; o.textContent = t.replace(/_/g, ' '); sel.appendChild(o);
     }
   } catch(_) {}
 }
 function showPresentation(job) {
   const p = (job && job.presentation) || {};
+  { const sel = document.getElementById('pres-music');   // 2026-12-14 (block 256): the job's track stays selectable even if the list is not loaded or lacks it
+    if (p.music && !Array.from(sel.options).some(o => o.value === p.music)) {
+      const o = document.createElement('option'); o.value = p.music; o.textContent = p.music.replace(/_/g, ' '); sel.appendChild(o); } }
   document.getElementById('pres-voice').checked = p.voice !== false;
   document.getElementById('pres-music').value = p.music || '';
   document.getElementById('pres-captions').checked = !!(p.captions || (job && job.show_captions));
