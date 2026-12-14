@@ -1888,3 +1888,10 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Zen, 4 test videos without voice, with music and on-screen texts: NOT possible in the normal flow today (no music, captions off by a global switch, no "no voice" option). Two ways and costs in backlog DOC-2026-12-11a; waiting for Zen's written ok and Michele's choice.
 - [R&D]: separate session in /opt/pvs-rnd (folder not created yet on 2026-12-11), results in RND_LOG.md. 3D test before 2027-01-06 on the London apartment photos.
 - Prices recorded in the decision log (AUTOMATION_TEST_PLAN.md section 9). Relinx quality checks T-RX1, T-RX2 NOT RUN. Volume tests T-V1..T-V4 NOT RUN.
+
+## 2026-12-14 (DOC-2026-12-14a) - state after 2026-12-11..14
+- Production badb27f (released 2026-12-14 14:16 UTC, register 251). Releases since 5c49d38: PR 71 phase timing (T-V1 data collection), PR 74 English narration (partner language "en", en-US voice), PR 75 stalled partner draft alert + draft_check C10/C11 in English, PR 77 webhook signing per partner. PVS_AUTO_START=1 (restored 2026-12-13 19:37, block 247).
+- English narration: 3 real drafts on a US listing (block 246) reached draft with 0 word violations, 28.7-30.5 s, about 0.73 EUR Claude each. Photo selection picks virtually staged photos over real empty rooms: Michele decided to leave it (2026-12-13, "b"). No English video with clips made yet.
+- Incident 2026-12-12/13: real Relinx request 0db60b92 waited about 30 h in draft (auto start off server-wide for the English test, no alert). Fixed by the stalled-draft alert (PR 75) and the rule: never switch auto start off server-wide for tests. Video released 2026-12-13, Relinx downloaded it. Cost 6.09 EUR (server share 3.16).
+- Webhook signing: new partners get a secret and signed webhooks (X-PVS-Timestamp + X-PVS-Signature); Relinx unchanged (no secret). docs/partner-api.md updated (draft, for HDPhotoHub).
+- Test material: kept 30 days (Michele); legacy material same rule from 2027-01-11.
