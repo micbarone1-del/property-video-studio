@@ -1833,6 +1833,6 @@ The tests are the same as 2026-12-09 (T-V1..T-V4, NOT RUN). Bottlenecks known, a
 ## 2026-12-14 (DOC-2026-12-14a) - USA partner items (deadline 2027-01-03, HDPhotoHub call 2027-01-06)
 - DONE (released): English narration (a), English API page draft (b, docs/partner-api.md), phase timing collection (c, report after 20 jobs: NOT DONE), webhook signing per partner.
 - POSTPONED (Michele 2026-12-13: "molto impegnativo"): portrait (9:16). The call presents landscape only, portrait "coming"; restart after the call only if HDPhotoHub wants it, from a 360p test.
-- OPEN: an English video end to end (clips + assembly) before the call, about 8-9 EUR, needs Michele's ok; English word bands (several clip speeds at 0.8, the minimum); photo facts in English; Claude cost of English drafts 0.73 EUR (Italian about 0.5).
+- NOT NEEDED for the call (Michele 2026-12-14): English demo videos for HDPhotoHub already exist on the demo page (off-app demo, blocks 174/176). An English video through the app end to end only when a real US request comes. OPEN: English word bands (several clip speeds at 0.8, the minimum); photo facts in English; Claude cost of English drafts 0.73 EUR (Italian about 0.5).
 - OPEN, separate PR, needs Michele's ok (narration rules): Italian small defects ("una delle camere", plural room words).
 - WATCH: Claude cost of 0db60b92 0.72 EUR (usual about 0.5).
