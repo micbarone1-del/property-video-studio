@@ -1603,3 +1603,8 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Michele merged PR 80 (8d65686) and: "Ok rilascio". `sudo pvs-deploy` 2026-12-14 21:27 UTC: badb27f -> 8d65686 (return point badb27f), py_compile PASS (api_server, cost_model, draft_check, listing_scraper, video_assembly, tests), node --check ui.html PASS, health ok, process 2181936, new tracebacks 0.
 - After the release: assets/fonts present in production; music/ present (block 15, 5 tracks); /music/tracks answers 403 without the UI key (operator auth, as expected). pvs-status ERROR lines are old ones (before the release). No job was running.
 - Relinx: requests without the field unchanged. NOT RUN in production yet: a real video with music, texts or silent (first one to be checked by Michele, F78). The demo for Relinx (block 258) was sent to Michele.
+
+## Block 260 - 2026-12-15 - font proposal for the on-screen texts (pvsdev, read only, spend 0)
+- Michele asked for font choices for the texts, from modern to classic, chosen by the agency at the first video.
+- Done: 5 OFL fonts downloaded from the google/fonts repository into the session scratchpad (not in the repo): Poppins, Raleway, Josefin Sans, Playfair Display, Cormorant Garamond. One sample sheet rendered with the production caption drawing (video_assembly._caption_overlay, only the font swapped) on scene 5 of the fake demo job demo0db6, text "Bagni con docce idromassaggio", 6 tiles including today's Montserrat. Sent to Michele.
+- Michele: "Ok tua proposta" = 4 choices Montserrat / Raleway / Josefin Sans / Playfair Display; added to the Relinx proposal (backlog 2026-12-15). Relinx-visible (agency profile field): nothing built until Relinx agrees. No app code changed.
