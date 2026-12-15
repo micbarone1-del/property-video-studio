@@ -1879,7 +1879,7 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;font-size:.78rem">
       <select id="agpres-agency" onchange="showAgencyPresentation()" style="flex:1;min-width:140px;padding:7px;border:1px solid var(--rule);border-radius:6px;font-size:.8rem">${agOpts}</select>
       <label><input type="checkbox" id="agpres-voice" checked> Voce</label>
-      <label>Musica <select id="agpres-music"><option value="">Nessuna</option>${musicOpts}</select></label>
+      <label>Musica <select id="agpres-music"><option value="">Nessuna</option><option value="auto">Automatica (tipo di immobile)</option>${musicOpts}</select></label>
       <label><input type="checkbox" id="agpres-captions"> Scritte</label>
       <label>Carattere <select id="agpres-font"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option></select></label>
       <button class="lib-btn" onclick="saveAgencyPresentation(false)">Predefinito agenzia</button>

@@ -18,7 +18,7 @@ def check(name, cond, extra=""):
 
 src = open("api_server.py").read()
 tree = ast.parse(src)
-want_funcs = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status"}   # 2026-12-03
+want_funcs = {"_partner_hold_fields", "_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status"}   # 2026-12-03
 parts = []
 for node in tree.body:
     if isinstance(node, ast.FunctionDef) and node.name in want_funcs:

@@ -278,6 +278,38 @@ def _music_path(choice):
     return str(p) if tid in tracks and p.exists() else None
 
 
+# 2026-12-15 (block 266; groups agreed by Michele 2026-12-14): music "auto" = one track chosen from the listing's property type. The first group
+# whose words appear in the property name or description wins; alternating inside a group by job id. A group whose tracks are missing is skipped.
+_AUTO_MUSIC_GROUPS = (
+    (("villa", "lusso", "prestigio", "attico", "piscina", "luxury", "penthouse", "pool"), ("luxury_real_estate", "cinematic")),
+    (("moderno", "moderna", "design", "loft", "modern"), ("abstract_beauty",)),
+    ((), ("elegant_piano", "acoustic_guitar")),   # every other listing (apartments)
+)
+
+
+def _auto_music_track(text: str, seed: str = ""):
+    """The track for music "auto": by property type (see _AUTO_MUSIC_GROUPS); None when no track is installed."""
+    import re as _re
+    tracks = set(_music_tracks())
+    words = set(_re.findall(r"[a-zàèéìòù]+", str(text or "").lower()))
+    for keys, group in _AUTO_MUSIC_GROUPS:
+        if keys and not words.intersection(keys):
+            continue
+        avail = [t for t in group if t in tracks]
+        if avail:
+            return avail[sum(map(ord, str(seed))) % len(avail)]
+    return sorted(tracks)[0] if tracks else None
+
+
+def _resolve_auto_music(presentation: dict, text: str, seed: str) -> dict:
+    """A draft's presentation with music "auto" turned into the track for its listing (kept "auto" when no track is installed)."""
+    if presentation.get("music") == "auto":
+        t = _auto_music_track(text, seed)
+        if t:
+            return dict(presentation, music=t)
+    return presentation
+
+
 _MUSIC_LEVELS = {}
 
 
@@ -331,7 +363,7 @@ def _normalise_presentation(raw) -> dict:
     voice = raw.get("voice", True) is not False
     m = raw.get("music")
     if m is True or (isinstance(m, str) and m.strip().lower() == "auto"):
-        m = (_music_tracks() or ["auto"])[0]   # block 258 (review): no track installed = "auto" kept, so the assembly tells the operator
+        m = "auto"   # block 266: chosen from the listing's property type when the draft is built (_resolve_auto_music); "auto" left = first track
     elif m in (None, False) or (isinstance(m, str) and m.strip().lower() in ("", "none")):
         m = None
     else:
@@ -348,7 +380,7 @@ def _presentation_problem(pres: dict):
 
 def _partner_presentation_error(raw):
     """The partner's `presentation` field: None when valid, else a message for the 422 answer (English, the API language)."""
-    extra = sorted(set(raw) - {"voice", "music", "captions"})
+    extra = sorted(set(raw) - {"voice", "music", "captions", "font"})   # block 266: font with the agency profile
     if extra:
         return f"presentation: unknown field(s) {extra}"
     for k in ("voice", "captions"):
@@ -356,6 +388,9 @@ def _partner_presentation_error(raw):
             return f"presentation.{k} must be true or false"
     if "music" in raw and not (raw["music"] is None or isinstance(raw["music"], (bool, str))):
         return "presentation.music must be true, false, null or a track name"
+    if "font" in raw and _caption_font_key(raw["font"]) != str(raw["font"] or "").strip().lower():
+        import video_assembly
+        return f"presentation.font must be one of {sorted(video_assembly.CAPTION_FONTS)}"
     why = _presentation_problem(_normalise_presentation(raw))
     if why == "unknown_track":
         return f"presentation.music: unknown track; available: {_music_tracks()}"
@@ -367,7 +402,7 @@ def _draft_presentation(requested, agency) -> dict:
     if isinstance(requested, dict):
         pres = _normalise_presentation(requested)
         if "font" not in requested and agency and isinstance(agency.get("presentation"), dict):
-            pres["font"] = _caption_font_key(agency["presentation"].get("font"))   # block 264 (review): the partner cannot send a font yet
+            pres["font"] = _caption_font_key(agency["presentation"].get("font"))   # block 264 (review): a request without font keeps the agency's
         return pres
     if agency and isinstance(agency.get("presentation"), dict):
         return _normalise_presentation(agency["presentation"])
@@ -533,7 +568,7 @@ def _raise_if_generation_paused():
 @app.get("/admin/generation-status")
 async def get_generation_status():
     state = _get_generation_pause_state()
-    active_count = sum(1 for j in JOBS.values() if j.get("status") in ("running", "queued"))
+    active_count = sum(1 for j in JOBS.values() if j.get("status") in ("running", "queued") and not j.get("pronunciation_hold"))   # block 266
     return {**state, "active_jobs": active_count}
 
 @app.post("/admin/pause-generation")
@@ -2244,6 +2279,7 @@ async def _prepare_url_draft_work(job_id, url, property_name, agency_id, voice_i
     presentation = _draft_presentation(None, _agency)
     if premium and not presentation["voice"]:
         presentation = dict(presentation, voice=True)
+    presentation = _resolve_auto_music(presentation, f"{property_name} {extraction.get('description') or ''}", job_id)   # block 266
     scene_category_order = scraper.derive_available_category_order(extraction["photos"])
     property_name_final = property_name.strip() or extraction.get("address") or "Property"
     INTAKES[job_id]["property_name"] = property_name_final
@@ -2667,6 +2703,8 @@ def _partner_view_status(job: dict) -> str:
     """The ONE partner-facing status: a delivered copy means "completed" (the partner keeps its video while a new version is being made)."""
     if _has_delivered_copy(job):
         return "completed"
+    if job.get("status") == "queued" and job.get("pronunciation_hold"):
+        return "queued"   # 2026-12-15 (block 266): waiting for the agency's pronunciation (agreed state "queued", Michele)
     return _map_internal_status_to_partner_status(job.get("status"), job.get("released", False))
 
 
@@ -2684,8 +2722,19 @@ def _partner_status_payload(public_id: str, job: dict, download_id: str) -> dict
         return result   # 2026-12-03: what was delivered stays valid; no failure fields from a later rework
     if job.get("status") == "done" and released:
         result["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{download_id}/download"
+    result.update(_partner_hold_fields(job))
     result.update(_partner_failure_fields(job))
     return result
+
+
+def _partner_hold_fields(job: dict) -> dict:
+    """2026-12-15 (block 266, Michele): a video waiting for the agency's pronunciation: why, until when, and a sentence for the user."""
+    hold = job.get("pronunciation_hold") if job.get("status") == "queued" else None
+    if not hold:
+        return {}
+    import agency_pronunciation as _ap
+    return {"reason": "waiting_agency_pronunciation", "expires_at": hold.get("expires_at"),
+            "message": _ap.hold_message(partner_messages.normalize_language(job.get("language")), hold.get("expires_at"))}
 
 
 # 2026-10-30: the partner limit "videos per agency per rolling 24h" was the number 2 written in the endpoint. It is now ONE setting
@@ -2748,7 +2797,7 @@ async def create_video_from_partner(
         (None, None),
     )
     if existing:
-        return {"id": existing_id, "status": _partner_view_status(existing),
+        return {"id": existing_id, "status": _partner_view_status(existing), **_partner_hold_fields(existing),
                 **({} if _has_delivered_copy(existing) else _partner_failure_fields(existing))}
 
     # 2026-12-14 (block 254): the optional presentation is checked before anything is created (a wrong value = 422, nothing stored)
@@ -2796,7 +2845,7 @@ async def create_video_from_partner(
         _raw_payload = partner_api.received_payload_for_job(await request.json())
     except Exception as _e:
         _raw_payload = None
-        logger.warning("partner_payload not stored: %s", _e)
+        log.warning(f"partner_payload not stored: {_e}")   # 2026-12-15: was logger (undefined), found by test_agency_setup
 
     job_id = str(uuid.uuid4())[:8]
     JOBS[job_id] = {
@@ -2847,9 +2896,66 @@ async def create_video_from_partner(
         except Exception as e2:
             log.warning(f"[Job {job_id}] could not hold the job after the failed duplicate check: {e2}")
 
+    # 2026-12-15 (block 266, Michele): a NARRATED video of an agency whose pronunciation is not confirmed waits (nothing built, nothing spent)
+    # until the agency confirms it (partner PUT profile or the operator), at most HOLD_DAYS days. A request stored cut cannot be rebuilt: built now.
+    import agency_pronunciation as _ap
+    if _ap.needs_validation(agency) and _draft_presentation(payload.presentation, agency)["voice"]:
+        JOBS[job_id]["pronunciation_hold"] = _ap.new_hold(datetime.utcnow())
+        JOBS[job_id]["held_request"] = payload.model_dump(mode="json", exclude_unset=True)   # review: the CHECKED request, so a request stored cut is held (and restarted) too
+        JOBS[job_id]["message"] = "In attesa della conferma della pronuncia dell'agenzia (non parte prima)."
+        _save_job(job_id)
+        background_tasks.add_task(_notify_new_agency_setup, agency["agency_id"], job_id)   # review: the operator is told (once per new agency)
+        log.info(f"[Job {job_id}] held: agency {agency['agency_id']} pronunciation not confirmed (until {JOBS[job_id]['pronunciation_hold']['expires_at']})")
+        return {"id": job_id, "status": "queued", **_partner_hold_fields(JOBS[job_id])}
+
     background_tasks.add_task(_build_relinx_job_in_background, job_id, payload, agency)
 
     return {"id": job_id, "status": _map_internal_status_to_partner_status("queued")}
+
+
+_HOLD_TASKS = set()   # strong references to the builders started by a confirmation (a task nobody holds can be collected)
+
+
+def _start_pronunciation_holds(agency_id: str) -> list:
+    """2026-12-15 (block 266): the agency confirmed its pronunciation: its held videos start now, with the SAME builder as a new request,
+    from the request stored on the job. Returns the job ids started."""
+    agency = cost_model.get_agency(agency_id)
+    started = []
+    for jid, j in list(JOBS.items()):
+        if j.get("agency_id") != agency_id or j.get("status") != "queued" or not j.get("pronunciation_hold"):
+            continue
+        try:
+            payload = RelinxVideoRequest(**(j.get("held_request") or j["partner_payload"]))
+        except Exception as e:
+            log.error(f"[Job {jid}] held request cannot be read ({type(e).__name__}): left held")
+            continue
+        j.pop("pronunciation_hold", None)
+        j.pop("held_request", None)
+        j["hold_released_at"] = datetime.utcnow().isoformat()   # review: the spending cap counts it from now (auto_start.spent_24h)
+        j["message"] = "Pronuncia confermata: elaborazione in corso"
+        _save_job(jid)
+        task = asyncio.create_task(_build_relinx_job_in_background(jid, payload, agency))
+        _HOLD_TASKS.add(task)
+        task.add_done_callback(_HOLD_TASKS.discard)
+        started.append(jid)
+    if started:
+        log.info(f"[Agency {agency_id}] pronunciation confirmed: held jobs started {started}")
+    return started
+
+
+async def _expire_pronunciation_holds():
+    """2026-12-15 (block 266): a held video whose deadline passed fails (public code pronunciation_not_confirmed) and the partner is told."""
+    import agency_pronunciation as _ap
+    now = datetime.utcnow()
+    for jid, j in list(JOBS.items()):
+        if j.get("status") == "queued" and _ap.hold_expired(j.get("pronunciation_hold"), now):
+            j.pop("pronunciation_hold", None)
+            j["status"] = "failed"
+            j["failure_code"] = "pronunciation_not_confirmed"
+            j["message"] = f"Annullato: pronuncia dell'agenzia non confermata entro {_ap.HOLD_DAYS} giorni."
+            _save_job(jid)
+            log.info(f"[Job {jid}] hold expired: failed (pronunciation_not_confirmed)")
+            await _send_partner_webhook(jid, "failed")
 
 
 async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoRequest, agency: dict):
@@ -2870,6 +2976,7 @@ async def _build_relinx_job_in_background(job_id: str, payload: RelinxVideoReque
         if _lang == "en" and _vg_l.text_language(_voice) != "en":   # review of block 245: an English request never gets an Italian (or other) voice
             _voice = _vg_l.voice_for_language("en")
         presentation = _draft_presentation(payload.presentation, agency)   # 2026-12-14 (block 254): the request's choice, else the agency default
+        presentation = _resolve_auto_music(presentation, f"{payload.property_name} {payload.description}", job_id)   # block 266: by property type
         description_full, agency_text_removed = scraper.strip_agency_text(payload.description, _lang)   # 2026-11-16: the agency's own presentation is never narrated
         if agency_text_removed:
             log.info(f"[Job {job_id}] agency presentation dropped from the description ({len(agency_text_removed)} sentences)")
@@ -3492,6 +3599,9 @@ async def stop_job(job_id: str):
     job = JOBS[job_id]
     if job.get("status") not in ("queued", "running"):
         raise HTTPException(status_code=409, detail=f"Niente da fermare: il job non e' in corso (stato: {job.get('status')}).")
+    if job.get("pronunciation_hold"):   # 2026-12-15 (block 266, review): nothing runs; a stop flag would be ignored and the job start later anyway
+        raise HTTPException(status_code=409, detail="Il video aspetta la conferma della pronuncia dell'agenzia: non e' in corso. "
+                                                    "Parte solo dopo la conferma; senza conferma si annulla da solo dopo 7 giorni.")
     if _released_partner_job(job):
         raise HTTPException(status_code=409, detail="Video gia' consegnato al partner: questo rifacimento non si puo' fermare e continua fino alla fine.")
     job["cancel_requested"] = True
@@ -4004,6 +4114,10 @@ async def _auto_start_tick():
             log.warning(f"[AutoStart] duplicate check failed (non-fatal): {e}")
         return res
 
+    try:
+        await _expire_pronunciation_holds()   # 2026-12-15 (block 266): held videos past their 7 days fail (also with auto start off)
+    except Exception as e:
+        log.warning(f"[Hold] expiry check failed (non-fatal): {e}")
     actions = await asyncio.to_thread(auto_start.decide, dict(JOBS), datetime.utcnow(), _check) if auto_start.enabled() else []
     await _auto_release_tick()
     await _release_ready_tick()
@@ -5008,26 +5122,133 @@ async def set_agency_pronunciation_endpoint(agency_id: str, pronunciation: str =
         raise HTTPException(status_code=400, detail="Pronuncia vuota")
     done = cost_model.set_agency_pronunciation(agency_id, pron, confirm.strip().lower() in ("1", "true", "yes", "on"))
     log.info(f"[Agency {agency_id}] pronunciation set to {pron!r}, validated={done.get('pronunciation_validated')}")
-    return {"agency_id": agency_id, "pronunciation": pron, "validated": bool(done.get("pronunciation_validated"))}
+    started = _start_pronunciation_holds(agency_id) if done.get("pronunciation_validated") else []   # block 266: its held videos start
+    return {"agency_id": agency_id, "pronunciation": pron, "validated": bool(done.get("pronunciation_validated")), "started_jobs": started}
 
 
 @app.post("/operator/agency/{agency_id}/listen")
 async def listen_agency_pronunciation(agency_id: str, pronunciation: str = Form(...)):
     """2026-11-19: a short sample of how the voice will say this agency name (a few cents of TTS), so the operator validates by ear."""
-    import agency_pronunciation as _ap, voice_generation, tempfile
+    import agency_pronunciation as _ap
     ag = cost_model.get_agency(agency_id)
     if not ag:
         raise HTTPException(status_code=404, detail="Agency not found")
     pron = _ap.clean_pronunciation(pronunciation)
     if not pron:
         raise HTTPException(status_code=400, detail="Pronuncia vuota")
+    data = await _pronunciation_sample_mp3(pron)
+    if not data:
+        raise HTTPException(status_code=502, detail="Audio non generato")
+    return Response(content=data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+async def _pronunciation_sample_mp3(pron: str):
+    """THE pronunciation sample (operator "Ascolta" and the partner sample call): "Video presentato da <pron>." as mp3 bytes; None on failure."""
+    import voice_generation, tempfile
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "listen.mp3")
         ok = await asyncio.to_thread(voice_generation.generate_speech, f"Video presentato da {pron}.", out)
         if not ok or not os.path.exists(out):
-            raise HTTPException(status_code=502, detail="Audio non generato")
-        data = open(out, "rb").read()
+            return None
+        return open(out, "rb").read()
+
+
+# ── 2026-12-15 (block 266, Michele): agency setup through the partner API (profile, pronunciation sample, music previews) ──
+# NOT to be released before Relinx agrees (rule 4). The agency is the partner's own agency_external_id.
+class AgencyProfileUpdate(BaseModel):
+    agency_name: str = None
+    pronunciation: str = None
+    pronunciation_confirmed: bool = None
+    defaults: dict = None
+
+
+class PronunciationSampleRequest(BaseModel):
+    pronunciation: str
+
+
+def _partner_agency_or_404(partner: dict, agency_external_id: str) -> dict:
+    a = cost_model.find_agency_by_partner_ref(partner["partner_id"], agency_external_id)
+    if not a:
+        raise HTTPException(status_code=404, detail="Agency not found for your account")
+    return a
+
+
+def _agency_profile_payload(a: dict, agency_external_id: str) -> dict:
+    import agency_pronunciation as _ap, video_assembly
+    pres = _normalise_presentation(a.get("presentation"))
+    tracks = _music_tracks()
+    return {
+        "agency_external_id": agency_external_id,
+        "agency_name": a.get("name"),
+        "pronunciation": _ap.effective(a),
+        "pronunciation_confirmed": not _ap.needs_validation(a),
+        "pronunciation_samples_left": _ap.samples_left(a),
+        "defaults": {"voice": pres["voice"], "music": pres["music"] or False, "captions": pres["captions"], "font": pres["font"]},
+        "music_options": [False, "auto"] + tracks,
+        "music_previews": {t: f"https://api.propertyvideostudioai.com/v1/music/{t}" for t in tracks},
+        "font_options": sorted(video_assembly.CAPTION_FONTS),
+    }
+
+
+@app.get("/v1/agencies/{agency_external_id}/profile")
+async def get_agency_profile(agency_external_id: str, partner: dict = Depends(get_current_partner)):
+    return _agency_profile_payload(_partner_agency_or_404(partner, agency_external_id), agency_external_id)
+
+
+@app.put("/v1/agencies/{agency_external_id}/profile")
+async def put_agency_profile(agency_external_id: str, body: AgencyProfileUpdate, partner: dict = Depends(get_current_partner)):
+    """Creates the agency when new (agency_name required), saves its pronunciation, its confirmation and its defaults. A confirmation starts
+    the agency's videos waiting for it. Every check comes BEFORE anything is saved (422 = nothing changed)."""
+    import agency_pronunciation as _ap
+    a = cost_model.find_agency_by_partner_ref(partner["partner_id"], agency_external_id)
+    if not a and not str(body.agency_name or "").strip():
+        raise HTTPException(status_code=422, detail="agency_name is required for a new agency")
+    if body.defaults is not None:
+        bad = _partner_presentation_error(body.defaults) if isinstance(body.defaults, dict) else "defaults must be an object"
+        if bad:
+            raise HTTPException(status_code=422, detail=bad.replace("presentation", "defaults"))
+    pron = None
+    if body.pronunciation is not None:
+        pron = _ap.clean_pronunciation(body.pronunciation)
+        if not pron:
+            raise HTTPException(status_code=422, detail="pronunciation is empty")
+    if not a:
+        a = cost_model.create_agency_for_partner(body.agency_name.strip(), partner["partner_id"], agency_external_id)
+    if body.defaults is not None:
+        a = cost_model.set_agency_presentation(a["agency_id"], _normalise_presentation(body.defaults))
+    started = []
+    if pron is not None or body.pronunciation_confirmed is not None:
+        confirmed = (not _ap.needs_validation(a)) if body.pronunciation_confirmed is None else bool(body.pronunciation_confirmed)
+        a = cost_model.set_agency_pronunciation(a["agency_id"], pron or _ap.effective(a), confirmed)
+        if confirmed:
+            started = _start_pronunciation_holds(a["agency_id"])
+    log.info(f"[Agency {a['agency_id']}] profile saved by partner {partner['partner_id']} (confirmed={not _ap.needs_validation(a)}, started={started})")
+    return _agency_profile_payload(a, agency_external_id)
+
+
+@app.post("/v1/agencies/{agency_external_id}/pronunciation/sample")
+async def agency_pronunciation_sample(agency_external_id: str, body: PronunciationSampleRequest, partner: dict = Depends(get_current_partner)):
+    """A short mp3 of how the voice says the agency name. At most agency_pronunciation.MAX_SAMPLES per agency (a few cents of voice each)."""
+    import agency_pronunciation as _ap
+    a = _partner_agency_or_404(partner, agency_external_id)
+    pron = _ap.clean_pronunciation(body.pronunciation)
+    if not pron:
+        raise HTTPException(status_code=422, detail="pronunciation is empty")
+    if _ap.samples_left(a) <= 0:
+        raise HTTPException(status_code=429, detail=f"Sample limit reached ({_ap.MAX_SAMPLES} per agency): save the pronunciation without listening, or contact us")
+    data = await _pronunciation_sample_mp3(pron)
+    if not data:
+        raise HTTPException(status_code=502, detail="Audio sample not generated, please retry")
+    cost_model.count_agency_sample(a["agency_id"])
     return Response(content=data, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/v1/music/{track}")
+async def partner_music_preview(track: str, partner: dict = Depends(get_current_partner)):
+    """The mp3 of a background music track, so the agency can choose one."""
+    if track not in _music_tracks():
+        raise HTTPException(status_code=404, detail="Unknown track")
+    return FileResponse(str(_music_dir() / f"{track}.mp3"), media_type="audio/mpeg")
 
 
 async def _send_new_partner_job_alert(job_id: str):

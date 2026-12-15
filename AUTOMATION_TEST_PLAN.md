@@ -1285,3 +1285,13 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | F82 | P3 | Text shows the wrong room name | Agency sees "Cucina" on a living room | Scene category wrong (photo classification) | 4 | 3 | 3 | 36 | Operator looks at the video before delivery (manual release) | Count wrong names on the first 20 videos with texts | OPEN | - |
 | F83 | P3 | Text in a font not chosen | Agency sees a different style | Font file missing on the server / unknown key | 2 | 1 | 3 | 6 | Unknown key or failed load = moderno (P52); fonts in the repo | - | OPEN | - |
+
+## 2026-12-15 (DOC-2026-12-15c) - agency setup through the partner API (AGENCY-SETUP, block 266, branch agency-setup-api, NOT merged, NOT deployed; release only after Relinx agrees)
+- Change: partner profile calls (GET/PUT profile, pronunciation sample max 5, music previews); a narrated video of an unconfirmed agency is held `queued` (nothing built, nothing committed to the spending cap, not an orphan at restart) until confirmation by the partner or the operator, failed after 7 days (`pronunciation_not_confirmed`, webhook); music "auto" by property type; `font` accepted in the partner presentation.
+- Tests: test_agency_setup AS1-AS26 (+AS11b) 27/27 PASS; test_presentation, partner suites (PD11 route list updated: the 4 new routes serve no video), test_auto_start, test_agency_workflow PASS; fake e2e E1/H1-H3 (hold, profile, sample, confirmation) - see register block 266.
+
+| ID | Step | Failure mode | Effect | Cause | S | O | D | RPN | Current control | Action | Status | Plan |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F84 | Partner intake | A held video never starts after the confirmation | The agency waits, then the request fails after 7 days | Confirmation path not reaching the hold (other agency record, stored request unreadable) | 6 | 2 | 3 | 36 | Both confirmation paths call _start_pronunciation_holds (AS15, AS18, H3); an unreadable request stays held and is logged | Operator page shows held jobs with their message; alert if a hold is older than 3 days (later) | OPEN | - |
+| F85 | Partner intake | A held video fails while the agency was about to confirm | The user must resend | 7-day deadline | 3 | 2 | 2 | 12 | Deadline shown to the user in every answer (message, expires_at) | - | OPEN | - |
+| F86 | Spend | Pronunciation samples spent without limit | Voice cost | A partner loop | 3 | 2 | 2 | 12 | 5 per agency, then 429 (AS8) | - | OPEN | - |

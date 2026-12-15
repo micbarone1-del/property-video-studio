@@ -13,7 +13,7 @@ def check(n, ok, info=""):
     if not ok: fails.append(n)
 
 src = Path("api_server.py").read_text()
-WANT = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status", "_resolve_real_relinx_job",
+WANT = {"_partner_hold_fields", "_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status", "_resolve_real_relinx_job",
         "get_video_status_for_partner", "download_video_for_partner"}
 parts = [n for n in ast.parse(src).body if getattr(n, "name", None) in WANT]
 if {n.name for n in parts} != WANT:
@@ -110,8 +110,12 @@ check("PD10 no source and no query opens an unreleased video", not odd, odd)
 tree = ast.parse(src)
 routes = sorted((d.func.attr, d.args[0].value) for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for d in n.decorator_list
                 if isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.args and str(getattr(d.args[0], "value", "")).startswith("/v1"))
-check("PD11 the partner routes are these four: a new one must be checked against this rule", routes == [("get", "/v1/videos"), ("get", "/v1/videos/{job_id}"),
-      ("get", "/v1/videos/{job_id}/download"), ("post", "/v1/videos")], routes)
+# 2026-12-15 (block 266): the agency setup routes (profile, pronunciation sample, music previews) were checked against this rule: none of them
+# serves a video or a job file (the profile is the agency's own data, the sample is generated audio, the music is a library track)
+check("PD11 the partner routes are these eight: a new one must be checked against this rule", routes == [
+      ("get", "/v1/agencies/{agency_external_id}/profile"), ("get", "/v1/music/{track}"), ("get", "/v1/videos"), ("get", "/v1/videos/{job_id}"),
+      ("get", "/v1/videos/{job_id}/download"), ("post", "/v1/agencies/{agency_external_id}/pronunciation/sample"), ("post", "/v1/videos"),
+      ("put", "/v1/agencies/{agency_external_id}/profile")], routes)
 sends = [(getattr(f, "name", "?"), [getattr(x, "value", "not fixed") for x in n.args[1:]] + [getattr(k.value, "value", "not fixed") for k in n.keywords])
          for f in tree.body for n in ast.walk(f) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_send_partner_webhook"]
 check("PD12 only release_job sends completed; every other send is failed", [f for f, e in sends if e == ["completed"]] == ["release_job"]

@@ -72,14 +72,27 @@ Each item of `photos`:
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `voice` | boolean | `true` | `false`: no narration; the video is about 30 seconds (with music and texts, if asked). |
-| `music` | `true`, `false`, `null` or a track name | none | `true`: our default track. A track name must be one we gave you. |
+| `music` | `true`, `"auto"`, `false`, `null` or a track name | none | `true` / `"auto"`: we choose the track from the property type (villa, penthouse, pool...: a cinematic track; modern / loft: an electronic one; other homes: piano or guitar). A track name must be one of `music_options` (see the agency profile). |
 | `captions` | boolean | `false` | `true`: the name of the room on each scene (for example "Soggiorno", "Cucina"), in the language of the video. |
+| `font` | string | `"moderno"` | The font of the texts: `"moderno"`, `"elegante"`, `"anni20"` or `"classico"`. |
 
 Each choice is independent. Examples: `{"voice": false, "music": true, "captions": true}` (music and texts, no narration);
 `{"music": true}` (narration with soft music under it); `{"voice": false, "captions": true}` (a silent video with texts);
 `{"voice": false}` (a silent video).
-A `presentation` object replaces the choice agreed for the agency as a whole: fields you leave out take the defaults of this table, not
-the agency's choice. An unknown field, a wrong type or an unknown track gets `422` and creates nothing.
+A `presentation` object replaces the agency's defaults as a whole: fields you leave out take the defaults of this table, not
+the agency's choice (except `font`, which keeps the agency's when you leave it out). An unknown field, a wrong type, an unknown track or font
+gets `422` and creates nothing.
+
+**Narrated videos of a new agency** wait for the agency to confirm how its name is pronounced (see "Agency profile"): the answer is
+`queued` with `reason: "waiting_agency_pronunciation"`, `expires_at` and a `message` to show the user, for example:
+
+```json
+{ "id": "a1b2c3d4", "status": "queued", "reason": "waiting_agency_pronunciation", "expires_at": "2026-12-22T10:00:00",
+  "message": "Il video partirà quando l'agenzia avrà confermato la pronuncia del proprio nome. Senza conferma entro il 22/12/2026 la richiesta verrà annullata." }
+```
+
+The video starts by itself as soon as the pronunciation is confirmed. Without confirmation within **7 days** it becomes `failed` with
+`failure_code: "pronunciation_not_confirmed"`. Videos without voice (`"voice": false`) never wait.
 
 What makes a listing suitable: at least **5 usable photos** covering at least **4 different environments** (for example living room,
 kitchen, bedroom, bathroom, exterior). Floor plans, photos with logos or watermarks, and portrait (vertical) photos are not used in the
@@ -131,6 +144,7 @@ Returns the MP4 file (`video/mp4`), exactly as produced (no re-encoding on downl
 
 | Status | Meaning |
 |---|---|
+| `queued` | Waiting for the agency to confirm the pronunciation of its name (`reason`, `expires_at`, `message`). Nothing is made yet. |
 | `processing` | Received; the photos, the narration and the clips are being made. |
 | `in_review` | A person on our side is checking the listing or the finished video. Nothing to do on your side. |
 | `completed` | Released: `video_url` is valid. |
@@ -150,8 +164,44 @@ with their own `?v=`.
 | `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, or photo quality. `failure_message` says what is missing. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
 | `generation_failed` | A processing error on our side. Our team is told automatically. | Nothing; we contact you if needed. You may retry later. |
 | `rejected_by_operator` | Our reviewer did not accept the finished video. | Contact us. |
+| `pronunciation_not_confirmed` | The agency did not confirm the pronunciation of its name within 7 days. | Confirm it (agency profile) and send the request again. |
 
 `failure_message` is a sentence safe to show to the agency; it never contains technical details.
+
+## Agency profile
+
+Filled once per agency, typically the first time the agency uses the service in your CRM. The agency is identified by your
+`agency_external_id` (the same value you send in `POST /v1/videos`).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/agencies/{agency_external_id}/profile` | Read the profile. `404` if the agency is unknown for your account. |
+| PUT | `/v1/agencies/{agency_external_id}/profile` | Create (needs `agency_name`) or update: pronunciation, its confirmation, defaults. |
+| POST | `/v1/agencies/{agency_external_id}/pronunciation/sample` | An mp3 of how the voice says the name. At most **5 per agency**, then `429`. |
+| GET | `/v1/music/{track}` | The mp3 of a music track, to choose one. |
+
+Profile (GET and PUT answer):
+
+```json
+{ "agency_external_id": "agency-42", "agency_name": "THRINAKIE GROUP",
+  "pronunciation": "Thrinakie Group", "pronunciation_confirmed": false, "pronunciation_samples_left": 5,
+  "defaults": { "voice": true, "music": "auto", "captions": true, "font": "moderno" },
+  "music_options": [false, "auto", "abstract_beauty", "acoustic_guitar", "cinematic", "elegant_piano", "luxury_real_estate"],
+  "music_previews": { "cinematic": "https://api.propertyvideostudioai.com/v1/music/cinematic", "...": "..." },
+  "font_options": ["anni20", "classico", "elegante", "moderno"] }
+```
+
+PUT body (all optional; `agency_name` required only for a new agency):
+
+```json
+{ "agency_name": "THRINAKIE GROUP", "pronunciation": "Trinachie Group", "pronunciation_confirmed": true,
+  "defaults": { "voice": true, "music": "auto", "captions": true, "font": "classico" } }
+```
+
+- `pronunciation`: how the name should sound, written as it is read (for example "Trinachie"). We propose one; the user may change it.
+- Suggested flow: show the proposal, let the user listen (`sample`), correct it if needed, then save with `"pronunciation_confirmed": true`.
+- `defaults` apply to the agency's new videos when the request has no `presentation`; same fields and rules as `presentation`.
+- A wrong value gets `422` and nothing is saved.
 
 ## Webhooks
 

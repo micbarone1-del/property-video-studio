@@ -73,6 +73,8 @@ def recover_orphans(jobs, jobs_dir, save_fn):
         old = job.get("status")
         if old not in ORPHAN_STATES:
             continue
+        if old == "queued" and job.get("pronunciation_hold"):
+            continue   # 2026-12-15 (block 266): waiting for the agency's pronunciation on purpose (nothing was running), not an orphan
         new, msg = classify_orphan(job, Path(jobs_dir) / job_id)
         job["status"] = new
         job["message"] = msg

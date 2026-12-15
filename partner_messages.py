@@ -8,7 +8,7 @@ Three public failure codes, no more:
 The job keeps its own detailed internal code (insufficient_photos, narration_failed, ...); this module translates it for the outside.
 Language: job["language"] (optional field of the partner request, default "it"). To add a language: add a column to MESSAGES. Nothing else.
 """
-CODES = ("input_not_suitable", "generation_failed", "rejected_by_operator")
+CODES = ("input_not_suitable", "generation_failed", "rejected_by_operator", "pronunciation_not_confirmed")   # 4th: block 266
 DEFAULT_LANGUAGE = "it"
 
 MESSAGES = {
@@ -16,12 +16,14 @@ MESSAGES = {
         "input_not_suitable": "Annuncio non idoneo al video standard: le foto disponibili non sono sufficienti o non hanno una qualità adeguata.",
         "generation_failed": "Non è stato possibile produrre il video. Il nostro team è stato avvisato.",
         "rejected_by_operator": "Il video non ha superato il controllo di qualità e non verrà consegnato. Il nostro team è a disposizione per chiarimenti.",
+        "pronunciation_not_confirmed": "Richiesta annullata: la pronuncia del nome dell'agenzia non è stata confermata entro 7 giorni. Confermala e invia di nuovo la richiesta.",
     },
     # 2026-12-11 (USA item a, register block 245): English. A partner that sends no language keeps Italian (Relinx sends none).
     "en": {
         "input_not_suitable": "This listing cannot make a standard video: there are not enough usable photos, or their quality is not adequate.",
         "generation_failed": "The video could not be produced. Our team has been notified.",
         "rejected_by_operator": "The video did not pass our quality review and will not be delivered. Our team is available for any questions.",
+        "pronunciation_not_confirmed": "Request cancelled: the pronunciation of the agency name was not confirmed within 7 days. Confirm it and send the request again.",
     },
 }
 
@@ -41,8 +43,8 @@ def public_failure(job: dict) -> dict:
     lang = normalize_language((job or {}).get("language"))
     table = MESSAGES[lang]
     internal = (job or {}).get("failure_code")
-    if internal == "rejected_by_operator":
-        return {"failure_code": "rejected_by_operator", "failure_message": table["rejected_by_operator"]}
+    if internal in ("rejected_by_operator", "pronunciation_not_confirmed"):
+        return {"failure_code": internal, "failure_message": table[internal]}
     if internal in INPUT_INTERNAL:
         detail = str((job or {}).get("failure_public_message") or "")
         keep = lang == "it" and detail.startswith(_ITALIAN_MARKERS)
