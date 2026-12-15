@@ -17,14 +17,24 @@ except ImportError:
 
 # 2026-12-14 (block 253, Michele): on-screen texts with the graphics of demo 2: Montserrat (SIL Open Font License, assets/fonts),
 # white text with a soft shadow over a light dark gradient, lower left. Size follows the video height (landscape and portrait).
-CAPTION_FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "Montserrat.ttf")
+_FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts")
+# 2026-12-15 (blocks 260/264, Michele): the font of the texts, chosen per job / agency (presentation "font"). key -> (file, weight, size
+# factor: Josefin and Playfair look smaller than Montserrat at the same size). All SIL Open Font License, licences next to the files.
+CAPTION_FONTS = {
+    "moderno": ("Montserrat.ttf", "Medium", 1.0),
+    "elegante": ("Raleway.ttf", "Medium", 1.0),
+    "anni20": ("JosefinSans.ttf", "SemiBold", 1.1),
+    "classico": ("PlayfairDisplay.ttf", "Medium", 1.05),
+}
+DEFAULT_CAPTION_FONT = "moderno"
 
 
-def _caption_font(size):
+def _caption_font(size, font_key=DEFAULT_CAPTION_FONT):
+    fname, weight, factor = CAPTION_FONTS.get(font_key) or CAPTION_FONTS[DEFAULT_CAPTION_FONT]
     try:
-        f = ImageFont.truetype(CAPTION_FONT, size)
+        f = ImageFont.truetype(os.path.join(_FONTS_DIR, fname), max(1, int(size * factor)))
         try:
-            f.set_variation_by_name("Medium")
+            f.set_variation_by_name(weight)
         except Exception:
             pass
         return f
@@ -35,13 +45,13 @@ def _caption_font(size):
             return ImageFont.load_default()
 
 
-def _caption_overlay(w, h, caption_text):
+def _caption_overlay(w, h, caption_text, font_key=DEFAULT_CAPTION_FONT):
     """The RGBA layer of one caption (drawn ONCE per clip, then composited on every frame). None if there is nothing to draw."""
     text = " ".join(str(caption_text or "").split())
     if not text:
         return None
     size = max(18, int(h * 0.042))
-    font = _caption_font(size)
+    font = _caption_font(size, font_key)
     margin_x, margin_y = int(w * 0.05), int(h * 0.11)   # above the "Generated with AI" label (bottom left, 40 px margin, 24 px high)
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     band = int(h * 0.32)
@@ -55,7 +65,7 @@ def _caption_overlay(w, h, caption_text):
     max_w = int(w * 0.80)
     while size > 18 and draw.textlength(text, font=font) > max_w:   # a long text gets smaller, never cut
         size -= 2
-        font = _caption_font(size)
+        font = _caption_font(size, font_key)
     tx, ty = margin_x, h - margin_y - size
     sh = max(1, size // 18)
     draw.text((tx + sh, ty + sh), text, font=font, fill=(0, 0, 0, 140))
@@ -63,14 +73,14 @@ def _caption_overlay(w, h, caption_text):
     return overlay
 
 
-def _burn_caption(clip, caption_text, font_size=None):
+def _burn_caption(clip, caption_text, font_size=None, font_key=DEFAULT_CAPTION_FONT):
     """Burn the scene's on-screen text into a MoviePy clip (PIL, no ImageMagick). Keeps fps/size/duration/audio.
     font_size is ignored since 2026-12-14 (the size follows the video height); kept for old callers."""
     if not caption_text or not _PIL_AVAILABLE:
         return clip
     try:
         w, h = clip.size
-        overlay = _caption_overlay(w, h, caption_text)
+        overlay = _caption_overlay(w, h, caption_text, font_key)
         if overlay is None:
             return clip
 
@@ -462,7 +472,7 @@ def final_video_encode_args() -> dict:
     return {"bitrate": "4000k"}
 
 
-def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_paths, output_path, property_name, transition_style="fade", output_format="landscape", logo_path=None, show_captions=False, scene_target_secs=None):
+def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_paths, output_path, property_name, transition_style="fade", output_format="landscape", logo_path=None, show_captions=False, scene_target_secs=None, caption_font=DEFAULT_CAPTION_FONT):
     """Assembles the final property video with the selected transition style.
     Supports: cut, fade, slide_left, slide_right.
 
@@ -549,7 +559,7 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
             scene_caption = str(scene.get("caption", "")).strip() if scene else ""
             # 2026-10-08: captions OFF by default; text stays stored on the scene, only the burn-in is gated here.
             if show_captions and scene_caption:
-                clip = _burn_caption(clip, scene_caption)
+                clip = _burn_caption(clip, scene_caption, font_key=caption_font)
             # Add 1s tail on last scene — prevents audio cutting at final frame
             if i == len(clips) - 1:
                 clip = clip.with_duration(clip.duration + 1.0)
