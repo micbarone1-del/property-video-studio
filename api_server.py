@@ -2728,6 +2728,8 @@ def _partner_expiry_fields(job: dict) -> dict:
     if not exp:
         return {}
     expired = bool(job.get("video_expired_at"))
+    if not expired and exp <= datetime.utcnow():
+        return {}   # Opus review: date passed but still kept (e.g. a new version pending): never a past date for a link that works
     return {"expires_at": exp.isoformat(timespec="seconds"), "message": partner_messages.expiry_message(job.get("language"), exp, expired)}
 
 

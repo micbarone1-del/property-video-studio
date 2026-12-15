@@ -49,15 +49,20 @@ def is_protected(job_dir: Path, status=None, keep=None, now=None) -> bool:
     """True = never delete automatically. `keep` and `status` come from the in-memory job when known, else from job_meta.json."""
     now = now or datetime.utcnow()
     job_dir = Path(job_dir)
-    if keep is None or status is None:
-        try:
-            import json
-            m = json.load(open(job_dir / "job_meta.json"))
-            keep = m.get("keep") if keep is None else keep
-            status = m.get("status") if status is None else status
-        except Exception:
-            pass
+    m = {}
+    try:
+        import json
+        m = json.load(open(job_dir / "job_meta.json"))
+    except Exception:
+        pass
+    keep = m.get("keep") if keep is None else keep
+    status = m.get("status") if status is None else status
     if keep:
+        return True
+    # 2026-12-15 (block 267, Opus review): a delivered partner video is promised to the partner until its expiry date: the disk rule
+    # never takes it before (only the 30-day rule removes it, and keeps its job_meta.json)
+    exp = partner_video_expires_at(m)
+    if m.get("source") == "relinx" and m.get("delivered_path") and not m.get("video_expired_at") and exp and exp > now:
         return True
     if status in BUSY_STATUSES:
         return True
@@ -258,7 +263,7 @@ def partner_video_expired(job, now=None) -> bool:
     now = now or datetime.utcnow()
     j = job or {}
     exp = partner_video_expires_at(j)
-    return (j.get("source") == "relinx" and bool(j.get("released")) and j.get("status") == "done" and not j.get("keep")
+    return (j.get("source") == "relinx" and bool(j.get("released")) and j.get("status") in ("done", "failed") and not j.get("keep")
             and not j.get("video_expired_at") and exp is not None and exp <= now)
 
 

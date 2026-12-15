@@ -125,5 +125,16 @@ bad = {"b": {"source": "relinx", "released": True, "status": "done", "delivered_
 (TMP / "b").mkdir(exist_ok=True)
 check("X18 one unreadable job never stops the selection of the others", isinstance(RP.select_expired_partner(TMP, dict(bad, **{"x9": A.JOBS["x9"]})), dict))
 
+# ── Opus review ──
+jp, dp = make_job("x19"); release("x19"); age(jp, 20)
+check("X19 the disk rule (>= 80%) never takes a delivered partner video before its expiry date; it may after",
+      RP.is_protected(dp, now=datetime.utcnow() + timedelta(days=0)) is True
+      and "x19" not in RP.select_for_eviction(TMP, A.JOBS, now=datetime.utcnow() + timedelta(days=5), usage=(100, 95)))
+jf, df = make_job("x20"); release("x20"); age(jf, 31); jf["status"] = "failed"   # a rework failed after the delivery
+A.diagnostics()
+check("X20 a delivered video whose later rework failed expires too (released, delivered copy)", jf.get("video_expired_at") and dl("x20") == 410)
+jq, dq = make_job("x21"); release("x21"); age(jq, 40); jq["released"] = False
+check("X21 a kept video past its date (new version pending) shows no past expiry date while its link works", "expires_at" not in view("x21") and "message" not in view("x21"))
+
 print("%d/%d PASS" % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)
