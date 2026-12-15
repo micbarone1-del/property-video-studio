@@ -73,7 +73,7 @@ Each item of `photos`:
 |---|---|---|---|
 | `voice` | boolean | `true` | `false`: no narration; the video is about 30 seconds (with music and texts, if asked). |
 | `music` | `true`, `false`, `null` or a track name | none | `true`: our default track. A track name must be one we gave you. |
-| `captions` | boolean | `false` | `true`: a short text on each scene (the room and at most one fact from your `description`), in the language of the video. |
+| `captions` | boolean | `false` | `true`: the name of the room on each scene (for example "Soggiorno", "Cucina"), in the language of the video. |
 
 Each choice is independent. Examples: `{"voice": false, "music": true, "captions": true}` (music and texts, no narration);
 `{"music": true}` (narration with soft music under it); `{"voice": false, "captions": true}` (a silent video with texts);

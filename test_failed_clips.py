@@ -42,6 +42,7 @@ fake_va = types.ModuleType("video_assembly")
 def fake_assemble(**kw):
     calls["assemble"] += 1; calls["clips"] = list(kw["video_clip_paths"]); return True
 fake_va.assemble_property_video = fake_assemble
+fake_va.CAPTION_FONTS, fake_va.DEFAULT_CAPTION_FONT = {"moderno": None}, "moderno"   # block 264: read by _caption_font_key
 sys.modules["video_assembly"] = fake_va
 
 JOBS = {}
@@ -52,7 +53,7 @@ ns = dict(os=os, shutil=shutil, asyncio=asyncio, json=json, Path=Path, log=Log()
           _RELEASE_NOTIFIED=set(), datetime=__import__("datetime").datetime, status_log=__import__("status_log"),   # 2026-12-11 (T-V1): update() notes the phase
           _save_job=lambda j: None, _warm_previews=lambda *a, **kw: None, _release_job_lock=lambda j: None,
           _overlay_narration_audio=lambda *a, **kw: None, cost_model=types.SimpleNamespace(get_agency=lambda x: None, DATA_DIR=tmp))
-exec(cut("_music_dir", "_music_tracks", "_music_path", "_job_presentation"), ns)   # 2026-12-14 (block 253): the assembly reads the presentation
+exec(cut("_music_dir", "_music_tracks", "_music_path", "_job_presentation", "_caption_font_key"), ns)   # 2026-12-14 (block 253): the assembly reads the presentation
 exec(cut("_has_delivered_copy", "_deliver_copy", "_sync_delivery_state", "_NarrationNotRewritten", "_MissingClips", "_awaiting_payload", "_missing_clip_scenes", "run_reassemble_only"), ns)
 
 # --- F1 helper shapes

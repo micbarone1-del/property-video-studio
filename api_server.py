@@ -312,7 +312,15 @@ def _job_presentation(job: dict) -> dict:
     music = pr.get("music")
     return {"voice": pr.get("voice", True) is not False,
             "music": (str(music) if music not in (None, False, "", "none") else None),
-            "captions": bool(pr.get("captions")) if isinstance(job.get("presentation"), dict) else bool(job.get("show_captions"))}
+            "captions": bool(pr.get("captions")) if isinstance(job.get("presentation"), dict) else bool(job.get("show_captions")),
+            "font": _caption_font_key(pr.get("font"))}   # 2026-12-15 (block 264)
+
+
+def _caption_font_key(value) -> str:
+    """The font of the texts: one of video_assembly.CAPTION_FONTS (moderno / elegante / anni20 / classico); anything else = moderno."""
+    import video_assembly
+    v = str(value or "").strip().lower()
+    return v if v in video_assembly.CAPTION_FONTS else video_assembly.DEFAULT_CAPTION_FONT
 
 
 def _normalise_presentation(raw) -> dict:
@@ -328,7 +336,7 @@ def _normalise_presentation(raw) -> dict:
         m = None
     else:
         m = str(m).strip()
-    return {"voice": voice, "music": m, "captions": bool(raw.get("captions"))}
+    return {"voice": voice, "music": m, "captions": bool(raw.get("captions")), "font": _caption_font_key(raw.get("font"))}
 
 
 def _presentation_problem(pres: dict):
@@ -357,7 +365,10 @@ def _partner_presentation_error(raw):
 def _draft_presentation(requested, agency) -> dict:
     """THE presentation of a new draft (URL and partner builders): the request's own choice, else the agency default, else today's video."""
     if isinstance(requested, dict):
-        return _normalise_presentation(requested)
+        pres = _normalise_presentation(requested)
+        if "font" not in requested and agency and isinstance(agency.get("presentation"), dict):
+            pres["font"] = _caption_font_key(agency["presentation"].get("font"))   # block 264 (review): the partner cannot send a font yet
+        return pres
     if agency and isinstance(agency.get("presentation"), dict):
         return _normalise_presentation(agency["presentation"])
     return _normalise_presentation(None)
@@ -564,7 +575,7 @@ async def update_agency_ep(agency_id: str, name: str = Form(None), notes: str = 
 
 @app.post('/agencies/{agency_id}/presentation')
 async def set_agency_presentation_ep(agency_id: str, voice: bool = Form(True), music: str = Form(''), captions: bool = Form(False),
-                                     reset: bool = Form(False)):
+                                     reset: bool = Form(False), font: str = Form('')):
     """2026-12-14 (block 254): the agency's default for its NEW drafts (URL and partner); reset = back to today's video. A partner request
     that sends its own `presentation` wins over this default. Drafts already made keep theirs."""
     if not cost_model.get_agency(agency_id):
@@ -572,7 +583,8 @@ async def set_agency_presentation_ep(agency_id: str, voice: bool = Form(True), m
     if reset:
         return cost_model.set_agency_presentation(agency_id, None)
     m = (music or '').strip()
-    pres = {'voice': bool(voice), 'music': (None if not m or m.lower() == 'none' else m), 'captions': bool(captions)}
+    pres = {'voice': bool(voice), 'music': (None if not m or m.lower() == 'none' else m), 'captions': bool(captions),
+            'font': _caption_font_key(font)}   # 2026-12-15 (block 264)
     why = _presentation_problem(pres)
     if why == 'unknown_track':
         raise HTTPException(status_code=400, detail=f'Brano sconosciuto: {m}')
@@ -1913,13 +1925,13 @@ async def list_music_tracks():
 
 
 async def _write_scene_texts(job: dict) -> int:
-    """Writes the on-screen texts of a job's scenes from its listing text (the ONE caption generator, in the job's language) into
-    scenes_config[i]["caption"]; returns how many scenes got one (0 = no listing text or the call failed)."""
+    """Writes the on-screen texts of a job's scenes (the ONE caption generator, in the job's language) into scenes_config[i]["caption"];
+    returns how many scenes got one. 2026-12-15 (block 264): the texts are the room names (no listing text, no Claude call)."""
     import listing_scraper as scraper
     desc = job.get("source_description") or ""
     cfg = job.get("scenes_config") or []
     cats = sorted({("outdoor" if c.get("category") in ("outdoor_early", "outdoor_late") else c.get("category")) for c in cfg if c.get("category")})
-    if not desc.strip() or not cats:
+    if not cats:
         return 0
     lang = "en" if str(job.get("language") or "").lower() == "en" else _text_language_of(job.get("voice_id"))
     texts = await asyncio.to_thread(scraper.generate_captions_for_categories, desc, cats, lang, True)
@@ -1933,7 +1945,8 @@ async def _write_scene_texts(job: dict) -> int:
 
 
 @app.post("/jobs/{job_id}/presentation")
-async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str = Form(""), captions: bool = Form(False)):
+async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str = Form(""), captions: bool = Form(False),
+                               font: str = Form("")):
     """2026-12-14 (block 253): saves the presentation of a job (voice, music track or none, on-screen texts). It takes effect at the next
     assembly ("Genera video" on a finished video = reassembly, no new clips); saving while the job works is harmless (only the assembly reads it)."""
     if job_id not in JOBS:
@@ -1947,19 +1960,26 @@ async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str
     if voice and not job.get("narration_path") and job.get("narration_mode") == "none":
         raise HTTPException(status_code=400, detail="Questa bozza è stata creata senza voce: non c'è una narrazione da usare.")
     warning = None
-    if captions and not any(str((c or {}).get("caption") or "").strip() for c in (job.get("scenes_config") or [])):
-        # 2026-12-14 (block 254): texts asked for a job that has none: written once from the listing (Claude, about 0.01 EUR).
-        # Block 255 (review): never while the job works (its scene list may be replaced); a failure keeps voice and music and says so.
+    if captions:
+        # 2026-12-15 (block 264, Michele): texts on = the room names are (re)written on every scene with a room (zero cost), so a job with the
+        # old texts written from the listing gets the names; a scene without a room (manual upload) keeps the text the operator typed.
+        # Block 255 (review): never rewritten while the job works (its scene list may be replaced); texts already there stay on.
+        _has_text = lambda: any(str((c or {}).get("caption") or "").strip() for c in (job.get("scenes_config") or []))
         if job.get("status") in ("queued", "running") or _job_lock_status(job_id).get("locked"):
-            warning = "Scritte non create: il video è in lavorazione. Riprova quando ha finito."
-        elif not await _write_scene_texts(job):
-            warning = "Scritte non create (manca il testo dell'annuncio o la chiamata non è riuscita)."
+            if not _has_text():
+                warning = "Scritte non create: il video è in lavorazione. Riprova quando ha finito."
+        else:
+            await _write_scene_texts(job)
+            if not _has_text():
+                warning = "Scritte non create (nessuna scena con una stanza riconosciuta)."
         if warning:
             captions = False
-    job["presentation"] = {"voice": bool(voice), "music": (None if not m or m.lower() == "none" else m), "captions": bool(captions)}
+    job["presentation"] = {"voice": bool(voice), "music": (None if not m or m.lower() == "none" else m), "captions": bool(captions),
+                           "font": _caption_font_key(font)}
     _save_job(job_id)
     log.info(f"[Job {job_id}] presentation set: {job['presentation']}")
-    return {"job_id": job_id, "presentation": _job_presentation(job), "warning": warning}
+    return {"job_id": job_id, "presentation": _job_presentation(job), "warning": warning,
+            "captions": [str((c or {}).get("caption") or "") for c in (job.get("scenes_config") or [])]}   # block 264: the UI updates its scene cards
 
 
 @app.post("/jobs/{job_id}/narration/reassemble")
@@ -5178,6 +5198,7 @@ async def run_reassemble_only(job_id: str):
             output_format=job.get("output_format", "landscape"),
             logo_path=_logo_path,
             show_captions=_job_presentation(job)["captions"],  # 2026-10-08: default OFF; 2026-12-14 (block 253): the job's presentation
+            caption_font=_job_presentation(job)["font"],   # 2026-12-15 (block 264)
             scene_target_secs=_targets,   # 2026-10-23 (Patch J): None for every job without an anchor-driven timeline
         )
         if not ok:

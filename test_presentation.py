@@ -19,9 +19,9 @@ ns = {"os": os, "log": logging.getLogger("t")}
 exec(compile(seg, "api_server_segment", "exec"), ns)
 
 # --- choice logic
-chk("P1 no job setting = today's video: voice, no music, no texts", ns["_job_presentation"]({}) == {"voice": True, "music": None, "captions": False})
+chk("P1 no job setting = today's video: voice, no music, no texts", ns["_job_presentation"]({}) == {"voice": True, "music": None, "captions": False, "font": "moderno"})
 chk("P2 the old show_captions flag still turns the texts on", ns["_job_presentation"]({"show_captions": True})["captions"] is True)
-chk("P3 voice off + a track + texts", ns["_job_presentation"]({"presentation": {"voice": False, "music": "piano", "captions": True}}) == {"voice": False, "music": "piano", "captions": True})
+chk("P3 voice off + a track + texts", ns["_job_presentation"]({"presentation": {"voice": False, "music": "piano", "captions": True}}) == {"voice": False, "music": "piano", "captions": True, "font": "moderno"})
 chk("P4 'none' / '' / False music = no music", all(ns["_job_presentation"]({"presentation": {"music": m}})["music"] is None for m in ("none", "", False, None)))
 chk("P5 no tracks in the folder -> no music path, no error", ns["_music_tracks"]() == [] and ns["_music_path"]("auto") is None)
 def tone(path, secs, freq):
@@ -73,7 +73,7 @@ chk("P10b two tracks 12 dB apart end at the same level alone (target MUSIC_LEVEL
 import video_assembly as va
 from PIL import Image
 ov = va._caption_overlay(1920, 1080, "Cucina abitabile · 2 balconi")
-chk("P11 a caption layer is drawn with the OFL font of the repo", ov is not None and ov.size == (1920, 1080) and os.path.exists(va.CAPTION_FONT) and os.path.exists("assets/fonts/Montserrat-OFL.txt"))
+chk("P11 a caption layer is drawn with the OFL font of the repo", ov is not None and ov.size == (1920, 1080) and all(os.path.exists(os.path.join(va._FONTS_DIR, f[0])) for f in va.CAPTION_FONTS.values()) and os.path.exists("assets/fonts/Montserrat-OFL.txt"))
 box = ov.getbbox()
 chk("P12 text above the 'Generated with AI' label (bottom left, 40+24 px) and inside the frame", box is not None and ov.crop((0, 1080 - 70, 1920, 1080)).getchannel("A").getextrema()[1] <= 150 and box[0] >= 0, box)
 chk("P13 empty text -> nothing drawn", va._caption_overlay(1920, 1080, "  ") is None)
@@ -90,12 +90,12 @@ chk("P16 the endpoint refuses an unknown track; a silent video is allowed (block
 
 # --- block 254: drafts without voice, partner field, agency default
 N, PE, DP, PP = ns["_normalise_presentation"], ns["_partner_presentation_error"], ns["_draft_presentation"], ns["_presentation_problem"]
-chk("P17 nothing asked = today's video", N(None) == {"voice": True, "music": None, "captions": False} and N({}) == N(None))
+chk("P17 nothing asked = today's video", N(None) == {"voice": True, "music": None, "captions": False, "font": "moderno"} and N({}) == N(None))
 chk("P18 voice off without a track = a silent video (block 257); music true / 'auto' = the first", N({"voice": False})["music"] is None
     and N({"music": True})["music"] == "a_track" and N({"music": "auto"})["music"] == "a_track" and N({"music": "none"})["music"] is None)
 chk("P19 the request wins over the agency default; the agency default over today's video",
-    DP({"captions": True}, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": True, "music": None, "captions": True}
-    and DP(None, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": False, "music": "b_track", "captions": False}
+    DP({"captions": True}, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": True, "music": None, "captions": True, "font": "moderno"}
+    and DP(None, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": False, "music": "b_track", "captions": False, "font": "moderno"}
     and DP(None, {"name": "x"}) == N(None) and DP(None, None) == N(None))
 chk("P20 partner field: valid values pass", PE({}) is None and PE({"voice": False, "music": True, "captions": True}) is None and PE({"music": "b_track"}) is None)
 chk("P21 partner field: unknown key, non-bool voice, unknown track -> a message (422)",
@@ -138,12 +138,13 @@ ls.anthropic = types.SimpleNamespace(Anthropic=_Cl); ls._track_claude = lambda r
 try:
     r0 = ls.generate_captions_for_categories("desc", ["kitchen"])
     chk("P29 switch off and not forced: no call, no texts (today's drafts unchanged)", r0 == {} and calls == [] and ls.SCENE_CAPTIONS_ENABLED is False)
-    r1 = ls.generate_captions_for_categories("desc", ["kitchen", "bedroom"], "en", True)
-    chk("P30 forced: one call in American English, room + one fact; empty texts dropped", r1 == {"kitchen": "Eat-in kitchen"}
-        and "in American English" in calls[-1] and "ONE plain fact" in calls[-1])
-    ls.generate_captions_for_categories("desc", ["kitchen"], "it", True)
-    chk("P31 Italian job: texts asked in Italian", "in Italian" in calls[-1])
-    chk("P32 forced and the call fails: no texts (never raw category names on screen)", ls.generate_captions_for_categories("FAILME", ["kitchen"], "it", True) == {})
+    r1 = ls.generate_captions_for_categories("desc", ["kitchen", "bedrooms", "outdoor_late", "weird"], "en", True)
+    chk("P30 (block 264) forced: the English room names, NO Claude call; outdoor_late = Outdoor; an unknown category gets no text",
+        r1 == {"kitchen": "Kitchen", "bedrooms": "Bedroom", "outdoor_late": "Outdoor"} and calls == [], (r1, calls))
+    r2 = ls.generate_captions_for_categories("", ["exterior", "living", "kitchen", "bedrooms", "bathrooms", "outdoor"], "it", True)
+    chk("P31 (block 264) Italian: the names approved by Michele, even without a listing text",
+        r2 == {"exterior": "Esterno", "living": "Soggiorno", "kitchen": "Cucina", "bedrooms": "Camera da letto", "bathrooms": "Bagno", "outdoor": "Spazi esterni"}, r2)
+    chk("P32 (block 264) an unknown language falls back to Italian; still no call", ls.generate_captions_for_categories("x", ["kitchen"], "fr", True) == {"kitchen": "Cucina"} and calls == [])
     chk("P33 scene text: given texts used with the switch off; none = empty", ls._scene_caption({"kitchen": "Cucina"}, "kitchen") == "Cucina"
         and ls._scene_caption({}, "kitchen") == "" and ls._scene_caption({"kitchen": "Cucina"}, "bedroom") == "")
 finally:
@@ -209,6 +210,37 @@ chk("P47 saving while the draft is still being built is refused (the builder wou
 ui2 = open("ui.html", encoding="utf-8").read()
 sp = ui2[ui2.index("function showPresentation("):ui2.index("async function savePresentation(")]
 chk("P48 UI: the job's track stays selectable when the list lacks it (never saved away silently)", "p.music && !Array.from(sel.options)" in sp)
+
+# ── P51-P57 (block 264): texts = room names; font of the texts ──
+ovs = {k: va._caption_overlay(1920, 1080, "Soggiorno", k) for k in va.CAPTION_FONTS}
+chk("P51 each of the 4 fonts draws the text, with its own shape (moderno / elegante / anni20 / classico)",
+    set(va.CAPTION_FONTS) == {"moderno", "elegante", "anni20", "classico"} and all(o is not None for o in ovs.values())
+    and len({o.tobytes() for o in ovs.values()}) == 4 and va.DEFAULT_CAPTION_FONT == "moderno"
+    and all(os.path.exists("assets/fonts/" + f[0].replace(".ttf", "-OFL.txt")) for f in va.CAPTION_FONTS.values()))
+chk("P52 an unknown font draws with moderno (never fails)", va._caption_overlay(1920, 1080, "Soggiorno", "comic").tobytes() == ovs["moderno"].tobytes())
+FK = ns["_caption_font_key"]
+chk("P53 the presentation keeps a known font, anything else = moderno; normalise and job presentation carry it",
+    FK("Classico") == "classico" and FK("x") == "moderno" and FK(None) == "moderno"
+    and ns["_normalise_presentation"]({"font": "anni20"})["font"] == "anni20" and JP({"presentation": {"font": "elegante"}})["font"] == "elegante" and JP({})["font"] == "moderno")
+chk("P54 partner API: `font` is NOT accepted yet (422 until Relinx agrees)", PE({"font": "classico"}) is not None)
+chk("P55 the assembly gets the job's font; the job and agency saves store it",
+    'caption_font=_job_presentation(job)["font"]' in src and '"font": _caption_font_key(font)' in ep3
+    and "'font': _caption_font_key(font)" in src[src.index("async def set_agency_presentation_ep"):src.index("@app.get('/sales')")])
+chk("P56 texts on = the room names are (re)written every time (a job with old texts gets the names); the answer carries them for the scene cards",
+    "if captions:" in ep3 and "_write_scene_texts(job)" in ep3 and '"captions": [str((c or {}).get("caption")' in ep3
+    and "if not cats:" in src[src.index("async def _write_scene_texts"):src.index('@app.post("/jobs/{job_id}/presentation")')]
+    and "CAPTIONS_PROMPT" not in open("listing_scraper.py", encoding="utf-8").read())
+chk("P57 UI: font select on the job panel and the agency row, saved and shown; scene cards updated after a save",
+    'id="pres-font"' in ui2 and 'id="agpres-font"' in ui2 and "fd.append('font', document.getElementById('pres-font').value)" in ui2
+    and "fd.append('font', document.getElementById('agpres-font').value)" in ui2 and "document.getElementById('pres-font').value = p.font" in ui2
+    and ".sc-caption`); if (inp) inp.value = t" in ui2)
+
+DPf = ns["_draft_presentation"]
+chk("P58 (review) a partner request with a presentation but no font takes the agency's font; a request without presentation takes the whole default",
+    DPf({"captions": True}, {"presentation": {"font": "classico"}})["font"] == "classico" and DPf({"captions": True}, None)["font"] == "moderno"
+    and DPf(None, {"presentation": {"captions": True, "font": "anni20"}})["font"] == "anni20")
+chk("P59 (review) texts kept: a scene without a room keeps the operator's text; a save while the job works keeps texts already there (no warning)",
+    "_has_text = lambda" in ep3 and "if not _has_text():" in ep3 and ep3.count("captions = False") == 1)
 
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok_all else "SOME FAIL"); sys.exit(0 if ok_all else 1)

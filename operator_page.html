@@ -277,7 +277,7 @@ let FILTER = ''; let Q = '';
 function setFilter(f) { FILTER = (FILTER === f ? '' : f); if (LAST) { load(); } }
 // 2026-12-02 (block 135): the status and cost cells of a row, shared by load() and loadLight()
 function statusCell(j) {
-  return '<span class="st-' + esc(j.status) + '">' + esc(j.status) + '</span>' + (j.progress != null ? '<div class="bar"><i style="width:' + Math.max(0, Math.min(100, j.progress)) + '%"></i></div>' : '') + '<div class="mute">' + esc(j.message) + '</div>' + (j.missing_rooms && j.missing_rooms.length ? '<div class="mute" style="color:#b45309">Mancano tra le scene: ' + esc(j.missing_rooms.join(', ')) + '</div>' : '');
+  return '<span class="st-' + esc(j.status) + '">' + esc(j.status) + '</span>' + (j.progress != null ? '<div class="bar"><i style="width:' + Math.max(0, Math.min(100, j.progress)) + '%"></i></div>' : '') + '<div class="mute">' + esc(j.message) + '</div>' + (j.missing_rooms && j.missing_rooms.length ? '<div class="mute" style="color:#b45309">' + (j.missing_rooms.length === 1 ? 'Manca la stanza: ' : 'Mancano le stanze: ') + esc(j.missing_rooms.join(', ')) + '</div>' : '');
 }
 function costCell(j) { return j.cost_eur != null ? j.cost_eur.toFixed(2) + ' EUR' : '<span class="mute">-</span>'; }
 // 2026-12-02 (Michele, block 135): with a panel open the page still shows the progress. Only the status and cost cells of the rows already shown

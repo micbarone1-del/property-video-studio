@@ -542,6 +542,7 @@
       <label><input type="checkbox" id="pres-voice" checked onchange="savePresentation()"> Voce</label>
       <label>Musica <select id="pres-music" onchange="savePresentation()"><option value="">Nessuna</option></select></label>
       <label><input type="checkbox" id="pres-captions" onchange="savePresentation()"> Scritte sul video</label>
+      <label>Carattere <select id="pres-font" onchange="savePresentation()"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option></select></label>
       <span id="pres-msg" style="color:var(--muted)"></span>
     </div>
     <button class="btn-primary" id="generate-btn" disabled>Generate Video</button>
@@ -1141,6 +1142,7 @@ function showPresentation(job) {
   document.getElementById('pres-voice').checked = p.voice !== false;
   document.getElementById('pres-music').value = p.music || '';
   document.getElementById('pres-captions').checked = !!(p.captions || (job && job.show_captions));
+  document.getElementById('pres-font').value = p.font || 'moderno';   // 2026-12-15 (block 264)
   document.getElementById('pres-msg').textContent = '';
 }
 async function savePresentation() {
@@ -1149,10 +1151,16 @@ async function savePresentation() {
   if (!currentJobId) { msg.textContent = 'Salvato all\'avvio del video.'; return; }
   const fd = new FormData();
   fd.append('voice', voice); fd.append('music', music); fd.append('captions', document.getElementById('pres-captions').checked);
+  fd.append('font', document.getElementById('pres-font').value);
   try {
     const r = await authFetch(`${API_BASE}/jobs/${currentJobId}/presentation`, { method: 'POST', body: fd });
     if (!r.ok) { let d = `Errore ${r.status}`; try { d = (await r.json()).detail || d; } catch(_) {} msg.textContent = d; return; }
     const d = await r.json().catch(() => ({}));
+    // 2026-12-15 (block 264): the server (re)wrote the room names on the scenes: show them on the scene cards too (Genera video sends the cards)
+    (d.captions || []).forEach((t, i) => {
+      const inp = document.querySelector(`.scene-card[data-index="${i}"] .sc-caption`); if (inp) inp.value = t;
+      if (typeof sceneUserData !== 'undefined' && sceneUserData[i]) sceneUserData[i].caption = t;
+    });
     if (d.warning) { document.getElementById('pres-captions').checked = false; msg.textContent = d.warning + ' Voce e musica salvate.'; return; }
     msg.textContent = 'Salvato: vale dal prossimo montaggio (su un video finito premi Genera video).';
   } catch(e) { msg.textContent = e.message; }
@@ -1873,6 +1881,7 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
       <label><input type="checkbox" id="agpres-voice" checked> Voce</label>
       <label>Musica <select id="agpres-music"><option value="">Nessuna</option>${musicOpts}</select></label>
       <label><input type="checkbox" id="agpres-captions"> Scritte</label>
+      <label>Carattere <select id="agpres-font"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option></select></label>
       <button class="lib-btn" onclick="saveAgencyPresentation(false)">Predefinito agenzia</button>
       <button class="lib-btn" onclick="saveAgencyPresentation(true)">Ripristina</button>
       <span id="agpres-msg" style="color:var(--muted)"></span>
@@ -1918,6 +1927,7 @@ function showAgencyPresentation() {
   document.getElementById('agpres-voice').checked = p.voice !== false;
   document.getElementById('agpres-music').value = p.music || '';
   document.getElementById('agpres-captions').checked = !!p.captions;
+  document.getElementById('agpres-font').value = p.font || 'moderno';   // 2026-12-15 (block 264)
   document.getElementById('agpres-msg').textContent = a.presentation ? 'predefinito salvato' : 'video standard (voce)';
 }
 async function saveAgencyPresentation(reset) {
@@ -1929,6 +1939,7 @@ async function saveAgencyPresentation(reset) {
     fd.append('voice', document.getElementById('agpres-voice').checked ? 'true' : 'false');
     fd.append('music', document.getElementById('agpres-music').value);
     fd.append('captions', document.getElementById('agpres-captions').checked ? 'true' : 'false');
+    fd.append('font', document.getElementById('agpres-font').value);
   }
   const r = await authFetch(`${API_BASE}/agencies/${id}/presentation`, {method: 'POST', body: fd});
   const d = await r.json().catch(() => ({}));

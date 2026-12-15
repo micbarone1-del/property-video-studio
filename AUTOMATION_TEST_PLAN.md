@@ -1275,3 +1275,13 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | F80 | Delivery | `?v=N` serves a different version from N | The agency shows an old or wrong video | Wrong map version -> file; file overwritten | 7 | 2 | 3 | 42 | One file per version, never overwritten; tests V21-V25 | Relinx test with a second version after the release | OPEN | T-VER1 |
 | F81 | Delivery | Disk grows with kept versions | Disk alert earlier | Each re-delivery keeps ~15-30 MB | 3 | 3 | 2 | 18 | Disk routine and monitor | Revisit with backlog item "temporary delivered copy" | OPEN | - |
+
+## 2026-12-15 (DOC-2026-12-15b) - texts = room names; font of the texts (ROOM-NAMES-FONTS, block 264, NOT merged, NOT deployed)
+- Change (Michele 2026-12-15): on-screen texts are ONLY the room name (fixed list, no Claude call, zero cost); saving the presentation with texts on rewrites the names on every scene. New presentation key `font` (moderno / elegante / anni20 / classico, default moderno) on the job panel and the agency default; not in the partner API yet.
+- Tests: test_presentation P1-P57 ALL PASS (P30-P32 rewritten: room names, no call; P51-P57 new: four fonts draw different shapes, unknown font = moderno, font kept in the presentation, partner `font` still 422, assembly/job/agency wiring, names rewritten every save, UI selects and scene cards). test_package1, test_failed_clips, test_anchored_routes, partner suites, test_final_quality PASS. Fake e2e: see register block 264.
+- FMEA: F78 (texts with raw or wrong content) is reduced: no generated facts any more; remaining cause = a photo classified in the wrong room (name wrong), caught by the operator check before delivery.
+
+| ID | Step | Failure mode | Effect | Cause | S | O | D | RPN | Current control | Action | Status | Plan |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F82 | P3 | Text shows the wrong room name | Agency sees "Cucina" on a living room | Scene category wrong (photo classification) | 4 | 3 | 3 | 36 | Operator looks at the video before delivery (manual release) | Count wrong names on the first 20 videos with texts | OPEN | - |
+| F83 | P3 | Text in a font not chosen | Agency sees a different style | Font file missing on the server / unknown key | 2 | 1 | 3 | 6 | Unknown key or failed load = moderno (P52); fonts in the repo | - | OPEN | - |
