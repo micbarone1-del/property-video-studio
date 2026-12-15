@@ -74,11 +74,13 @@ def spent_24h(jobs, now, est=EST_VIDEO_EUR):
     total = 0.0
     for j in jobs.values():
         try:
-            created = datetime.fromisoformat(j.get("created_at") or "")
+            created = datetime.fromisoformat(j.get("hold_released_at") or j.get("created_at") or "")   # block 266: a held job counts from its start
         except ValueError:
             continue
         if created < cutoff:
             continue
+        if j.get("status") == "queued" and j.get("pronunciation_hold"):
+            continue   # 2026-12-15 (block 266): waiting for the agency's pronunciation: nothing built, nothing committed yet
         real = spent_cost_eur(j)
         if real is not None:
             total += real

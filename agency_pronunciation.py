@@ -69,3 +69,45 @@ def clean_pronunciation(raw) -> str:
     """What the operator typed, made safe: one line, plain text, no markup, at most 120 characters."""
     s = re.sub(r"[<>\r\n\t]+", " ", str(raw or ""))
     return re.sub(r"\s{2,}", " ", s).strip()[:120]
+
+
+# ── 2026-12-15 (block 266, Michele): agency setup through the partner API ──
+# A NARRATED partner video of an agency whose pronunciation is not confirmed waits ("queued") until it is, at most HOLD_DAYS days; then it fails
+# with the public code pronunciation_not_confirmed. The partner may ask at most MAX_SAMPLES audio samples per agency (a few cents of voice each).
+MAX_SAMPLES = 5
+HOLD_DAYS = 7
+
+_HOLD_MESSAGES = {
+    "it": "Il video partirà quando l'agenzia avrà confermato la pronuncia del proprio nome. Senza conferma entro il {date} la richiesta verrà annullata.",
+    "en": "The video will start once the agency has confirmed how its name is pronounced. Without confirmation by {date} the request will be cancelled.",
+}
+
+
+def new_hold(now) -> dict:
+    """The hold stored on a job (ISO strings, UTC)."""
+    from datetime import timedelta
+    return {"since": now.isoformat(), "expires_at": (now + timedelta(days=HOLD_DAYS)).isoformat()}
+
+
+def hold_expired(hold, now) -> bool:
+    try:
+        from datetime import datetime
+        return bool(hold) and datetime.fromisoformat(hold["expires_at"]) <= now
+    except Exception:
+        return False
+
+
+def hold_message(language: str, expires_at: str) -> str:
+    """The sentence for the agency's user, with the deadline as a date (dd/mm/yyyy in Italian, yyyy-mm-dd in English)."""
+    from datetime import datetime
+    lang = language if language in _HOLD_MESSAGES else "it"
+    try:
+        d = datetime.fromisoformat(expires_at)
+        date = d.strftime("%d/%m/%Y") if lang == "it" else d.strftime("%Y-%m-%d")
+    except Exception:
+        date = str(expires_at or "")[:10]
+    return _HOLD_MESSAGES[lang].format(date=date)
+
+
+def samples_left(agency) -> int:
+    return max(0, MAX_SAMPLES - int((agency or {}).get("pronunciation_samples_used") or 0))

@@ -49,7 +49,16 @@ partner CRM (Relinx / GIAL). One server, one operator (Michele), Claude as the m
   licence; production `/var/www/property-video-studio/music/`, copied by root). On-screen texts: `listing_scraper.generate_captions_for_categories`
   (forced by the presentation, job language; since 2026-12-15, block 264, the fixed room names `CAPTION_ROOM_NAMES`, no Claude call), drawn by
   `video_assembly._caption_overlay` in the job's font (`presentation.font`: moderno / elegante / anni20 / classico = `video_assembly.CAPTION_FONTS`,
-  OFL fonts in `assets/fonts/`, default moderno = Montserrat). The partner API does not accept `font` yet (Relinx to agree).
+  OFL fonts in `assets/fonts/`, default moderno = Montserrat). Music "auto" (partner `true`/"auto", agency default) becomes one track from the
+  property type when the draft is built (`_resolve_auto_music`, groups `_AUTO_MUSIC_GROUPS`; block 266).
+- **Agency setup through the partner API** (2026-12-15, block 266, branch agency-setup-api, released only after Relinx agrees): GET/PUT
+  `/v1/agencies/{agency_external_id}/profile` (pronunciation, confirmation, defaults = the agency `presentation`), POST `.../pronunciation/sample`
+  (`_pronunciation_sample_mp3`, the ONE sample also used by the operator's "Ascolta"; max `agency_pronunciation.MAX_SAMPLES` = 5, counter
+  `pronunciation_samples_used`), GET `/v1/music/{track}`. A NARRATED request of an agency not confirmed (`agency_pronunciation.needs_validation`)
+  is stored `queued` with `pronunciation_hold` {since, expires_at} and NOT built: partner status `queued` + reason/expires_at/message
+  (`_partner_hold_fields`); the confirmation (partner PUT or operator "Conferma pronuncia") starts it with the same builder from the stored
+  request (`_start_pronunciation_holds`); after `HOLD_DAYS` = 7 the 60 s tick fails it (`_expire_pronunciation_holds`, public code
+  `pronunciation_not_confirmed`). Held jobs are skipped by `job_recovery.recover_orphans` and by the spending cap (`auto_start.spent_24h`).
 - **Costs**: `cost_tracker` (technical), `cost_model` (commercial); shown to the operator before and after.
 - **Operator side**: dashboard and inbox (`operator_inbox`, `kpi_stats`, `health_kpi`, `status_log`), notifications (`maintenance_scheduler`), recovery after restart (`job_recovery`).
 - **Disk** (2026-12-11, block 231): `maintenance_scheduler` (root cron, every 5 min) warns at 70% with what takes space; from 80% `disk_pressure` goes step by step until 65%: (1) test files, (2) backups beyond the minimum (`backups_beyond_minimum`: keeps the last 2 weekly tarballs verified with `.ok`), then asks the server (`/diagnostics` -> `retention_policy`, the ONLY place job files are deleted) for (3) intermediate files of finished jobs (`select_intermediate`: identical `scene_NNN` copies, preview cache, old copies, then Luma originals) and (4) whole idle jobs; independently of the disk, delivered partner videos 30 days after their last delivery (`retention_policy.select_expired_partner`, PARTNER_VIDEO_DAYS; whole folder except job_meta.json, job marked `video_expired_at`, partner 410; block 267); at 90% it sets the existing generation pause (`generation_pause.json`, message starting `[disco]`) and lifts only its own pause under 80%. Backups: root's `/var/backups/pvs_jobs/backup_v2.sh`; reviewed source and tests in `ops/` (block 232).

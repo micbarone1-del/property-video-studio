@@ -9,7 +9,7 @@ def check(n, ok, info=""):
     if not ok: fails.append(n)
 
 src = Path("api_server.py").read_text()
-want = {"_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status"}   # 2026-12-03: delivered copies
+want = {"_partner_hold_fields", "_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status"}   # 2026-12-03: delivered copies
 import partner_messages
 ns = {"partner_messages": partner_messages, "Path": Path}
 exec("\n\n".join(ast.get_source_segment(src, n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in want), ns)

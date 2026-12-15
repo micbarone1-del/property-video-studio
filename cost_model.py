@@ -173,6 +173,16 @@ def set_agency_pronunciation(agency_id, pronunciation, validated):
     return get_agency(agency_id)
 
 
+def count_agency_sample(agency_id):
+    """2026-12-15 (block 266): one more pronunciation sample asked by the partner for this agency (the limit is in agency_pronunciation)."""
+    agencies = list_agencies()
+    for a in agencies:
+        if a["agency_id"] == agency_id:
+            a["pronunciation_samples_used"] = int(a.get("pronunciation_samples_used") or 0) + 1
+    _save(AGENCIES_FILE, agencies)
+    return get_agency(agency_id)
+
+
 def mark_agency_setup_notified(agency_id):
     """2026-11-19: the operator was told once about this new agency (pronunciation to validate, logo status)."""
     agencies = list_agencies()

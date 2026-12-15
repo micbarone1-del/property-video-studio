@@ -83,7 +83,7 @@ def main():
     set_faults({})
     o0 = len(outbox())
     ext = "E2E-" + uuid.uuid4().hex[:8]
-    body = {"external_ref": ext, "agency_name": "PVS FAKE E2E", "agency_external_id": "pvs-fake-e2e", "property_name": "Prova e2e " + ext[-4:],
+    body = {"external_ref": ext, "agency_name": "PVS FAKE E2E", "agency_external_id": "pvs-fake-e2e-" + ext[-8:],   # block 266: a NEW agency each run "property_name": "Prova e2e " + ext[-4:],
             "description": "Trilocale luminoso di prova, con cucina abitabile, due camere e balcone. " * 2,
             "features": [], "photos": photos, "voice_id": "", "callback_url": local + "/hook"}
     if os.getenv("PVS_E2E_LANGUAGE", "").strip().lower() == "en":   # 2026-12-11 (block 245): the same path with an English request
@@ -98,9 +98,32 @@ def main():
     r = requests.post(BASE + "/v1/videos", headers=auth, json=body, timeout=60)
     j = r.json() if r.status_code == 200 else {}
     jid = j.get("id")
-    check("E1 POST /v1/videos -> 200, an id, processing", r.status_code == 200 and jid and j.get("status") == "processing", (r.status_code, r.text[:200]))
+    if novoice:   # block 266: a video without voice of a new agency is not held
+        check("E1 POST /v1/videos -> 200, an id, processing (no voice: not held for the pronunciation)", r.status_code == 200 and jid and j.get("status") == "processing", (r.status_code, r.text[:200]))
+    else:
+        check("E1 (block 266) POST of a NARRATED video of a NEW agency -> 200, 'queued', reason, deadline and the user's sentence",
+              r.status_code == 200 and jid and j.get("status") == "queued" and j.get("reason") == "waiting_agency_pronunciation" and j.get("expires_at")
+              and "conferma" in str(j.get("message", "")).lower(), (r.status_code, r.text[:300]))
     if not jid:
         return 1
+    if not novoice:
+        agx = body["agency_external_id"]
+        time.sleep(4)
+        held = json.loads((JOBS / jid / "job_meta.json").read_text())
+        pf = requests.get(BASE + "/v1/agencies/%s/profile" % agx, headers=auth, timeout=30)
+        pfj = pf.json() if pf.status_code == 200 else {}
+        check("H1 held: nothing built (no scenes), profile says NOT confirmed, proposal 'Pvs Fake E2E' (capitals dropped), 5 samples",
+              held.get("status") == "queued" and not held.get("scenes_config") and pfj.get("pronunciation_confirmed") is False
+              and pfj.get("pronunciation") == "Pvs Fake E2E" and pfj.get("pronunciation_samples_left") == 5, (held.get("status"), pf.status_code, pfj))
+        sm = requests.post(BASE + "/v1/agencies/%s/pronunciation/sample" % agx, headers=auth, json={"pronunciation": "Pi Vi Es Fake"}, timeout=60)
+        pf2 = requests.get(BASE + "/v1/agencies/%s/profile" % agx, headers=auth, timeout=30).json()
+        check("H2 a pronunciation sample: 200 audio/mpeg, 4 samples left", sm.status_code == 200 and "audio/mpeg" in sm.headers.get("content-type", "")
+              and pf2.get("pronunciation_samples_left") == 4, (sm.status_code, sm.headers.get("content-type"), pf2.get("pronunciation_samples_left")))
+        pu = requests.put(BASE + "/v1/agencies/%s/profile" % agx, headers=auth, json={"pronunciation": "Pi Vi Es Fake", "pronunciation_confirmed": True}, timeout=60)
+        time.sleep(3)
+        g1 = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
+        check("H3 the partner confirms (PUT profile): confirmed, and the held video starts (no longer queued for the pronunciation)",
+              pu.status_code == 200 and pu.json().get("pronunciation_confirmed") is True and g1.get("status") in ("processing", "in_review") and "reason" not in g1, (pu.status_code, pu.text[:200], g1))
     g = requests.get(BASE + "/v1/videos", params={"external_ref": ext}, headers=auth, timeout=30)
     gj = g.json() if g.status_code == 200 else {}
     gid = gj.get("id") if isinstance(gj, dict) else None

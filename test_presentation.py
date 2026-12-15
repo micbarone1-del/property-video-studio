@@ -91,8 +91,8 @@ chk("P16 the endpoint refuses an unknown track; a silent video is allowed (block
 # --- block 254: drafts without voice, partner field, agency default
 N, PE, DP, PP = ns["_normalise_presentation"], ns["_partner_presentation_error"], ns["_draft_presentation"], ns["_presentation_problem"]
 chk("P17 nothing asked = today's video", N(None) == {"voice": True, "music": None, "captions": False, "font": "moderno"} and N({}) == N(None))
-chk("P18 voice off without a track = a silent video (block 257); music true / 'auto' = the first", N({"voice": False})["music"] is None
-    and N({"music": True})["music"] == "a_track" and N({"music": "auto"})["music"] == "a_track" and N({"music": "none"})["music"] is None)
+chk("P18 voice off without a track = a silent video (block 257); music true / 'auto' = 'auto' (block 266: chosen by property type in the draft)",
+    N({"voice": False})["music"] is None and N({"music": True})["music"] == "auto" and N({"music": "auto"})["music"] == "auto" and N({"music": "none"})["music"] is None)
 chk("P19 the request wins over the agency default; the agency default over today's video",
     DP({"captions": True}, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": True, "music": None, "captions": True, "font": "moderno"}
     and DP(None, {"presentation": {"voice": False, "music": "b_track"}}) == {"voice": False, "music": "b_track", "captions": False, "font": "moderno"}
@@ -222,7 +222,7 @@ FK = ns["_caption_font_key"]
 chk("P53 the presentation keeps a known font, anything else = moderno; normalise and job presentation carry it",
     FK("Classico") == "classico" and FK("x") == "moderno" and FK(None) == "moderno"
     and ns["_normalise_presentation"]({"font": "anni20"})["font"] == "anni20" and JP({"presentation": {"font": "elegante"}})["font"] == "elegante" and JP({})["font"] == "moderno")
-chk("P54 partner API: `font` is NOT accepted yet (422 until Relinx agrees)", PE({"font": "classico"}) is not None)
+chk("P54 (block 266) partner API: a known `font` is accepted, an unknown one is refused (422)", PE({"font": "classico"}) is None and PE({"font": "comic"}) is not None)
 chk("P55 the assembly gets the job's font; the job and agency saves store it",
     'caption_font=_job_presentation(job)["font"]' in src and '"font": _caption_font_key(font)' in ep3
     and "'font': _caption_font_key(font)" in src[src.index("async def set_agency_presentation_ep"):src.index("@app.get('/sales')")])
