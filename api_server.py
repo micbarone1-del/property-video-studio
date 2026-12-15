@@ -4195,6 +4195,7 @@ async def operator_status(q: str = ""):
                      "cost_eur": auto_start.job_cost_eur(j), "auto_start": j.get("auto_start"), "redo_scene_eur": _redo_scene_eur(j),
                      "auto_reworked": len(j.get("auto_reworked") or []), "auto_approved": j.get("auto_approved") or [],
                      "rework_events": (j.get("rework_events") or [])[-8:], "failure_code": j.get("failure_code"), "operator_note": j.get("operator_note"),
+                     "reject_reason": j.get("reject_reason"), "can_reject_draft": j.get("source") == "relinx" and j.get("status") == "draft",   # block 268
                      "rework_failed": sum(1 for x in (j.get("rework_events") or []) if x.get("kind") != "retry"),
                      "review_pending": bool(j.get("review_pending")), "released": bool(j.get("released")), "delivered_count": int(j.get("delivered_count") or 0), "stops": len(det), "stops_detail": det,
                      "auto_approved_scenes": [a.get("scene") for a in (j.get("auto_approved") or [])],
@@ -5386,7 +5387,7 @@ def _delivery_block_reason(job_id: str, job: dict):
 
 
 @app.post("/jobs/{job_id}/reject")
-async def reject_job(job_id: str, note: str = Form("")):
+async def reject_job(job_id: str, note: str = Form(""), reason: str = Form("")):
     """2026-11-16 (Michele): the operator refuses a finished video instead of releasing it. The job becomes "failed" with the public code
     rejected_by_operator, the partner gets the "failed" webhook, nothing is deleted (keep=True, files stay). The note is INTERNAL only."""
     job = JOBS.get(job_id)
@@ -5394,23 +5395,34 @@ async def reject_job(job_id: str, note: str = Form("")):
         raise HTTPException(status_code=404, detail="Job not found")
     if job.get("released") or _has_delivered_copy(job):   # 2026-12-03: an update of a delivered video is not rejected: the delivered one stays valid
         raise HTTPException(status_code=400, detail="Job already released: it cannot be rejected any more")
-    if job.get("status") not in ("done", "awaiting_approval"):
+    # 2026-12-15 (block 268, Michele): a partner DRAFT can be refused too, before anything is generated: the partner gets "failed" with
+    # input_not_suitable and the sentence of the reason chosen (partner_messages.DRAFT_REJECT_REASONS). Same lock, same webhook, files kept.
+    is_draft = job.get("status") == "draft" and job.get("source") == "relinx"
+    if is_draft and reason not in partner_messages.DRAFT_REJECT_REASONS:
+        raise HTTPException(status_code=400, detail=f"Motivo mancante o sconosciuto: {sorted(partner_messages.DRAFT_REJECT_REASONS)}")
+    if job.get("status") not in ("done", "awaiting_approval") and not is_draft:
         raise HTTPException(status_code=400, detail=f"Job not ready to reject (status: {job.get('status')})")
     if not _acquire_job_lock(job_id, "reject"):
         lock = _job_lock_status(job_id)
         raise HTTPException(status_code=409, detail=f"Job is busy ({lock.get('operation')})")
     try:
         note = (note or "").strip()[:500]
+        if job.get("status") != ("draft" if is_draft else job.get("status")):   # the draft started meanwhile (auto start): not refused
+            raise HTTPException(status_code=409, detail="La bozza e' appena partita: non si puo' piu' rifiutare come bozza.")
         job.update({"status": "failed", "failure_code": "rejected_by_operator", "operator_note": note,
                     "rejected_at": datetime.utcnow().isoformat(), "keep": True,
                     "message": "Rifiutato dall'operatore" + (": " + note if note else "")})
+        if is_draft:
+            job.update({"failure_code": "rejected_draft", "reject_reason": reason,
+                        "failure_public_message": partner_messages.DRAFT_REJECT_REASONS[reason],
+                        "message": f"Bozza rifiutata dall'operatore ({reason})" + (": " + note if note else "")})
         job.pop("needs_operator", None)
         _save_job(job_id)
         if job.get("source") == "relinx":
             await _send_partner_webhook(job_id, "failed")
     finally:
         _release_job_lock(job_id)
-    return {"job_id": job_id, "status": "failed", "failure_code": "rejected_by_operator", "partner_notified": job.get("source") == "relinx"}
+    return {"job_id": job_id, "status": "failed", "failure_code": job.get("failure_code"), "partner_notified": job.get("source") == "relinx"}
 
 
 @app.post("/jobs/{job_id}/release")

@@ -1295,3 +1295,11 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | F87 | Delivery | A video still needed is removed | Agency link broken, no rework possible | Partner did not download within 30 days | 5 | 2 | 3 | 30 | expires_at + message in every delivery; "tieni" protects | Relinx confirms they store every file (they said so) | OPEN | - |
 | F88 | Delivery | A half-removed folder still served | Broken download | Removal interrupted | 4 | 1 | 2 | 8 | Any removal marks the job expired (410), next run finishes | - | OPEN | X4-X8 |
+
+## 2026-12-15 (DOC-2026-12-15e) - operator refuses a partner draft (REJECT-DRAFT, block 268, NOT merged, NOT deployed)
+- Change: "Rifiuta bozza" on a partner draft (reason required: 5 fixed reasons) -> failed, public input_not_suitable with the reason's sentence, failed webhook, files kept. No new partner state or code.
+- Tests: test_versioned_delivery V27-V32 PASS.
+
+| ID | Step | Failure mode | Effect | Cause | S | O | D | RPN | Current control | Action | Status | Plan |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F89 | Draft | A draft refused while it is starting | Money spent on a refused video, or a refused video delivered | Race with auto start | 5 | 1 | 2 | 10 | Re-check under the job lock (V31) | - | OPEN | - |

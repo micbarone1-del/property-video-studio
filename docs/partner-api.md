@@ -94,7 +94,7 @@ Response `200`:
 The answer is immediate; the work happens in the background. Keep the `id`.
 
 **Idempotency.** Sending the same `external_ref` again returns the existing video (same `id`, current status) and creates no new job,
-unless the previous attempt `failed` without a delivered video: then a fresh attempt is created. A video already delivered stays the
+unless the previous attempt `failed` without a delivered video: then a fresh attempt is created (send it again only after fixing what `failure_message` says, e.g. more photos). A video already delivered stays the
 answer for its `external_ref`.
 
 **Limit per agency.** A maximum number of videos per agency in any rolling 24 hours (agreed per partner). Above it: `429` with a
@@ -154,7 +154,7 @@ with their own `?v=`.
 
 | `failure_code` | Meaning | What to do |
 |---|---|---|
-| `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, or photo quality. `failure_message` says what is missing. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
+| `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, or photo quality, found by our automatic check or by our reviewer before production (for example a duplicate listing or a property type not suited to the video). `failure_message` says why. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
 | `generation_failed` | A processing error on our side. Our team is told automatically. | Nothing; we contact you if needed. You may retry later. |
 | `rejected_by_operator` | Our reviewer did not accept the finished video. | Contact us. |
 
