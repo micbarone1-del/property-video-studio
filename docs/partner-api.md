@@ -110,9 +110,16 @@ Response `200`:
   "external_ref": "LISTING-123",
   "status": "completed",
   "version": 1,
-  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1"
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1",
+  "expires_at": "2027-01-14T10:00:00",
+  "message": "Il link del video resta valido fino al 14/01/2027: scaricalo per conservarlo."
 }
 ```
+
+**Link validity.** A delivered video can be downloaded for **30 days after its last delivery** (`expires_at`, UTC); `message` is a sentence
+to show the user, in the language of the video. A new version restarts the 30 days. After that the video is removed on our side:
+`GET` still answers `completed`, without `video_url` and `version`, with a `message` saying the link expired; the download answers `410`.
+Download and keep the file on your side.
 
 `video_url` and `version` are present only when `status` is `completed`. `version` is 1 for the first delivery, then 2, 3... for each
 new version of the same video; `video_url` carries it (`?v=N`), so each version has its own link. `failure_code` and `failure_message` are present only when `status` is `failed`.
@@ -159,7 +166,8 @@ When a video reaches `completed` or `failed`, we POST to your `callback_url`:
 
 ```json
 { "id": "a1b2c3d4", "external_ref": "LISTING-123", "status": "completed", "version": 1,
-  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1" }
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1",
+  "expires_at": "2027-01-14T10:00:00", "message": "Il link del video resta valido fino al 14/01/2027: scaricalo per conservarlo." }
 ```
 
 ```json
