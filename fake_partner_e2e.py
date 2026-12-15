@@ -182,7 +182,8 @@ def main():
     mine = [x for x in hooks if x.get("id") == jid]
     h = mine[0] if mine else {}
     check("E5 ONE webhook 'completed' with id, external_ref and video_url", rr.status_code == 200 and len(mine) == 1 and h.get("status") == "completed"
-          and h.get("external_ref") == ext and str(h.get("video_url", "")).endswith("/v1/videos/%s/download" % jid), (rr.status_code, mine))
+          and h.get("external_ref") == ext and str(h.get("video_url", "")).endswith("/v1/videos/%s/download?v=1" % jid)
+          and h.get("version") == 1, (rr.status_code, mine))   # block 261: version 1 and the link ?v=1
 
     # E5s (block 250): the webhook carries the partner's own signature, verified as the partner would (partner_webhook.verify_signature)
     import partner_webhook
@@ -198,6 +199,10 @@ def main():
     same = d1.status_code == 200 and hashlib.sha256(d1.content).hexdigest() == hashlib.sha256(Path(meta()["output_path"]).read_bytes()).hexdigest()
     check("E7 download with the partner key: 200, video/mp4, the same bytes as the operator's file",
           same and "video/mp4" in d1.headers.get("content-type", ""), (d1.status_code, d1.headers.get("content-type"), len(d1.content)))
+    dv = requests.get(str(h.get("video_url")).replace("https://api.propertyvideostudioai.com", BASE), headers=auth, timeout=120)
+    dv9 = requests.get(BASE + "/v1/videos/%s/download?v=9" % jid, headers=auth, timeout=30)
+    check("E7b (block 261) the link of the webhook (?v=1) gives the same bytes; ?v=9 -> 404; GET says version 1",
+          dv.status_code == 200 and dv.content == d1.content and dv9.status_code == 404 and p1.get("version") == 1, (dv.status_code, dv9.status_code, p1.get("version")))
     dn = requests.get(BASE + "/v1/videos/%s/download" % jid, timeout=30)
     do = requests.get(BASE + "/v1/videos/%s/download" % jid, headers={"Authorization": "Bearer " + other}, timeout=30)
     check("E8 download without a key or with another partner's key is refused", dn.status_code == 401 and do.status_code != 200, (dn.status_code, do.status_code))

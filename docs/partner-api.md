@@ -109,17 +109,23 @@ Response `200`:
   "id": "a1b2c3d4",
   "external_ref": "LISTING-123",
   "status": "completed",
-  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download"
+  "version": 1,
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1"
 }
 ```
 
-`video_url` is present only when `status` is `completed`. `failure_code` and `failure_message` are present only when `status` is `failed`.
+`video_url` and `version` are present only when `status` is `completed`. `version` is 1 for the first delivery, then 2, 3... for each
+new version of the same video; `video_url` carries it (`?v=N`), so each version has its own link. `failure_code` and `failure_message` are present only when `status` is `failed`.
 `404` when the id or the reference is unknown for your account.
 
 ### GET /v1/videos/{id}/download
 
 Returns the MP4 file (`video/mp4`), exactly as produced (no re-encoding on download). Requires the same `Authorization` header.
 `400` "Video not ready" before the video is `completed`.
+
+- Without `v`: the latest delivered version (links saved before versions existed keep working).
+- `?v=N`: exactly version N. `404` "Version not found" for a version that does not exist (yet). `410` "Version no longer available"
+  for an older version replaced before versions were kept (December 2026); the latest is always available. `422` if `v` is not a number.
 
 ## Statuses
 
@@ -133,8 +139,9 @@ Returns the MP4 file (`video/mp4`), exactly as produced (no re-encoding on downl
 Typical path: `processing` -> `in_review` -> `completed`. A video is never delivered without our review.
 
 **A new version of a delivered video.** If we improve a video after delivery, you keep the delivered one (`completed`, same
-`video_url`) until the new version is released; then you receive a new `completed` webhook with `updated_at`, and the same `video_url`
-serves the new file. Download it again to show the new version.
+`version` and `video_url`) until the new version is released; then you receive a new `completed` webhook with `updated_at`, `version`
+increased by 1 and a `video_url` ending in `?v=` the new version. Download it to show the new version; earlier versions stay downloadable
+with their own `?v=`.
 
 ## Failure codes
 
@@ -151,8 +158,8 @@ serves the new file. Download it again to show the new version.
 When a video reaches `completed` or `failed`, we POST to your `callback_url`:
 
 ```json
-{ "id": "a1b2c3d4", "external_ref": "LISTING-123", "status": "completed",
-  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download" }
+{ "id": "a1b2c3d4", "external_ref": "LISTING-123", "status": "completed", "version": 1,
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1" }
 ```
 
 ```json

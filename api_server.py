@@ -2579,13 +2579,21 @@ def _has_delivered_copy(job: dict) -> bool:
 
 
 def _deliver_copy(job_id: str, job: dict) -> bool:
-    """Copies the current final video to the job's delivered.mp4 (atomic replace). Partner jobs only. True when the copy is in place."""
+    """Copies the current final video to the job's delivered copy (atomic). Partner jobs only. True when the copy is in place.
+    2026-12-15 (block 261, Relinx agreed): each delivered version is KEPT in its own file delivered_v{N}.mp4 (N = delivered_count after the
+    copy = the `version` the partner sees), listed in job["delivered_files"] {"N": path}, so ?v=N serves exactly version N. A copy made before
+    this change (delivered.mp4) is recorded under its own version the first time a new one is made."""
     if job.get("source") != "relinx":
         return False
     out = job.get("output_path")
     if not out or not Path(out).is_file():
         return False
-    dest = JOBS_DIR / job_id / "delivered.mp4"
+    files = dict(job.get("delivered_files") or {})
+    prev = int(job.get("delivered_count") or 0)
+    if prev and _has_delivered_copy(job) and str(prev) not in files:
+        files[str(prev)] = job["delivered_path"]
+    version = prev + 1
+    dest = JOBS_DIR / job_id / f"delivered_v{version}.mp4"
     tmp = JOBS_DIR / job_id / "delivered.tmp.mp4"
     try:
         shutil.copy2(out, tmp)   # copy2 keeps the modification time: _sync_delivery_state compares it with the final video's
@@ -2596,10 +2604,20 @@ def _deliver_copy(job_id: str, job: dict) -> bool:
                 tmp.unlink()
             except OSError:
                 pass
+    files[str(version)] = str(dest)
+    job["delivered_files"] = files
     job["delivered_path"] = str(dest)
     job["delivered_at"] = datetime.utcnow().isoformat()
-    job["delivered_count"] = int(job.get("delivered_count") or 0) + 1
+    job["delivered_count"] = version
     return True
+
+
+def _partner_download_url(download_id: str, job: dict) -> str:
+    """The partner link. 2026-12-15 (block 261): with a delivered copy it carries the version (?v=N), so each version has its own link."""
+    url = f"https://api.propertyvideostudioai.com/v1/videos/{download_id}/download"
+    if _has_delivered_copy(job):
+        url += f"?v={max(1, int(job.get('delivered_count') or 0))}"
+    return url
 
 
 def _sync_delivery_state(job_id: str, job: dict) -> bool:
@@ -2641,7 +2659,8 @@ def _partner_status_payload(public_id: str, job: dict, download_id: str) -> dict
         "status": _partner_view_status(job),
     }
     if _has_delivered_copy(job):
-        result["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{download_id}/download"
+        result["video_url"] = _partner_download_url(download_id, job)
+        result["version"] = max(1, int(job.get("delivered_count") or 0))   # 2026-12-15 (block 261)
         return result   # 2026-12-03: what was delivered stays valid; no failure fields from a later rework
     if job.get("status") == "done" and released:
         result["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{download_id}/download"
@@ -3196,7 +3215,7 @@ async def find_video_by_external_ref(external_ref: str, partner: dict = Depends(
 
 
 @app.get("/v1/videos/{job_id}/download")
-async def download_video_for_partner(job_id: str, partner: dict = Depends(get_current_partner)):
+async def download_video_for_partner(job_id: str, v: int | None = None, partner: dict = Depends(get_current_partner)):
     if job_id not in JOBS:
         raise HTTPException(status_code=404, detail="Job not found")
     job = JOBS[job_id]
@@ -3208,6 +3227,15 @@ async def download_video_for_partner(job_id: str, partner: dict = Depends(get_cu
         raise HTTPException(status_code=400, detail="Video not ready")
     # 2026-12-03 (block 149): the partner downloads the DELIVERED version, never a newer one that was not released yet
     output_path = job.get("delivered_path") if _has_delivered_copy(job) else job.get("output_path")
+    # 2026-12-15 (block 261, Relinx): ?v=N gives exactly version N; without v the latest delivered one (as before)
+    if v is not None:
+        current = max(1, int(job.get("delivered_count") or 0)) if _has_delivered_copy(job) else 0
+        if v < 1 or v > current:
+            raise HTTPException(status_code=404, detail="Version not found")
+        if v != current:
+            output_path = (job.get("delivered_files") or {}).get(str(v))
+            if not output_path or not Path(output_path).is_file():
+                raise HTTPException(status_code=410, detail="Version no longer available")
     if not output_path or not Path(output_path).exists():
         raise HTTPException(status_code=500, detail="Output file missing")
     filename = f"{job.get('property_name','property').replace(' ','_')}_video.mp4"
@@ -4753,7 +4781,9 @@ def _partner_webhook_payload(job_id: str, job: dict, event: str) -> dict:
         "status": event,
     }
     if event == "completed":
-        payload["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{job_id}/download"
+        payload["video_url"] = _partner_download_url(job_id, job)
+        if _has_delivered_copy(job):
+            payload["version"] = max(1, int(job.get("delivered_count") or 0))   # 2026-12-15 (block 261)
         if int(job.get("delivered_count") or 0) > 1:   # 2026-12-03 (block 149, Michele): a NEW version of a video already delivered
             payload["updated_at"] = job.get("delivered_at")
     if event == "failed":

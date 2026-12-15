@@ -63,7 +63,7 @@ def download(jid):
 job, d = make_job("v1")
 POSTS.clear(); release("v1"); A._RELEASE_NOTIFIED.add("v1")
 check("V1 first release: a delivered copy equal to the video, count 1, 'completed' webhook WITHOUT updated_at (as today)",
-      (d / "delivered.mp4").read_bytes() == b"V1" and job["delivered_count"] == 1 and POSTS and POSTS[-1]["status"] == "completed"
+      (d / "delivered_v1.mp4").read_bytes() == b"V1" and job["delivered_count"] == 1 and POSTS and POSTS[-1]["status"] == "completed"
       and "updated_at" not in POSTS[-1] and download("v1") == b"V1", (job, POSTS))
 first_release = job["released_at"]
 job["status"] = "running"
@@ -95,12 +95,12 @@ job, d = make_job("v9", released=True, video=b"OLD")
 NEXT["video"] = b"NEW"; POSTS.clear()
 reassemble("v9")
 check("V9 a video released BEFORE this change: the reassembly first keeps the delivered video, then the partner keeps downloading it",
-      (d / "delivered.mp4").read_bytes() == b"OLD" and download("v9") == b"OLD" and job["delivered_at"] == "2026-12-01T10:00:00"
+      Path(job["delivered_path"]).read_bytes() == b"OLD" and download("v9") == b"OLD" and job["delivered_at"] == "2026-12-01T10:00:00"
       and job["released"] is False and POSTS == [], (job.get("delivered_at"), job.get("released")))
 
 job, d = make_job("v10", source="web")
 release("v10")
-check("V10 a manual / link job: released as before, no copy", job["released"] is True and "delivered_path" not in job and not (d / "delivered.mp4").exists())
+check("V10 a manual / link job: released as before, no copy", job["released"] is True and "delivered_path" not in job and not list(d.glob("delivered*.mp4")))
 
 job, d = make_job("v11"); job["status"] = "running"
 check("V11 a partner job never released: the states as before (running -> processing, no link)", view("v11")["status"] == "processing" and "video_url" not in view("v11"))
@@ -115,13 +115,13 @@ check("V12 the copy cannot be made (final video missing): 500, nothing released,
 
 job, d = make_job("v13"); release("v13"); job["status"] = "failed"
 check("V13 a delivered job that later fails internally: the partner still sees 'completed', its link and no failure fields",
-      view("v13") == {"id": "v13", "external_ref": "ext-v13", "status": "completed", "video_url": "https://api.propertyvideostudioai.com/v1/videos/v13/download"}, view("v13"))
+      view("v13") == {"id": "v13", "external_ref": "ext-v13", "status": "completed", "video_url": "https://api.propertyvideostudioai.com/v1/videos/v13/download?v=1", "version": 1}, view("v13"))
 
 # ── V14-V19 (review of block 149) ──
 import time
 job, d = make_job("v14", released=True, video=b"OLD14")
 check("V14 a video released before this change gets its copy at the server start (the sync rule), delivered at its release time",
-      A._sync_delivery_state("v14", job) and (d / "delivered.mp4").read_bytes() == b"OLD14" and job["delivered_at"] == "2026-12-01T10:00:00" and job["released"] is True)
+      A._sync_delivery_state("v14", job) and Path(job["delivered_path"]).read_bytes() == b"OLD14" and job["delivered_at"] == "2026-12-01T10:00:00" and job["released"] is True)
 check("V14b nothing changes the second time (same file)", A._sync_delivery_state("v14", job) is False and job["released"] is True)
 time.sleep(0.02); Path(job["output_path"]).write_bytes(b"CUT-BY-RESTART"); os.utime(job["output_path"], None)
 A._RELEASE_NOTIFIED.add("v14")
@@ -143,9 +143,43 @@ try:
 except HTTPException as e:
     r18 = e
 A._release_job_lock("v18")
-check("V18 a release while the job is busy (lock held): refused 409, nothing copied", r18 is not None and r18.status_code == 409 and not (d / "delivered.mp4").exists(), r18)
+check("V18 a release while the job is busy (lock held): refused 409, nothing copied", r18 is not None and r18.status_code == 409 and not list(d.glob("delivered*.mp4")), r18)
 op = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "operator_page.html"), encoding="utf-8").read()
 check("V19 operator page: a new version shows 'nuova versione da consegnare' with its release button and no 'Rifiuta'; partner videos waiting for a release are not hidden after 72 h",
       "nuova versione da consegnare" in op and 'not (j.get("source") == "relinx" and not j.get("released"))' in body("operator_status") and '"delivered_count"' in body("operator_status"))
+
+# ── V20-V26 (block 261, Relinx agreed 2026-12-15): version in GET and webhook, ?v=N gives exactly version N, without v the latest ──
+def dl(jid, v=None):
+    try:
+        r = asyncio.run(A.download_video_for_partner(jid, v=v, partner={"partner_id": "p1"}))
+        return Path(r.path).read_bytes()
+    except HTTPException as e:
+        return e.status_code
+job, d = make_job("w1", video=b"W1"); POSTS.clear(); release("w1")
+check("V20 first release: GET and webhook carry version 1 and the link ?v=1; no updated_at in the webhook",
+      view("w1").get("version") == 1 and view("w1")["video_url"].endswith("/v1/videos/w1/download?v=1") and POSTS[-1].get("version") == 1
+      and POSTS[-1]["video_url"].endswith("?v=1") and "updated_at" not in POSTS[-1], (view("w1"), POSTS))
+NEXT["video"] = b"W2"; reassemble("w1"); A._release_job_lock("w1"); POSTS.clear(); release("w1")
+check("V21 second release: version 2 and ?v=2 in GET and webhook (with updated_at); the version-1 file is kept untouched",
+      view("w1").get("version") == 2 and view("w1")["video_url"].endswith("?v=2") and POSTS[-1].get("version") == 2 and POSTS[-1]["video_url"].endswith("?v=2")
+      and POSTS[-1].get("updated_at") and (d / "delivered_v1.mp4").read_bytes() == b"W1" and (d / "delivered_v2.mp4").read_bytes() == b"W2", (view("w1"), POSTS))
+check("V22 ?v=1 gives exactly version 1, ?v=2 version 2, no v the latest; ?v=3 and ?v=0 -> 404",
+      (dl("w1", 1), dl("w1", 2), dl("w1"), dl("w1", 3), dl("w1", 0)) == (b"W1", b"W2", b"W2", 404, 404), (dl("w1", 1), dl("w1", 2), dl("w1"), dl("w1", 3), dl("w1", 0)))
+NEXT["video"] = b"W3"; reassemble("w1"); A._release_job_lock("w1")
+check("V23 a new version assembled but NOT released: the partner still sees version 2; ?v=3 -> 404; ?v=2 and no v give version 2",
+      view("w1").get("version") == 2 and (dl("w1", 3), dl("w1", 2), dl("w1")) == (404, b"W2", b"W2"), view("w1"))
+# a job delivered twice BEFORE this change: delivered.mp4 holds version 2, version 1 was overwritten
+job, d = make_job("w4", released=True, video=b"L2")
+(d / "delivered.mp4").write_bytes(b"L2"); os.utime(d / "delivered.mp4", (os.stat(job["output_path"]).st_atime, os.stat(job["output_path"]).st_mtime))
+job.update(delivered_path=str(d / "delivered.mp4"), delivered_count=2, delivered_at="2026-12-05T10:00:00")
+check("V24 a video delivered twice before this change: version 2, link ?v=2; ?v=2 and no v give the old delivered.mp4; ?v=1 -> 410 (file gone)",
+      view("w4").get("version") == 2 and view("w4")["video_url"].endswith("?v=2") and (dl("w4", 2), dl("w4"), dl("w4", 1)) == (b"L2", b"L2", 410), view("w4"))
+NEXT["video"] = b"L3"; reassemble("w4"); A._release_job_lock("w4"); release("w4")
+check("V25 its next release: version 3 in delivered_v3.mp4, version 2 still served from delivered.mp4, version 1 still 410",
+      job["delivered_count"] == 3 and (dl("w4", 3), dl("w4", 2), dl("w4", 1), dl("w4")) == (b"L3", b"L2", 410, b"L3")
+      and job["delivered_files"] == {"2": str(d / "delivered.mp4"), "3": str(d / "delivered_v3.mp4")}, job.get("delivered_files"))
+job, d = make_job("w6"); job["status"] = "running"
+check("V26 a partner video not delivered yet: no version, no link; ?v=1 -> 400 'not ready' (the existing rule comes first)",
+      "version" not in view("w6") and "video_url" not in view("w6") and dl("w6", 1) == 400, view("w6"))
 print("%d/%d PASS" % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)
