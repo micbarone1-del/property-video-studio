@@ -116,7 +116,7 @@ Response `200`:
 }
 ```
 
-**Link validity.** A delivered video can be downloaded for **30 days after its last delivery** (`expires_at`); `message` is a sentence
+**Link validity.** A delivered video can be downloaded for **30 days after its last delivery** (`expires_at`, UTC); `message` is a sentence
 to show the user, in the language of the video. A new version restarts the 30 days. After that the video is removed on our side:
 `GET` still answers `completed`, without `video_url` and `version`, with a `message` saying the link expired; the download answers `410`.
 Download and keep the file on your side.
