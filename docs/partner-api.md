@@ -107,7 +107,7 @@ Response `200`:
 The answer is immediate; the work happens in the background. Keep the `id`.
 
 **Idempotency.** Sending the same `external_ref` again returns the existing video (same `id`, current status) and creates no new job,
-unless the previous attempt `failed` without a delivered video: then a fresh attempt is created. A video already delivered stays the
+unless the previous attempt `failed` without a delivered video: then a fresh attempt is created (send it again only after fixing what `failure_message` says, e.g. more photos). A video already delivered stays the
 answer for its `external_ref`.
 
 **Limit per agency.** A maximum number of videos per agency in any rolling 24 hours (agreed per partner). Above it: `429` with a
@@ -123,9 +123,16 @@ Response `200`:
   "external_ref": "LISTING-123",
   "status": "completed",
   "version": 1,
-  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1"
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1",
+  "expires_at": "2027-01-14T10:00:00",
+  "message": "Il link del video resta valido fino al 14/01/2027: scaricalo per conservarlo."
 }
 ```
+
+**Link validity.** A delivered video can be downloaded for **30 days after its last delivery** (`expires_at`, UTC); `message` is a sentence
+to show the user, in the language of the video. A new version restarts the 30 days. After that the video is removed on our side:
+`GET` still answers `completed`, without `video_url` and `version`, with a `message` saying the link expired; the download answers `410`.
+Download and keep the file on your side.
 
 `video_url` and `version` are present only when `status` is `completed`. `version` is 1 for the first delivery, then 2, 3... for each
 new version of the same video; `video_url` carries it (`?v=N`), so each version has its own link. `failure_code` and `failure_message` are present only when `status` is `failed`.
@@ -161,7 +168,7 @@ with their own `?v=`.
 
 | `failure_code` | Meaning | What to do |
 |---|---|---|
-| `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, or photo quality. `failure_message` says what is missing. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
+| `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, or photo quality, found by our automatic check or by our reviewer before production (for example a duplicate listing or a property type not suited to the video). `failure_message` says why. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
 | `generation_failed` | A processing error on our side. Our team is told automatically. | Nothing; we contact you if needed. You may retry later. |
 | `rejected_by_operator` | Our reviewer did not accept the finished video. | Contact us. |
 | `pronunciation_not_confirmed` | The agency did not confirm the pronunciation of its name within 7 days. | Confirm it (agency profile) and send the request again. |
@@ -209,7 +216,8 @@ When a video reaches `completed` or `failed`, we POST to your `callback_url`:
 
 ```json
 { "id": "a1b2c3d4", "external_ref": "LISTING-123", "status": "completed", "version": 1,
-  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1" }
+  "video_url": "https://api.propertyvideostudioai.com/v1/videos/a1b2c3d4/download?v=1",
+  "expires_at": "2027-01-14T10:00:00", "message": "Il link del video resta valido fino al 14/01/2027: scaricalo per conservarlo." }
 ```
 
 ```json

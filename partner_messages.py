@@ -28,7 +28,17 @@ MESSAGES = {
 }
 
 # internal codes (what the job stores) that mean "the input is not suitable"
-INPUT_INTERNAL = {"insufficient_photos", "insufficient_photo_quality", "unfurnished", "input_not_suitable"}
+INPUT_INTERNAL = {"insufficient_photos", "insufficient_photo_quality", "unfurnished", "input_not_suitable", "rejected_draft"}
+
+# 2026-12-15 (block 268, Michele): the operator refuses a DRAFT before anything is generated. The partner gets "failed" with input_not_suitable
+# and the sentence of the reason chosen (Italian; an English job gets the standard English sentence). Keys = what the operator page sends.
+DRAFT_REJECT_REASONS = {
+    "foto_insufficienti": "Annuncio non idoneo al video standard: le foto non sono sufficienti (servono almeno 5 foto di 4 ambienti diversi).",
+    "qualita_foto": "Annuncio non idoneo al video standard: le foto non hanno una qualità adeguata.",
+    "immobile_non_adatto": "Annuncio non idoneo al video standard: questo tipo di immobile non è adatto al video.",
+    "duplicato": "Annuncio non idoneo: per questo immobile è già stato richiesto un video.",
+    "altro": "Annuncio non idoneo al video standard. Per chiarimenti contatta il supporto.",
+}
 # a message written by the acceptance gate in Italian says exactly what is missing: it is kept
 _ITALIAN_MARKERS = ("Annuncio non idoneo", "Annuncio non supportato")
 
@@ -50,3 +60,20 @@ def public_failure(job: dict) -> dict:
         keep = lang == "it" and detail.startswith(_ITALIAN_MARKERS)
         return {"failure_code": "input_not_suitable", "failure_message": detail if keep else table["input_not_suitable"]}
     return {"failure_code": "generation_failed", "failure_message": table["generation_failed"]}
+
+
+# 2026-12-15 (Michele, block 267): every delivery tells the user until when the video link works (retention_policy.PARTNER_VIDEO_DAYS).
+_EXPIRY = {
+    "it": ("Il link del video resta valido fino al {date}: scaricalo per conservarlo.", "Il link del video è scaduto il {date}."),
+    "en": ("The video link is valid until {date}: download the video to keep it.", "The video link expired on {date}."),
+}
+
+
+def expiry_message(language, expires_at, expired=False) -> str:
+    """The sentence for the agency's user about the video link (dd/mm/yyyy in Italian, yyyy-mm-dd in English)."""
+    lang = normalize_language(language)
+    try:
+        date = expires_at.strftime("%d/%m/%Y") if lang == "it" else expires_at.strftime("%Y-%m-%d")
+    except Exception:
+        date = str(expires_at or "")[:10]
+    return _EXPIRY[lang][1 if expired else 0].format(date=date)

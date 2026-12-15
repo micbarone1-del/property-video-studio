@@ -1295,3 +1295,21 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 | F84 | Partner intake | A held video never starts after the confirmation | The agency waits, then the request fails after 7 days | Confirmation path not reaching the hold (other agency record, stored request unreadable) | 6 | 2 | 3 | 36 | Both confirmation paths call _start_pronunciation_holds (AS15, AS18, H3); an unreadable request stays held and is logged | Operator page shows held jobs with their message; alert if a hold is older than 3 days (later) | OPEN | - |
 | F85 | Partner intake | A held video fails while the agency was about to confirm | The user must resend | 7-day deadline | 3 | 2 | 2 | 12 | Deadline shown to the user in every answer (message, expires_at) | - | OPEN | - |
 | F86 | Spend | Pronunciation samples spent without limit | Voice cost | A partner loop | 3 | 2 | 2 | 12 | 5 per agency, then 429 (AS8) | - | OPEN | - |
+
+## 2026-12-15 (DOC-2026-12-15d) - delivered partner videos expire after 30 days (EXPIRY, block 267, branch delivered-expiry, NOT merged, NOT deployed; release only after Relinx agrees)
+- Change (Michele 2026-12-15): a delivered partner video is kept 30 days after its LAST delivery, then its folder is removed except job_meta.json, whatever the disk (run by /diagnostics, the only place job files are deleted; asked again right before each removal); not removed: "tieni", a new version not delivered yet, an operation running. Every delivery says until when the link works (GET and webhook: expires_at + message for the user, it/en); after expiry GET = completed without link + "scaduto" message, download 410.
+- Tests: test_partner_expiry X1-X13 13/13 PASS; test_versioned_delivery 28/28 (V13 compares without the expiry fields), partner suites, test_cleanup_tiers, test_failed_clips, test_rework_stop PASS.
+- At the release nothing expires at once: production check 2026-12-15, first expiries 2027-01-02 (12940f6f, 748be538 when done, b263110d, fc30cc6b; c032532b is "tieni"), 0db60b92 2027-01-12.
+
+| ID | Step | Failure mode | Effect | Cause | S | O | D | RPN | Current control | Action | Status | Plan |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F87 | Delivery | A video still needed is removed | Agency link broken, no rework possible | Partner did not download within 30 days | 5 | 2 | 3 | 30 | expires_at + message in every delivery; "tieni" protects | Relinx confirms they store every file (they said so) | OPEN | - |
+| F88 | Delivery | A half-removed folder still served | Broken download | Removal interrupted | 4 | 1 | 2 | 8 | Any removal marks the job expired (410), next run finishes | - | OPEN | X4-X8 |
+
+## 2026-12-15 (DOC-2026-12-15e) - operator refuses a partner draft (REJECT-DRAFT, block 268, NOT merged, NOT deployed)
+- Change: "Rifiuta bozza" on a partner draft (reason required: 5 fixed reasons) -> failed, public input_not_suitable with the reason's sentence, failed webhook, files kept. No new partner state or code.
+- Tests: test_versioned_delivery V27-V32 PASS.
+
+| ID | Step | Failure mode | Effect | Cause | S | O | D | RPN | Current control | Action | Status | Plan |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F89 | Draft | A draft refused while it is starting | Money spent on a refused video, or a refused video delivered | Race with auto start | 5 | 1 | 2 | 10 | Re-check under the job lock (V31) | - | OPEN | - |

@@ -119,6 +119,19 @@ async function releaseJob(id) {
   try { const r = await fetch('/jobs/' + id + '/release', { method: 'POST', headers: { 'X-Access-Key': getKey() } }); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 100)); load(); }
   catch (e) { document.getElementById('err').textContent = 'Errore: ' + e.message; }
 }
+// 2026-12-15 (block 268, Michele): refuse a partner DRAFT before anything is generated; the agency gets the sentence of the reason chosen
+const DRAFT_REASONS = [['foto_insufficienti', 'foto insufficienti'], ['qualita_foto', 'foto di qualita\' scarsa'], ['immobile_non_adatto', 'immobile non adatto al video'], ['duplicato', 'annuncio duplicato'], ['altro', 'altro motivo']];
+async function rejectDraft(id) {
+  const n = prompt('Rifiutare questa bozza prima della generazione? Relinx ricevera\' "failed" con il messaggio del motivo.\n' + DRAFT_REASONS.map((r, i) => (i + 1) + ' = ' + r[1]).join('\n') + '\nScrivi il numero del motivo:');
+  if (n === null) return;
+  const r = DRAFT_REASONS[parseInt(n, 10) - 1];
+  if (!r) { document.getElementById('err').textContent = 'Motivo non valido: scrivi un numero da 1 a ' + DRAFT_REASONS.length; return; }
+  const note = prompt('Nota interna, facoltativa (l\'agenzia non la vede):');
+  if (note === null) return;
+  const fd = new FormData(); fd.append('reason', r[0]); fd.append('note', note);
+  try { const res = await fetch('/jobs/' + id + '/reject', { method: 'POST', headers: { 'X-Access-Key': getKey() }, body: fd }); if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text()).slice(0, 160)); load(); }
+  catch (e) { document.getElementById('err').textContent = 'Errore: ' + e.message; }
+}
 // 2026-12-10 (block 199): a Relinx draft built again from the request Relinx already sent, with the current code (same job, same external_ref)
 async function rebuildDraft(id) {
   if (!confirm('Ricostruire questa bozza da capo con il codice attuale, dalla richiesta gia\' inviata da Relinx? Foto, narrazione e scene vengono rifatte (pochi centesimi); poi l\'avvio automatico decide come per ogni bozza. Se l\'annuncio non passa i controlli, Relinx riceve "rifiutato". I file della bozza vecchia restano nella cartella del job.')) return;
@@ -216,6 +229,8 @@ function autoCell(j) {
   if (j.stops) t.push('<span class="tag attn">in attesa di te: ' + j.stops + ' scene</span>');
   if (j.draft_rebuilds) t.push('<span class="tag">bozza ricostruita: ' + j.draft_rebuilds + '</span>');
   if (j.can_rebuild) t.push('<button onclick="rebuildDraft(\'' + j.job_id + '\')">Ricostruisci bozza</button>');
+  if (j.can_reject_draft) t.push('<button onclick="rejectDraft(\'' + j.job_id + '\')">Rifiuta bozza</button>');   // block 268: a partner draft
+  if (j.status === 'failed' && j.failure_code === 'rejected_draft') t.push('<span class="tag attn" title="' + esc((j.reject_reason || '') + ' ' + (j.operator_note || '')) + '">bozza rifiutata da te</span>');
   return t.join('') || '<span class="mute">-</span>';
 }
 let AG_SIG = '';

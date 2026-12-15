@@ -115,7 +115,8 @@ check("V12 the copy cannot be made (final video missing): 500, nothing released,
 
 job, d = make_job("v13"); release("v13"); job["status"] = "failed"
 check("V13 a delivered job that later fails internally: the partner still sees 'completed', its link and no failure fields",
-      view("v13") == {"id": "v13", "external_ref": "ext-v13", "status": "completed", "video_url": "https://api.propertyvideostudioai.com/v1/videos/v13/download?v=1", "version": 1}, view("v13"))
+      {k: v for k, v in view("v13").items() if k not in ("expires_at", "message")} == {"id": "v13", "external_ref": "ext-v13", "status": "completed",
+      "video_url": "https://api.propertyvideostudioai.com/v1/videos/v13/download?v=1", "version": 1}, view("v13"))   # block 267: + expiry fields
 
 # ── V14-V19 (review of block 149) ──
 import time
@@ -181,5 +182,32 @@ check("V25 its next release: version 3 in delivered_v3.mp4, version 2 still serv
 job, d = make_job("w6"); job["status"] = "running"
 check("V26 a partner video not delivered yet: no version, no link; ?v=1 -> 400 'not ready' (the existing rule comes first)",
       "version" not in view("w6") and "video_url" not in view("w6") and dl("w6", 1) == 400, view("w6"))
+# ── V27-V31 (block 268, Michele): the operator refuses a partner DRAFT before anything is generated ──
+def reject(jid, **kw):
+    try:
+        return asyncio.run(A.reject_job(jid, note=kw.get("note", ""), reason=kw.get("reason", "")))
+    except HTTPException as e:
+        return e.status_code
+jd, dd = make_job("d1"); jd["status"] = "draft"; POSTS.clear()
+check("V27 a draft without a reason (or an unknown one) is not refused (400), nothing sent", reject("d1") == 400 and reject("d1", reason="boh") == 400
+      and jd["status"] == "draft" and POSTS == [])
+r27 = reject("d1", reason="foto_insufficienti", note="solo 3 foto vere")
+pub = A._partner_status_payload("d1", jd, "d1")
+check("V28 refused with a reason: failed, input_not_suitable with the reason's sentence; the 'failed' webhook carries the same; files kept; the note stays internal",
+      isinstance(r27, dict) and jd["status"] == "failed" and pub["failure_code"] == "input_not_suitable" and pub["failure_message"].startswith("Annuncio non idoneo")
+      and "5 foto" in pub["failure_message"] and POSTS and POSTS[-1]["status"] == "failed" and POSTS[-1]["failure_code"] == "input_not_suitable"
+      and "solo 3 foto" not in str(POSTS[-1]) and (dd / "clips").exists() and jd.get("keep") is True, (pub, POSTS))
+je, de = make_job("d2"); je["status"] = "draft"; je["language"] = "en"; reject("d2", reason="duplicato")
+check("V29 English job: the standard English sentence (input_not_suitable)", A._partner_status_payload("d2", je, "d2")["failure_message"].startswith("This listing cannot"))
+jm, dm = make_job("d3", source="web"); jm["status"] = "draft"
+check("V30 a manual draft is not refused this way (only partner drafts)", reject("d3", reason="altro") == 400 and jm["status"] == "draft")
+jr, dr = make_job("d4"); jr["status"] = "draft"; A._acquire_job_lock("d4", "start")
+check("V31 a draft being started (lock held) is not refused (409)", reject("d4", reason="altro") == 409 and jr["status"] == "draft")
+A._release_job_lock("d4")
+op2 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "operator_page.html"), encoding="utf-8").read()
+import partner_messages as PMm
+check("V32 operator page: 'Rifiuta bozza' on partner drafts with the 5 reasons of the server", "rejectDraft(" in op2 and "j.can_reject_draft" in op2
+      and all(k in op2 for k in PMm.DRAFT_REJECT_REASONS) and '"can_reject_draft"' in body("operator_status"))
+
 print("%d/%d PASS" % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)

@@ -180,6 +180,9 @@ _JOB_LOCKS: dict = {}   # job_id -> {"locked": bool, "since": iso timestamp, "op
 
 def _acquire_job_lock(job_id: str, operation: str) -> bool:
     """Returns True if lock acquired, False if job is already locked."""
+    if (JOBS.get(job_id) or {}).get("video_expired_at"):   # 2026-12-15 (block 267): an expired partner video has no files: nothing can run on it
+        log.info(f"[Job {job_id}] '{operation}' refused: the delivered video expired and its files were removed")
+        return False
     existing = _JOB_LOCKS.get(job_id)
     if existing and existing.get("locked"):
         return False
@@ -1149,6 +1152,31 @@ def diagnostics():
     import retention_policy as _rp
     # 2026-12-11 (block 232, Michele): tier 3 FIRST - intermediate files of finished jobs that a redo does not need (identical scene_NNN
     # copies, preview cache, old copies, then Luma originals of idle jobs); whole jobs (below) only if the disk is still above the mark.
+    # 2026-12-15 (block 267, Michele): delivered partner videos 30 days after their last delivery, whatever the disk: the whole folder except
+    # job_meta.json; the job is marked expired (the partner gets 410). Checked again right before each removal (a new version may have started).
+    expired_jobs = 0
+    try:
+        _due = _rp.select_expired_partner(JOBS_DIR, JOBS)
+    except Exception as _e:
+        _due = {}
+        log.warning(f"[Cleanup] partner video expiry selection failed (non-fatal): {_e}")
+    for _name, _items in _due.items():
+        try:
+            _j = JOBS.get(_name)
+            if not _j or _job_lock_status(_name).get("locked"):
+                continue   # an operation running: next run
+            if not _j.get("video_expired_at"):
+                # review: marked and saved BEFORE anything is removed, so a crash in between still answers 410 (never a half video);
+                # from now on every operation on the job is refused (_acquire_job_lock) and no webhook is sent
+                _j["video_expired_at"] = datetime.utcnow().isoformat()
+                _j["message"] = f"Video scaduto: cartella cancellata {_rp.PARTNER_VIDEO_DAYS} giorni dopo l'ultima consegna (resta solo la scheda)."
+                _save_job(_name)
+                expired_jobs += 1
+            _ok = lambda n: bool((JOBS.get(n) or {}).get("video_expired_at")) and not _job_lock_status(n).get("locked")
+            _n, _freed, _refused, _failed = _rp.remove_items(_items, JOBS_DIR, _ok)
+            log.info(f"[Cleanup] partner video {_name} expired: {_n} item(s) removed ({_freed / (1024**2):.1f} MB), {_refused} refused, {_failed} failed")
+        except Exception as _e:
+            log.warning(f"[Cleanup] partner video expiry of {_name} failed (non-fatal): {_e}")
     inter_removed, inter_freed_mb = 0, 0.0
     def _still_eligible(name):   # asked again right before EACH removal (review of block 232): finished, not "tieni", no operation running
         j = JOBS.get(name) or {}
@@ -1257,6 +1285,7 @@ def diagnostics():
         "elevenlabs_reachable": el_ok,
         "cleaned_jobs":     cleaned,
         "cleaned_intermediate": inter_removed,                    # 2026-12-11 (block 232): tier 3 items removed
+        "expired_partner_videos": expired_jobs,                   # 2026-12-15 (block 267): partner videos removed 30 days after delivery
         "freed_intermediate_mb": round(inter_freed_mb, 1),
         "freed_mb":         round(freed_mb, 1),
     }
@@ -2701,7 +2730,7 @@ def _sync_delivery_state(job_id: str, job: dict) -> bool:
 
 def _partner_view_status(job: dict) -> str:
     """The ONE partner-facing status: a delivered copy means "completed" (the partner keeps its video while a new version is being made)."""
-    if _has_delivered_copy(job):
+    if _has_delivered_copy(job) or job.get("video_expired_at"):   # block 267: an expired video stays "completed"
         return "completed"
     if job.get("status") == "queued" and job.get("pronunciation_hold"):
         return "queued"   # 2026-12-15 (block 266): waiting for the agency's pronunciation (agreed state "queued", Michele)
@@ -2716,9 +2745,13 @@ def _partner_status_payload(public_id: str, job: dict, download_id: str) -> dict
         "external_ref": job.get("external_ref"),
         "status": _partner_view_status(job),
     }
+    if job.get("video_expired_at"):   # 2026-12-15 (block 267): removed 30 days after the last delivery: completed, no link, the expiry said
+        result.update(_partner_expiry_fields(job))
+        return result
     if _has_delivered_copy(job):
         result["video_url"] = _partner_download_url(download_id, job)
         result["version"] = max(1, int(job.get("delivered_count") or 0))   # 2026-12-15 (block 261)
+        result.update(_partner_expiry_fields(job))   # 2026-12-15 (block 267): until when the link works
         return result   # 2026-12-03: what was delivered stays valid; no failure fields from a later rework
     if job.get("status") == "done" and released:
         result["video_url"] = f"https://api.propertyvideostudioai.com/v1/videos/{download_id}/download"
@@ -2735,6 +2768,16 @@ def _partner_hold_fields(job: dict) -> dict:
     import agency_pronunciation as _ap
     return {"reason": "waiting_agency_pronunciation", "expires_at": hold.get("expires_at"),
             "message": _ap.hold_message(partner_messages.normalize_language(job.get("language")), hold.get("expires_at"))}
+
+
+def _partner_expiry_fields(job: dict) -> dict:
+    """2026-12-15 (block 267, Michele): until when the delivered video can be downloaded, and a sentence for the user (or that it expired)."""
+    import retention_policy as _rp
+    exp = _rp.partner_video_expires_at(job)
+    if not exp:
+        return {}
+    expired = bool(job.get("video_expired_at"))
+    return {"expires_at": exp.isoformat(timespec="seconds"), "message": partner_messages.expiry_message(job.get("language"), exp, expired)}
 
 
 # 2026-10-30: the partner limit "videos per agency per rolling 24h" was the number 2 written in the endpoint. It is now ONE setting
@@ -3349,6 +3392,8 @@ async def download_video_for_partner(job_id: str, v: int | None = None, partner:
     if job.get("partner_id") != partner["partner_id"]:
         raise HTTPException(status_code=403, detail="This job does not belong to your account")
     _, job = _resolve_real_relinx_job(job_id, job)
+    if job.get("video_expired_at"):   # 2026-12-15 (block 267): removed 30 days after the last delivery
+        raise HTTPException(status_code=410, detail="Video expired: it was available until " + str(_partner_expiry_fields(job).get("expires_at", ""))[:10])
     # 2026-12-01 (Michele): only after the release, with the same rule that gives the link (done AND released); no internal state in the answer
     if "video_url" not in _partner_status_payload(job_id, job, job_id):
         raise HTTPException(status_code=400, detail="Video not ready")
@@ -4264,6 +4309,7 @@ async def operator_status(q: str = ""):
                      "cost_eur": auto_start.job_cost_eur(j), "auto_start": j.get("auto_start"), "redo_scene_eur": _redo_scene_eur(j),
                      "auto_reworked": len(j.get("auto_reworked") or []), "auto_approved": j.get("auto_approved") or [],
                      "rework_events": (j.get("rework_events") or [])[-8:], "failure_code": j.get("failure_code"), "operator_note": j.get("operator_note"),
+                     "reject_reason": j.get("reject_reason"), "can_reject_draft": j.get("source") == "relinx" and j.get("status") == "draft",   # block 268
                      "rework_failed": sum(1 for x in (j.get("rework_events") or []) if x.get("kind") != "retry"),
                      "review_pending": bool(j.get("review_pending")), "released": bool(j.get("released")), "delivered_count": int(j.get("delivered_count") or 0), "stops": len(det), "stops_detail": det,
                      "auto_approved_scenes": [a.get("scene") for a in (j.get("auto_approved") or [])],
@@ -4918,6 +4964,7 @@ def _partner_webhook_payload(job_id: str, job: dict, event: str) -> dict:
         payload["video_url"] = _partner_download_url(job_id, job)
         if _has_delivered_copy(job):
             payload["version"] = max(1, int(job.get("delivered_count") or 0))   # 2026-12-15 (block 261)
+            payload.update(_partner_expiry_fields(job))   # 2026-12-15 (block 267): until when the link works
         if int(job.get("delivered_count") or 0) > 1:   # 2026-12-03 (block 149, Michele): a NEW version of a video already delivered
             payload["updated_at"] = job.get("delivered_at")
     if event == "failed":
@@ -5017,6 +5064,8 @@ async def _send_partner_webhook(job_id: str, event: str):
     """
     job = JOBS.get(job_id)
     if not job or not job.get("callback_url"):
+        return
+    if job.get("video_expired_at"):   # 2026-12-15 (block 267): nothing more is ever sent about an expired video
         return
     if event == "failed" and _has_delivered_copy(job):
         log.info(f"[Job {job_id}] 'failed' webhook not sent: the partner keeps the video already delivered")   # 2026-12-03 (block 149)
@@ -5559,7 +5608,7 @@ def _delivery_block_reason(job_id: str, job: dict):
 
 
 @app.post("/jobs/{job_id}/reject")
-async def reject_job(job_id: str, note: str = Form("")):
+async def reject_job(job_id: str, note: str = Form(""), reason: str = Form("")):
     """2026-11-16 (Michele): the operator refuses a finished video instead of releasing it. The job becomes "failed" with the public code
     rejected_by_operator, the partner gets the "failed" webhook, nothing is deleted (keep=True, files stay). The note is INTERNAL only."""
     job = JOBS.get(job_id)
@@ -5567,23 +5616,34 @@ async def reject_job(job_id: str, note: str = Form("")):
         raise HTTPException(status_code=404, detail="Job not found")
     if job.get("released") or _has_delivered_copy(job):   # 2026-12-03: an update of a delivered video is not rejected: the delivered one stays valid
         raise HTTPException(status_code=400, detail="Job already released: it cannot be rejected any more")
-    if job.get("status") not in ("done", "awaiting_approval"):
+    # 2026-12-15 (block 268, Michele): a partner DRAFT can be refused too, before anything is generated: the partner gets "failed" with
+    # input_not_suitable and the sentence of the reason chosen (partner_messages.DRAFT_REJECT_REASONS). Same lock, same webhook, files kept.
+    is_draft = job.get("status") == "draft" and job.get("source") == "relinx"
+    if is_draft and reason not in partner_messages.DRAFT_REJECT_REASONS:
+        raise HTTPException(status_code=400, detail=f"Motivo mancante o sconosciuto: {sorted(partner_messages.DRAFT_REJECT_REASONS)}")
+    if job.get("status") not in ("done", "awaiting_approval") and not is_draft:
         raise HTTPException(status_code=400, detail=f"Job not ready to reject (status: {job.get('status')})")
     if not _acquire_job_lock(job_id, "reject"):
         lock = _job_lock_status(job_id)
         raise HTTPException(status_code=409, detail=f"Job is busy ({lock.get('operation')})")
     try:
         note = (note or "").strip()[:500]
+        if job.get("status") != ("draft" if is_draft else job.get("status")):   # the draft started meanwhile (auto start): not refused
+            raise HTTPException(status_code=409, detail="La bozza e' appena partita: non si puo' piu' rifiutare come bozza.")
         job.update({"status": "failed", "failure_code": "rejected_by_operator", "operator_note": note,
                     "rejected_at": datetime.utcnow().isoformat(), "keep": True,
                     "message": "Rifiutato dall'operatore" + (": " + note if note else "")})
+        if is_draft:
+            job.update({"failure_code": "rejected_draft", "reject_reason": reason,
+                        "failure_public_message": partner_messages.DRAFT_REJECT_REASONS[reason],
+                        "message": f"Bozza rifiutata dall'operatore ({reason})" + (": " + note if note else "")})
         job.pop("needs_operator", None)
         _save_job(job_id)
         if job.get("source") == "relinx":
             await _send_partner_webhook(job_id, "failed")
     finally:
         _release_job_lock(job_id)
-    return {"job_id": job_id, "status": "failed", "failure_code": "rejected_by_operator", "partner_notified": job.get("source") == "relinx"}
+    return {"job_id": job_id, "status": "failed", "failure_code": job.get("failure_code"), "partner_notified": job.get("source") == "relinx"}
 
 
 @app.post("/jobs/{job_id}/release")
