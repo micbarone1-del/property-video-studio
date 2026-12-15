@@ -236,3 +236,45 @@ def remove_items(items, jobs_dir, still_eligible) -> tuple:
         except Exception:
             failed += 1
     return removed, freed, refused, failed
+
+
+# ── 2026-12-15 (Michele, block 267): delivered partner videos are kept PARTNER_VIDEO_DAYS days after their LAST delivery, whatever the disk ──
+# Then the whole job folder is removed except job_meta.json (the record stays for history and costs); the partner gets 410 on the download.
+# Not removed: a job the operator keeps ("tieni"), a new version not delivered yet (released false), a job with an operation running (caller).
+PARTNER_VIDEO_DAYS = 30
+
+
+def partner_video_expires_at(job):
+    """When the delivered video of a partner job stops being downloadable (datetime), None when nothing was delivered."""
+    try:
+        d = (job or {}).get("delivered_at")
+        return datetime.fromisoformat(d) + timedelta(days=PARTNER_VIDEO_DAYS) if d else None
+    except Exception:
+        return None
+
+
+def partner_video_expired(job, now=None) -> bool:
+    """True when the job's delivered video is due for removal now (the caller still checks the job lock right before removing)."""
+    now = now or datetime.utcnow()
+    j = job or {}
+    exp = partner_video_expires_at(j)
+    return (j.get("source") == "relinx" and bool(j.get("released")) and j.get("status") == "done" and not j.get("keep")
+            and not j.get("video_expired_at") and exp is not None and exp <= now)
+
+
+def select_expired_partner(jobs_dir, jobs, now=None) -> dict:
+    """{job name: [paths to remove]} for every delivered partner video due now: everything in its folder except job_meta.json."""
+    jobs_dir = Path(jobs_dir)
+    out = {}
+    for name, j in (jobs or {}).items():
+        try:   # review: one bad job never stops the others
+            d = jobs_dir / name
+            # due by date, or already marked expired with files left (a removal cut by a crash or a refused item: finished now)
+            if not d.is_dir() or not (partner_video_expired(j, now) or (j or {}).get("video_expired_at")):
+                continue
+            items = [p for p in sorted(d.iterdir()) if p.name != "job_meta.json"]
+            if items:
+                out[name] = items
+        except Exception:
+            continue
+    return out

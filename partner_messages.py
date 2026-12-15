@@ -48,3 +48,20 @@ def public_failure(job: dict) -> dict:
         keep = lang == "it" and detail.startswith(_ITALIAN_MARKERS)
         return {"failure_code": "input_not_suitable", "failure_message": detail if keep else table["input_not_suitable"]}
     return {"failure_code": "generation_failed", "failure_message": table["generation_failed"]}
+
+
+# 2026-12-15 (Michele, block 267): every delivery tells the user until when the video link works (retention_policy.PARTNER_VIDEO_DAYS).
+_EXPIRY = {
+    "it": ("Il link del video resta valido fino al {date}: scaricalo per conservarlo.", "Il link del video è scaduto il {date}."),
+    "en": ("The video link is valid until {date}: download the video to keep it.", "The video link expired on {date}."),
+}
+
+
+def expiry_message(language, expires_at, expired=False) -> str:
+    """The sentence for the agency's user about the video link (dd/mm/yyyy in Italian, yyyy-mm-dd in English)."""
+    lang = normalize_language(language)
+    try:
+        date = expires_at.strftime("%d/%m/%Y") if lang == "it" else expires_at.strftime("%Y-%m-%d")
+    except Exception:
+        date = str(expires_at or "")[:10]
+    return _EXPIRY[lang][1 if expired else 0].format(date=date)

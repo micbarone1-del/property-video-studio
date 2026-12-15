@@ -115,7 +115,8 @@ check("V12 the copy cannot be made (final video missing): 500, nothing released,
 
 job, d = make_job("v13"); release("v13"); job["status"] = "failed"
 check("V13 a delivered job that later fails internally: the partner still sees 'completed', its link and no failure fields",
-      view("v13") == {"id": "v13", "external_ref": "ext-v13", "status": "completed", "video_url": "https://api.propertyvideostudioai.com/v1/videos/v13/download?v=1", "version": 1}, view("v13"))
+      {k: v for k, v in view("v13").items() if k not in ("expires_at", "message")} == {"id": "v13", "external_ref": "ext-v13", "status": "completed",
+      "video_url": "https://api.propertyvideostudioai.com/v1/videos/v13/download?v=1", "version": 1}, view("v13"))   # block 267: + expiry fields
 
 # ── V14-V19 (review of block 149) ──
 import time
