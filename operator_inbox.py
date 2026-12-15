@@ -83,7 +83,7 @@ def is_resolved(entry, job):
         return True
     if entry.get("kind") == "cap_wait":
         return job.get("status") != "draft" or (job.get("auto_start") or {}).get("state") != "waiting"
-    return bool(job.get("released")) or job.get("failure_code") == "rejected_by_operator"
+    return bool(job.get("released")) or job.get("failure_code") in ("rejected_by_operator", "rejected_draft")   # block 268: a refused draft too
 
 
 def snapshot(jobs):

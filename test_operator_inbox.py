@@ -24,6 +24,7 @@ chk("OI3 the job name is attached", s["actions"][1]["job_name"] == "Casa A")
 jobs = {"j1": {"released": True}}
 chk("OI4 an entry about a released job closes by itself; one with no job stays", [e["id"] for e in oi.snapshot(jobs)["actions"]] == [a3])
 chk("OI4b rejected job closes; a job that no longer exists closes", not any(e["job_id"] == "j1" for e in oi.snapshot({"j1": {"failure_code": "rejected_by_operator"}})["actions"]) and not any(e["job_id"] == "j1" for e in oi.snapshot({})["actions"]))
+chk("OI4c (block 268) a refused partner draft closes its open items too", not any(e["job_id"] == "j1" for e in oi.snapshot({"j1": {"failure_code": "rejected_draft"}})["actions"]))
 c = oi.add("Tetto", "x", job_id="c1", kind="cap_wait")
 w = {"c1": {"status": "draft", "auto_start": {"state": "waiting"}}}
 chk("OI5 cap_wait stays open while waiting, closes when the job starts", any(e["id"] == c for e in oi.snapshot(w)["actions"]) and not any(e["id"] == c for e in oi.snapshot({"c1": {"status": "queued", "auto_start": {"state": "started"}}})["actions"]))
