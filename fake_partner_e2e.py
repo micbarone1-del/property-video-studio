@@ -10,6 +10,7 @@ Start the fake instance first (. ~/pvs_fake/env.sh && ./start_fake.sh), then:   
   E6  after the release                                     -> partner sees completed + the same video_url
   E7  download with the partner key                         -> 200, video/mp4, the SAME bytes as the operator's final file
   E8  download without a key / with another partner's key   -> refused (401 / not 200)
+  E10 a second version (reassembly + release)              -> webhook version 2 ?v=2; ?v=1 / ?v=2 / no v give the right files
   E9  nothing for the partner leaves the machine except the callback on 127.0.0.1 (outbox)
   With PVS_E2E_PRESENTATION=novoice (2026-12-14, block 254): the request asks {"voice": false, "music": true, "captions": true}:
   P1  an invalid presentation is refused (422) and creates nothing
@@ -206,6 +207,39 @@ def main():
     dn = requests.get(BASE + "/v1/videos/%s/download" % jid, timeout=30)
     do = requests.get(BASE + "/v1/videos/%s/download" % jid, headers={"Authorization": "Bearer " + other}, timeout=30)
     check("E8 download without a key or with another partner's key is refused", dn.status_code == 401 and do.status_code != 200, (dn.status_code, do.status_code))
+
+    # E10 (block 263): a SECOND version of the delivered video, as Relinx will see it: reassembly (zero cost), release, webhook version 2
+    import hashlib as _h
+    sha = lambda b: _h.sha256(b).hexdigest()
+    ra = requests.post(BASE + "/jobs/%s/narration/reassemble" % jid, headers=OPH, timeout=60)
+    info("reassemble -> HTTP %s %s" % (ra.status_code, ra.text[:120]))
+    time.sleep(5)
+    wait(("done", "failed", "awaiting_approval"), 600)
+    pm = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
+    check("E10a while the new version waits for the release the partner still sees version 1 and ?v=2 -> 404",
+          pm.get("version") == 1 and pm.get("video_url", "").endswith("?v=1")
+          and requests.get(BASE + "/v1/videos/%s/download?v=2" % jid, headers=auth, timeout=30).status_code == 404, pm)
+    n_before = len([x for x in hooks if x.get("id") == jid])
+    r2 = requests.post(BASE + "/jobs/%s/release" % jid, headers=OPH, timeout=60)
+    if r2.status_code != 200:
+        r2 = requests.post(BASE + "/jobs/%s/release" % jid, params={"force": "true"}, headers=OPH, timeout=60)
+    info("second release -> HTTP %s %s" % (r2.status_code, r2.text[:160]))
+    t0 = time.time()
+    while time.time() - t0 < 60 and len([x for x in hooks if x.get("id") == jid]) <= n_before:
+        time.sleep(1)
+    h2 = ([x for x in hooks if x.get("id") == jid] or [{}])[-1]
+    check("E10b second webhook 'completed': version 2, link ?v=2, updated_at", h2.get("status") == "completed" and h2.get("version") == 2
+          and str(h2.get("video_url", "")).endswith("/download?v=2") and bool(h2.get("updated_at")), h2)
+    m2 = meta()
+    f1, f2 = Path(m2.get("delivered_files", {}).get("1", "")), Path(m2.get("delivered_files", {}).get("2", ""))
+    g = lambda q: requests.get(BASE + "/v1/videos/%s/download%s" % (jid, q), headers=auth, timeout=120)
+    a1, a2, a0 = g("?v=1"), g("?v=2"), g("")
+    check("E10c ?v=1 = the first delivered file (same bytes as the first download), ?v=2 = the second file, no v = the second",
+          f1.is_file() and f2.is_file() and a1.status_code == a2.status_code == a0.status_code == 200 and a1.content == d1.content
+          and sha(a2.content) == sha(f2.read_bytes()) and a0.content == a2.content and sha(a1.content) == sha(f1.read_bytes()),
+          (str(f1), str(f2), a1.status_code, a2.status_code, a0.status_code))
+    p2 = requests.get(BASE + "/v1/videos/" + jid, headers=auth, timeout=30).json()
+    check("E10d GET after the second release: version 2 and the same link as the webhook", p2.get("version") == 2 and p2.get("video_url") == h2.get("video_url"), p2)
 
     # E9
     out = [e for e in outbox()[o0:] if e.get("kind") not in ("email", "push")]
