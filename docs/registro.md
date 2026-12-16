@@ -1694,3 +1694,8 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Production check without a key: /v1/agencies/{id}/profile (GET, PUT), /v1/agencies/{id}/pronunciation/sample, /v1/music/{track} answer 401 (route present, key required); an unknown route 404.
 - Fake instance restarted on 57959c2 (process 2268895); fake e2e: normal (new agency held -> profile, sample, PUT confirm -> starts -> v1 and v2 delivered, webhooks with version, expires_at +30 days and the user sentence) 20 PASS / 0 FAIL (job 596f17c4); no voice 20 PASS / 0 FAIL (job bb4f0bea). Results: ~/pvs_fake/results_release87_normal.txt, results_release87_novoice.txt.
 - Not tested in production with the partner key (we do not hold it): the first real profile call is Relinx's; to watch in the log.
+
+## Block 271 - 2026-12-16 - strategy on three lines recorded (documents only)
+- Michele 2026-12-16: update backlog.md and status.md with the three-line strategy (RES / HOSP / R&D + CORE), items T1-T5, R1-R6, H1-H7, W1-W4, waves and time split; stop criteria in the decision log; no development.
+- Read only checks used in the entries: production jobs with presentation voice off = 0; portrait refusal in listing_scraper (PORTRAIT_REFUSAL_MESSAGE, decision 2026-12-02 choice B); existing items linked (NEXT MILESTONE concurrency, VOLUME CAPACITY, ZEN, USA items, DOC-2026-12-11f).
+- Written: backlog DOC-2026-12-16a, status 2026-12-16, AUTOMATION_TEST_PLAN section 9 four rows (strategy, two stop criteria, world-model no-go). Two earlier decisions marked CHANGES (portrait postponed 2026-12-14; no off-server backup 2026-12-11).
