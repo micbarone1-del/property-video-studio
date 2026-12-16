@@ -1900,3 +1900,11 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Built and tested on the fake instance, spend 0: per-job presentation (voice / music / on-screen texts); music bed brought to a target level (Michele: "Volume sembra ok", more feedback later with Relinx); texts with the OFL Montserrat font above the "Generated with AI" label; drafts without voice (no narration call); agency default (cost page); optional partner field `presentation` (Relinx does not send it: unchanged).
 - English narration on existing clips (block 252): test passed (0.26 EUR); an English narration needs an English listing text.
 - NOT RUN: a real voiceless video in production (Claude texts, real track). The tracks are not on the production server yet (root block before the release).
+
+## 2026-12-16 (DOC-2026-12-16a) - strategy on three lines (documents only)
+- Michele 2026-12-16: three lines [RES] residential (launch with PMS/media platforms, no custom work without agreed volume), [HOSP] hospitality
+  (priority from January: Zen pilot, Krossbooking, then PMS marketplaces), [R&D] world model (R&D session only, budget ceiling, go/no-go after
+  2027-01-03); cross-line [CORE]. Waves: 1 until 2027-01-06, 2 January, 3 February-March. Items T1-T5, R1-R6, H1-H7, W1-W4 in backlog DOC-2026-12-16a.
+- Changes to earlier decisions: vertical 9:16 back to P0 wave 1 (was postponed 2026-12-14); off-disk backup planned for wave 2 (2026-12-11: not until volumes).
+- Checked 2026-12-16 (read only): the Zen format (no voice, music, room-name texts, 4 fonts) EXISTS since 2026-12-14/15; no voiceless video made in production yet.
+- Production unchanged: 57959c2 (released 2026-12-15 21:08 UTC, register 270). Nothing started from this strategy.

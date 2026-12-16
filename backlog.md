@@ -1850,3 +1850,119 @@ The tests are the same as 2026-12-09 (T-V1..T-V4, NOT RUN). Bottlenecks known, a
 - `version` for partner videos (Relinx agreed; their request 1: ?v=N = exactly version N): PR (blocks 261-262), needs Opus review, merge, release with Michele's ok, then T-VER1 with Relinx (second version on a test video). Relinx announced a second request that never arrived: ASKED.
 - From the review of block 262: (a) each delivered version is now kept (delivered_v{N}.mp4): this replaces the 2026-12-03 idea of a temporary delivered copy for partner videos; disk ~15-30 MB per re-delivery, revisit if re-deliveries become frequent; (b) if a delivered file is removed by hand, the startup sync makes a new version silently (no webhook, old ?v=N -> 410): never remove delivered files of a partner job without telling Claude first.
 - R&D session on the server: Michele connecting the existing R&D Code session to the VPS (how PVS Code is connected was sent to it); the "RND" process as pvsrnd does not show in Michele's Code list.
+
+## 2026-12-16 (DOC-2026-12-16a) - STRATEGY ON THREE LINES (Michele 2026-12-16). Documents only: NOTHING started
+Decided by Michele on 2026-12-16. Documents only, no code, no spend. Every item below follows the project rules: LETTURA before any code,
+one shared implementation, branch + review, Michele's ok for any spend and every release, Relinx-visible changes only after Relinx agrees (rule 4).
+Existing items are LINKED, not repeated; where this strategy changes an earlier decision it says so ("CHANGES").
+
+### Lines
+- [RES] Residential: launch with property-management systems and media platforms (Relinx, HDPhotoHub and similar). Commoditised market:
+  NO custom development for a single partner without an agreed minimum volume.
+- [HOSP] Hospitality: THE PRIORITY FROM JANUARY 2027. Zen pilot (properties first, then experiences); first PMS Krossbooking; then PMS with an
+  app marketplace (Hostaway, Guesty, Lodgify, Smoobu: TO VERIFY that each has a marketplace and an API for partners).
+- [R&D] World model: followed ONLY by the R&D session (/opt/pvs-rnd, DOC-2026-12-10k), with a budget ceiling. Go/no-go after the test of 2027-01-03.
+- [CORE] Cross-line items.
+- Waves: 1 = until 2027-01-06; 2 = January 2027; 3 = February-March 2027.
+- Indicative time split (residential / hospitality / world model): wave 1 50/30/20; wave 2 30/50/20; wave 3 20/60/20.
+
+### [CORE] Cross-line
+- **T1 [CORE] P0 wave 1 - Capacity**: more jobs in parallel, autonomous queue, spending cap PER PARTNER, automatic approval within thresholds.
+  - Links: "NEXT MILESTONE - Concurrency + Operator Dashboard" and its refinement 2026-10-30 (BW) (one shared queue for all sources); VOLUME
+    CAPACITY (DOC-2026-12-11a, points 1-7); item 11 (agent QC) is what allows automatic approval.
+  - Today: max 2 partner jobs generating at once; auto start on (PVS_AUTO_START=1); ONE daily cap for the whole server (PVS_AUTO_START_CAP_EUR=100),
+    not per partner; agency limit 2/24h, one setting for everybody (F05); approval and release manual.
+  - Requirements: configurable parallel ceiling; queue that never fails a job on a provider rate-limit answer (back off, retry); cap per partner
+    (day/month) next to the server cap; automatic approval only inside thresholds Michele sets (QC result, cost, reworks), everything else to the operator.
+  - Constraints: never switch auto start off server-wide (rule of 2026-12-13); cost logic and job state = Opus review; per-partner limits are
+    Relinx-visible (rule 4).
+  - Open: real Luma/fal/ElevenLabs concurrency limits (T-V2, NOT RUN); which thresholds for automatic approval; the operator minutes per video (T-V4).
+- **T2 [CORE] P0 wave 1 - Less fallback narration** (today in about 1 job out of 3).
+  - Link: VOLUME CAPACITY point 5; priority order DOC-2026-12-11b point 4.
+  - Requirement: FIRST the cause: read timeline_fallback_reason on the last 30 jobs (zero cost, read only), report counts by reason to Michele. Then a fix.
+  - Constraints: narration timing only in narration.py / scene_timing.py / listing_scraper.py; narration rules and the Luma text change only with
+    evidence and Michele's ok (absolute rule 5).
+  - Open: target rate (e.g. below 1 in 10?) - Michele.
+- **T3 [CORE] P0 wave 2 - Operations**: the service under systemd instead of screen; backup NOT on the same disk; file retention rule.
+  - Links: F41, F12 (screen), F42 (backup on the same disk), T-A7; DOC-2026-12-11f; disk routine tiers 1-4 (PR 67); partner video expiry after
+    30 days (released 2026-12-15, block 270).
+  - CHANGES the decision of DOC-2026-12-11f ("NO off-server archive until volumes arrive"): the off-disk backup is now planned for wave 2.
+  - Constraints: root steps are Michele's (systemd unit, backup target); NO deletion command under jobs/ written or run by Claude (absolute rule 1):
+    a retention rule is app code in retention_policy (the one place for deletions) with Michele's ok, and any one-off removal is named for Michele to run.
+  - Open: where the backup goes and its monthly cost (estimate first); retention of non-partner jobs (manual, test) - how many days.
+- **T4 [CORE] P1 wave 2 - Multilingual narration** (beyond Italian and English).
+  - Links: decision 2026-10-09 "language-general design; a language is supported after golden set + native reviewer"; "Lingua del parlato e dello
+    scritto" (list of every place where Italian is fixed); English released 2026-12-14 (PR 74), on-screen room names it/en (PR 85).
+  - Requirement per language: voice chosen and tested, narration prompt and tone rules, room names, partner messages, golden set + native reviewer.
+  - OPEN QUESTION (legal, AI Act): does the "Generated with AI" label stay ALWAYS in English (decision 2026-10-09) in non-English-speaking countries?
+    To verify with a lawyer before a third language goes live.
+- **T5 [CORE] P1 wave 3 - Self-serve partner account and Stripe billing.**
+  - Link: DOC-2026-12-11a "BEFORE A PAID PILOT" (own API key, card payment, per-account limits); prices in the decision log (2026-12-11).
+  - Constraints: tax structure to be paid from the USA = Michele's decision by end of January 2027; terms and privacy in English; never commit keys.
+  - Open: Stripe account holder (company not yet set up); prepaid vs monthly invoice.
+
+### [RES] Residential
+- **R1 [RES] P0 wave 1 - English narration and English API page for the HDPhotoHub call of 2027-01-06.**
+  - State: English narration RELEASED (PR 74, 2026-12-14); API page DRAFT in docs/partner-api.md (updated with versions, presentation, agency
+    profile, expiry); demo videos in English exist (off-app demo).
+  - To do: final read of docs/partner-api.md for an external reader (no partner names, no secrets); timings in it from T-V1 (report after 20 jobs:
+    NOT DONE); an English video end to end in the app only if a real US request comes (Michele 2026-12-14).
+- **R2 [RES] P0 wave 1 - Vertical 9:16 format.** ONE implementation shared with H4.
+  - CHANGES the 2026-12-14 decision "portrait POSTPONED": now P0 wave 1.
+  - Requirements: test the crop from landscape clips to 9:16 first (360p test, T-US2, NOT RUN; cost estimate first); review the refusal of partner
+    jobs whose photos are mostly vertical (today: PORTRAIT_REFUSAL_MESSAGE, decision 2026-12-02 choice B -> input_not_suitable).
+  - Constraints: the refusal and a new output format are Relinx-visible (rule 4); texts and the "Generated with AI" label must stay inside the 9:16
+    safe area; one assembly path for every format.
+  - Open: crop of a landscape clip vs clips generated in portrait from portrait photos (Luma cost); which format the partner asks for and how (field
+    in presentation?).
+- **R3 [RES] P0 wave 1 - Relinx: full quality through the API; check the ~30 MB compressed video.**
+  - State: download serves the delivered copy (no re-encode); versions with ?v=N released 2026-12-15; Relinx will send the v4 of Tor di Quinto as
+    they store it (2026-12-15) to compare with ours (31,202,225 bytes); they have no public page yet.
+  - To do: T-RX1 (resolution + SSIM on the last 3 delivered videos, zero cost) and T-RX2 (partner download bytes = final), both NOT RUN; compare
+    Relinx's file; repeat when the video is on their site.
+- **R4 [RES] P1 wave 2 - USA/UK compliance pack**: AI label, an unbranded version for MLS, "no invented geometry" as a quality-control criterion.
+  - Links: decision 2026-10-09 (AI label, white label); QUALITY_CRITERIA.md; risk criteria (provisional) and the snow/specks work.
+  - Open: MLS rules on unbranded video (which MLS, which fields); whether the AI label is required or forbidden on MLS media; how "invented geometry"
+    is measured (today: operator review + provisional risk flags).
+- **R5 [RES] P1 wave 3 - Third-party model like HDPhotoHub** (delivery and billing per single order).
+  - Link: DOC-2026-12-11a (HDPhotoHub model: own account and payment, paid by the photographer per delivery); depends on T5.
+- **R6 [RES] P2 - 3D scene of the Relinx floor plan in the video.** ONLY as a proposal to agree with Relinx; nothing built.
+  - Link: the [R&D] 3D line (the Relinx tour comes after the base service is stable).
+  - Constraint: no custom development without an agreed minimum volume (line rule).
+
+### [HOSP] Hospitality
+- **H1 [HOSP] P0 wave 1 - No-voice format with music and captions, for Zen.** CHECKED 2026-12-16: IT EXISTS.
+  - Released 2026-12-14/15 (presentation options, PR 85): per job voice off, music (5 tracks or automatic by property type), on-screen texts = room
+    names it/en, 4 fonts; in the manual flow from the job page, in the partner API with `presentation`, as agency default.
+  - NOT done: a real voiceless video in production (F78): 0 jobs with voice off in production (checked 2026-12-16). Hospitality texts: room names
+    only today (no "Piscina"/"Colazione"-type labels for hotels): to check on the Zen properties.
+- **H2 [HOSP] P0 wave 1 - Property video from the photos of the website/PMS. Pilot on the 4 Zen properties already chosen.**
+  - Link: ZEN (DOC-2026-12-11a): photos from Zen's website, manual flow; cost about 25-32 USD for the 4 (to confirm per video).
+  - Requirement: check BEFORE generating that each property has at least 5 usable LANDSCAPE photos and 4 environment types (MIN_USABLE_PHOTOS 5,
+    MIN_ENVIRONMENT_TYPES 4; portrait photos are excluded today). Zero-cost check on the uploaded photos.
+  - Constraints: Zen's written ok and the cost estimate before any generation (Michele); room categories are residential (hotel spaces such as
+    reception, restaurant, pool may be classified oddly: to check on the drafts).
+- **H3 [HOSP] P1 wave 2 - Experience videos** (people, outdoors, movement). ONLY a quality test.
+  - Constraint: today's risk criteria exclude photos with people (provisional, 2026-12-10): an experience test needs them; estimate first.
+- **H4 [HOSP] P0 - Vertical 9:16 for social (Reels, TikTok, Stories) = the main hospitality format.** Wave 1 inside the Zen pilot; wave 2 also 16:9
+  for the website and 1:1, generated by the SAME job. SAME implementation as R2.
+  - Open: one job -> three files: delivery and partner API shape (one video_url per format?) = Relinx-visible for residential (rule 4).
+- **H5 [HOSP] P1 - Generic PMS connector, first Krossbooking** (import per property, delivery into the PMS, webhook). Wave 2 the SPEC only, wave 3 the
+  development.
+  - Requirement: one connector shape for every PMS (not a Krossbooking-only path); reuse the partner API (agency = property owner, external_ref =
+    property id, webhook).
+  - Stop criterion: see the decision log (no call by end of January -> other PMS).
+- **H6 [HOSP] P2 wave 3 - Seasonal and promotional variants.**
+- **H7 [HOSP] P2 wave 3 - Narration for tourists in several languages.** Depends on T4.
+
+### [R&D] World model - R&D session only
+This session does not work on these; it records the results Michele passes on (DOC-2026-12-10k).
+- **W1 [R&D] P0 wave 1** - World Labs test on the London apartment by 2027-01-03, ceiling 50 EUR.
+- **W2 [R&D] P1 wave 2, if go** - test on a Zen property and comparison with Picsart on the same photos.
+- **W3 [R&D] P1 wave 3, if go** - pipeline photos -> world -> walkthrough video + navigable viewer.
+- **W4 [R&D] P2** - flag the invented areas; delivery through the API.
+- NO-GO criterion: interiors not presentable to a partner, OR cost per world above about 5 EUR.
+
+### Stop criteria (recorded in the decision log, AUTOMATION_TEST_PLAN.md section 9)
+- Krossbooking: if no call is scheduled by end of January 2027, move to other PMS.
+- Residential: no custom development without an agreed minimum volume.
