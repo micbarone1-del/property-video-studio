@@ -1908,3 +1908,8 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Changes to earlier decisions: vertical 9:16 back to P0 wave 1 (was postponed 2026-12-14); off-disk backup planned for wave 2 (2026-12-11: not until volumes).
 - Checked 2026-12-16 (read only): the Zen format (no voice, music, room-name texts, 4 fonts) EXISTS since 2026-12-14/15; no voiceless video made in production yet.
 - Production unchanged: 57959c2 (released 2026-12-15 21:08 UTC, register 270). Nothing started from this strategy.
+
+## 2026-12-17 (DOC-2026-12-17b) - priority order (Michele) and state check
+- Michele 2026-12-17: base model stability at volume FIRST; no aesthetic work or new features until level 0 (F1-F8) is closed or blocked with a written reason. Section "ORDINE DI PRIORITÀ (17/12)" at the top of backlog.md, pointing to existing items.
+- Checked today (read only): fallback narration 0 of 17 since 2026-11-08 (the "1 in 3" figure is old); T-V1 jobs with phase_log 4 of 20; T-RX1/T-RX2 PASS on one video (register 229), the earlier "NOT RUN" line of 2026-12-15 here was wrong; portrait rule on manual photo changes already done (block 152, 2026-12-03); PREV-6 exists only as a one-line mention (backlog "2026-12-04", cases D, start photo check): moved to F8, first verify whether it still happens on recent jobs.
+- Released today: vertical 9:16 option (PR 92) and pvs-deploy no longer blocked by a held job (PR 93), production 00d6840 (register 275). Relinx 7a6c6ce8 (shop) still held for pronunciation until 2026-12-24; Michele told Relinx it will not be made.

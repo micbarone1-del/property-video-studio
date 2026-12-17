@@ -1731,8 +1731,18 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Test (read only, on the production job files): the new busy check prints nothing (7a6c6ce8 no longer blocks); bash -n OK.
 - To install (Michele, root): sudo install -m 755 /home/pvsdev/property-video-studio/ops/pvs-deploy /usr/local/bin/pvs-deploy
 
+## Block 275 - 2026-12-17 - release of PR 92 (vertical 9:16 option) + PR 93 (pvs-deploy skips held jobs)
+- Michele: PR 93 merged, script installed (sudo install ... ops/pvs-deploy), "ok rilascio". Installed script identical to ops/pvs-deploy (diff empty).
+- sudo pvs-deploy 14:24 UTC: not refused (7a6c6ce8 held, skipped); rollback commit 57959c2; now at 00d6840; py_compile / node --check PASS; health ok; new tracebacks 0.
+- After: 7a6c6ce8 still queued with its pronunciation hold (kept across the restart); /jobs/feb62738/download-vertical answers (no 9:16 copy for that job yet, expected); ui.html served with the new checkbox.
 ## Block 276 - 2026-12-17 - backlog DOC-2026-12-17a (documents only)
 - Michele: put the restart/release handling in the backlog, strategy prioritises; quality and capacity first. Added D1-D6 (release while videos run, hospitality mode, shop and empty-room modes, "[object Object]" error, Opus capacity thresholds) and today's done item. No code.
+
+## Block 277 - 2026-12-17 - priority order (Michele), documents only
+- Michele 2026-12-17: section "ORDINE DI PRIORITÀ (17/12)" at the top of backlog.md (levels 0-3, rule top-down), pointing to existing items, state of each checked with evidence; status.md DOC-2026-12-17b. Diff shown to Michele before the commit.
+- Read-only checks on production (zero cost): fallback narration 0 of 17 since 2026-11-08; jobs with phase_log 4; risk fields on 0db60b92; portrait rule on manual photo changes present (block 152).
+- Correction after Michele's note: PREV-6 exists as a one-line mention in backlog "2026-12-04" (cases D); my search had matched it but the long line was read truncated. Moved to F8 with "verify on recent jobs first".
+- Note: Michele pasted the diff into a root terminal by mistake: every line failed as a shell syntax error or unknown command (output seen), nothing ran.
 
 ## Block 278 - 2026-12-17 - F1: PREV-6 check (read only) and LETTURA for PREV-4 (reason of every rework)
 - PREV-6 (start photo check for cases D), read only on production, zero cost: jobs created since 2026-11-10, clip verdicts with space_matches false or reject = 3, all in test jobs (0fb0ec48 "TEST_batch_redo": grey frame from a synthetic flat orange photo; 748be538 two rejects with matching space). Start photos checked: 140; flat/grey or solid-colour = 6, all synthetic test photos of 0fb0ec48 and 40c5f389 (TEST_batch_redo, 2026-11-10). Real jobs: 0 cases. Conclusion: PREV-6 does not recur on real jobs; proposed to Michele: leave it parked in F8 (no code).
