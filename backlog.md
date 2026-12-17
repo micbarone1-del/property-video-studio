@@ -6,6 +6,68 @@ Items are ordered by priority. Each entry includes scope, decisions already made
 
 ---
 
+## ORDINE DI PRIORITÀ (17/12) - decisione di Michele 2026-12-17 (DOC-2026-12-17b)
+PRIMA la stabilità del modello base a volume, POI il resto. Nessun lavoro estetico o nuova funzionalità finché il livello 0 non è chiuso o bloccato con un motivo scritto.
+Questa sezione RIMANDA alle voci esistenti (sotto, per data) e non le duplica. Stato verificato il 2026-12-17 su status.md, docs/registro.md e, dove indicato, sui file di produzione (sola lettura, costo zero).
+REGOLA: il Code principale lavora dall'alto verso il basso. Se una voce del livello 0 è bloccata (ok di Michele, passo root o spesa) lo scrive e passa alla successiva del livello 0, non al livello 2.
+
+### LIVELLO 0 - FONDAMENTA (in quest'ordine)
+- **F1 Qualità delle clip alla prima generazione.** Voci: DOC-2026-12-11b punto 1; "2026-12-04 - cause dei rifacimenti" (PREV-1, PREV-2, PREV-2b, PREV-4); "2026-12-04 (sera)" (LEARN-SEL-4).
+  - LUMA-ORIGINAL: FATTO (registro 228, rilascio PR 63 del 2026-12-11; l'originale Luma è salvato in luma_original/ di ogni job, visto sul job feb62738 del 2026-12-17).
+  - Rilevatore di neve/puntini: IN CORSO (registro 229: tools/speck_scan.py è un esperimento NON usato dall'app; fermo in attesa di altre clip con puntini segnalate da Michele).
+  - PREV-1, PREV-2, PREV-2b: NON INIZIATO (nessun blocco nel registro). Le prove sono a pagamento: serve una stima e l'ok di Michele.
+  - PREV-6: spostata in F8 (vedi sotto).
+  - LEARN-SEL-4: NON INIZIATO (esiste solo PVS_AUTO_ALT_PHOTO=1; la scelta di un'alternativa "non deep" non è costruita).
+  - PREV-4, motivo di ogni rifacimento salvato: NON INIZIATO (registro, statistica del 2026-12-04: "il motivo del rifacimento manuale non e' salvato").
+  - Collegato: criteri di rischio provvisori nella selezione, IN CORSO (registro 224-226 in produzione; campi risk/risk_score presenti su 0db60b92 del 2026-12-12; verifica scritta sul primo job vero NON fatta).
+- **F2 Narrazione di riserva (T2).** Voci: DOC-2026-12-16a T2; DOC-2026-12-11b punto 4.
+  - Cause: FATTO (registro 229, 2026-12-11): 15 casi, tutti tra il 2026-10-25 e il 2026-11-08, cause = regole della narrazione che rifiutano i blocchi.
+  - Ricontrollo del 2026-12-17 (sola lettura, produzione): dal 2026-11-08 17 narrazioni su 17 "anchored", 0 con timeline_fallback, 0 con narration_script_fallback.
+  - Il dato "1 job su 3" NON è attuale: da allora 0 su 17. Correzione: non serve finché resta 0. Da tenere sotto controllo a ogni nuovo job.
+- **F3 Controlli Relinx T-RX1 e T-RX2.** Voce: "RELINX CHECKS to do (Michele 2026-12-11)".
+  - FATTO su UN solo video (registro 229: 14d49346; T-RX1 risoluzione, blocchetti e nitidezza uguali alle clip entro il 2%; T-RX2 il file consegnato ha lo stesso md5 del finale).
+  - ATTENZIONE: status.md 2026-12-15 dice "T-RX1, T-RX2 NOT RUN", in contrasto con il registro 229.
+  - Manca: lo scaricamento HTTP con una chiave partner; il confronto con il file salvato da Relinx (non ancora ricevuto); la ripetizione sui prossimi video consegnati.
+- **F4 Misure di capacità T-V1..T-V4, poi T1.** Voci: DOC-2026-12-16a T1; DOC-2026-12-11a VOLUME CAPACITY; D6 (DOC-2026-12-17a).
+  - T-V1 tempi per fase: IN CORSO (registro 241: raccolta in produzione dal 2026-12-11; job con phase_log = 4 su 20 necessari per il rapporto, conteggio del 2026-12-17).
+  - T-V2 limiti dei fornitori, T-V3 carico con il simulatore, T-V4 minuti dell'operatore: NON INIZIATO (status 2026-12-15: "NOT RUN").
+  - T1, con i tetti proposti in D6 (stima di Opus del 2026-12-17): NON INIZIATO. Decide Michele.
+- **F5 Operatività: T3 e D1.** Voci: DOC-2026-12-16a T3; DOC-2026-12-11f; DOC-2026-12-17a D1.
+  - systemd: NON INIZIATO (il server gira ancora in screen; passo root).
+  - Backup fuori dal disco: NON INIZIATO. Il backup verificato esiste ma è sullo STESSO disco (registro 238). Questa voce CAMBIA la decisione dell'11/12 ("niente archivio fuori dal server finché non arrivano i volumi"): va prevista prima dei volumi. Destinazione e costo da decidere: prima la stima, poi l'ok di Michele.
+  - Regola di conservazione: IN CORSO. Fatti: routine del disco a livelli (registro 233, PR 67) e scadenza a 30 giorni dei video partner (registro 270). Da fare: i giorni di conservazione dei job manuali e di prova.
+  - D1, rilascio mentre girano i video: NON INIZIATO. Fatto solo un pezzo: un job in attesa della pronuncia non blocca più il rilascio (PR 93, registro 274-275). Il buco della pausa che non ferma l'avvio automatico dei lavori partner è aperto.
+- **F6 Controllo qualità automatico per togliere l'approvazione manuale (voce 11).** Voce: "## 11. Agent-based final video QC".
+  - NON INIZIATO come approvazione automatica (status: "Human review stays until auto-QC is trusted"; l'approvazione è manuale).
+  - Esistono i pezzi: controllo di ogni clip alla prima generazione e registro dei rischi delle scene (scene_risk).
+- **F7 Costo per video: 720p + ingrandimento oppure 1080p.** Voci: registro 212-213; status "EFFECTIVE SETTINGS".
+  - IN CORSO. In produzione oggi c'è PVS_LUMA_RESOLUTION=720p + ingrandimento Topaz (pvs-status del 2026-12-17).
+  - Confronto visivo FATTO su UNA clip (registro 212: 0,30 USD Luma + 0,10 USD Topaz).
+  - Manca: il costo misurato per video completo nelle due modalità e la decisione scritta del predefinito, da cui dipendono i prezzi a fasce.
+- **F8 Difetti noti.** Voci: DOC-2026-12-11b punto 6; DOC-2026-12-03c; DOC-2026-12-17a D5.
+  - Foto duplicata specchiata (PHOTO-MIRROR-DUP, registro 183): NON INIZIATO.
+  - Regola verticale sulle modifiche manuali: FATTO per «Sostituisci foto» e per le foto nuove nei rifacimenti: rifiuto 409 prima di salvare (api_server redo_scenes_batch, "block 152", 2026-12-03). Il primo caricamento manuale decide il formato a maggioranza, per progetto. Da togliere dalla lista dell'11/12.
+  - Avviso di clip mancante (due mail per lo stesso problema): NON INIZIATO (difetto minore, 2026-11-20).
+  - Parole di stanza al plurale e "una delle camere": NON INIZIATO (registro, 2026-12-14: "NOT done, still open (needs his ok on the narration rules)"). Serve l'ok di Michele perché cambia le regole della narrazione (regola assoluta 5).
+  - PREV-6, controllo della foto di partenza per i casi D (scena rotta o posto diverso: 5 su 78 segnalazioni, 4 in job vecchi senza categoria con foto "arancione" o campo grigio; "2026-12-04 - cause dei rifacimenti"): NON INIZIATO, solo un accenno senza requisiti. Prima di tutto va verificato, in sola lettura, se succede ancora nei job recenti; poi si decide se serve.
+  - Errore "[object Object]" (D5): NON INIZIATO.
+  - Salvataggio fallito di _save_job non segnalato: NON INIZIATO (backlog: "OPEN, low priority ... a release can be lost after a restart").
+
+### LIVELLO 1 - IMPEGNI CON DATA (solo il minimo indispensabile)
+- Demo per HDPhotoHub del 2027-01-06 (R1): materiale esistente, nessuna funzionalità nuova. Pagina API in inglese in BOZZA (docs/partner-api.md); narrazione in inglese rilasciata (PR 74).
+- Pilota Zen, H2 e H4 con quanto già esiste: Loft Piazza Vittorio fatto in 16:9 dall'app e in 9:16 a mano, condiviso con Zen il 2026-12-17. L'opzione verticale è rilasciata (PR 92). D2 (modalità ospitalità) resta MANUALE finché il livello 0 non è chiuso.
+
+### LIVELLO 2 - FUNZIONALITÀ (dopo il livello 0)
+H5 (solo la specifica del connettore PMS), R4 conformità USA/UK, T4 multilingua, D2 modalità ospitalità nell'app, D3/D4 locali commerciali e stanze vuote, H3 esperienze, R5, T5, AGENCY-PROFILE (profilo agenzia; pronuncia e impostazioni già rilasciate con la PR 87).
+
+### LIVELLO 3 - ESTETICA (in fondo)
+Font e stili dei testi, font Argesta (licenza da verificare), musica per tipo di immobile, varianti stagionali (H6), formati 16:9 e 1:1 aggiuntivi, scena 3D della pianta (R6).
+
+### FUORI DA QUESTO ORDINE
+Il 3D (world model, W1-W4) lo segue la sessione R&D (/opt/pvs-rnd), che non usa tempo del Code principale.
+
+---
+
 ## 1. Automated URL-scraping for photo selection — HIGH PRIORITY — IN PROGRESS
 
 **Scope:** Given a property listing URL, automatically scrape photos instead of requiring manual upload.
