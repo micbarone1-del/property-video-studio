@@ -133,3 +133,66 @@ def recovery_mark(job):
     flag(job, f"Rework interrotto dal riavvio (scene: {', '.join(ids) or '?'}). "
               "Il video mostrato e' la versione precedente.", "rework_interrupted")
     return ids
+
+
+# 2026-12-17 (PREV-4, register 278): the REASON of every rework, kept in the job (rework_log), so the next statistics of the causes are
+# complete. Codes follow the causes of 2026-12-04 (A-G) plus specks and quality. The ONE list for server and page (ui.html reads it).
+REWORK_REASONS = {
+    "struttura_inventata":    "Porte, finestre o muri inventati ai bordi",
+    "dettagli_cambiati":      "Arredi o oggetti inventati o cambiati",
+    "inquadratura_sbagliata": "La camera si sposta troppo / inquadratura finale sbagliata",
+    "posto_diverso":          "Scena rotta o posto diverso",
+    "persona":                "Persona o figura",
+    "deformazione":           "Deformazioni o sbavature",
+    "scritte":                "Insegne o scritte deformate",
+    "neve_puntini":           "Neve o puntini",
+    "qualita":                "Qualità bassa o sfocata",
+    "altro":                  "Altro",
+}
+REWORK_TRIGGERS = ("manual", "qc_review", "auto_qc", "alt_photo", "audio")
+REWORK_LOG_MAX = 300
+
+
+def _qc_snapshot(qc_results, idx):
+    """The clip's latest QC verdict for scene index idx, reduced to what a cause statistic needs (None when there is none)."""
+    last = None
+    for q in qc_results or []:
+        if isinstance(q, dict) and q.get("scene") == idx and q.get("type", "video") == "video":
+            last = q
+    if not last:
+        return None
+    return {"verdict": last.get("verdict"), "severity": last.get("severity"),
+            "structural_hallucinations": last.get("structural_hallucinations"), "people_detected": last.get("people_detected"),
+            "space_matches": last.get("space_matches"), "issues": [str(x)[:160] for x in (last.get("issues") or [])[:3]]}
+
+
+def log_reasons(job, scene_ids, trigger, reasons=None, now=None):
+    """Appends one rework_log line per scene BEFORE the rework runs (so the verdict that caused it is kept: the rework's own QC
+    overwrites qc_results). reasons = {scene_id: code or {"code", "note"}} from the operator; a QC trigger without one = "qc".
+    Unknown codes are kept as "altro" with the code in the note. Never raises; returns the lines added."""
+    try:
+        if not isinstance(job, dict) or not scene_ids:
+            return []
+        trigger = trigger if trigger in REWORK_TRIGGERS else "manual"
+        reasons = reasons if isinstance(reasons, dict) else {}
+        ids = [str((c or {}).get("scene_id") or "") for c in (job.get("scenes_config") or [])]
+        added = []
+        for sid in scene_ids:
+            r = reasons.get(sid)
+            code, note = (r.get("code"), r.get("note")) if isinstance(r, dict) else (r, None)
+            code = str(code or "").strip()
+            if code and code not in REWORK_REASONS:
+                note, code = (f"{code} {note or ''}".strip(), "altro")
+            if not code:
+                code = "qc" if trigger in ("qc_review", "auto_qc", "alt_photo") else "non_indicato"
+            idx = ids.index(sid) if sid in ids else None
+            added.append({"at": (now or datetime.utcnow()).isoformat(), "scene_id": sid,
+                          "scene": (idx + 1) if idx is not None else None, "trigger": trigger, "reason": code,
+                          "note": (str(note)[:200] if note else None),
+                          "qc": _qc_snapshot(job.get("qc_results"), idx) if idx is not None else None})
+        log = job.setdefault("rework_log", [])
+        log.extend(added)
+        del log[:-REWORK_LOG_MAX]
+        return added
+    except Exception:
+        return []

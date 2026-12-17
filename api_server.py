@@ -2009,6 +2009,12 @@ async def _write_scene_texts(job: dict) -> int:
     return n
 
 
+@app.get("/rework-reasons")
+async def rework_reasons():
+    """2026-12-17 (PREV-4, register 278): the short list of rework reasons the operator picks from (rework_policy.REWORK_REASONS)."""
+    return {"reasons": _rwp.REWORK_REASONS}
+
+
 @app.post("/jobs/{job_id}/presentation")
 async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str = Form(""), captions: bool = Form(False),
                                font: str = Form(""), vertical: bool = Form(False)):
@@ -3919,7 +3925,17 @@ async def approve_job(
         _clear_old_stop(job_id)
         JOBS[job_id]["status"]  = "running"
         JOBS[job_id]["message"] = f"Rework: rigenerazione di {len(redo_scene_ids)} scena/e in corso…"
-        background_tasks.add_task(run_redo_scenes_batch, job_id=job_id, scene_ids=redo_scene_ids)
+        # 2026-12-17 (PREV-4): a redo chosen in the QC review: the reason is the QC verdict (snapshot), or the operator's code by scene index
+        _by_idx = data.get("reasons") if isinstance(data.get("reasons"), dict) else {}
+        _reasons = {}
+        for _k, _v in _by_idx.items():
+            try:
+                _i = int(_k)
+            except Exception:
+                continue
+            if 0 <= _i < len(scenes_config_now) and scenes_config_now[_i].get("scene_id"):
+                _reasons[scenes_config_now[_i]["scene_id"]] = _v
+        background_tasks.add_task(run_redo_scenes_batch, job_id=job_id, scene_ids=redo_scene_ids, trigger="qc_review", reasons=_reasons or None)
     else:
         # All approved — proceed to assembly
         # 2026-07-21 consolidation: was run_assembly(), now the single
@@ -4844,7 +4860,7 @@ async def _park_after_rework_stop(job_id: str, job_dir, result: dict, *, policy:
 
 
 async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
-                    policy: bool, label: str):
+                    policy: bool, label: str, trigger: str = None, reasons: dict = None):
     """2026-10-22 (backlog 75, architecture discipline): the ONE runner behind
     every rework entry point. The per-scene work (voiceover, clip length,
     photo, clip, scene status) is scene_rework.redo_scenes; this adds what only
@@ -4858,6 +4874,8 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
         job = JOBS[job_id]
         job_dir = JOBS_DIR / job_id
         if policy and scene_ids:   # 2026-12-03 (Michele): nothing to redo (a reassembly after a list change) is not a rework round
+            # 2026-12-17 (PREV-4, register 278): the reason of each reworked scene, with the QC verdict as it is BEFORE the rework
+            _rwp.log_reasons(job, scene_ids, trigger or ("manual" if video else "audio"), reasons)
             if video:
                 _rwp.count(job, scene_ids)
             _rwp.begin(job, scene_ids, "video" if video else "audio")
@@ -4928,7 +4946,8 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
                     _rwp.end(JOBS[job_id])
                 _save_job(job_id)
                 if _alt_ids:
-                    await _run_redo(job_id, _alt_ids, video=True, strict=False, policy=policy, label="Rework foto alternativa")
+                    await _run_redo(job_id, _alt_ids, video=True, strict=False, policy=policy, label="Rework foto alternativa",
+                                    trigger="alt_photo")
                     return
             if gate:
                 if policy:
@@ -5814,6 +5833,7 @@ async def redo_scenes_batch(
     new_image_indices: list[str] = Form(default=[]),
     transition_style: str = Form(None),
     force_rework: str = Form(None),
+    rework_reasons: str = Form(None),   # 2026-12-17 (PREV-4): {scene_id: code or {"code","note"}} chosen by the operator; optional
 ):
     """
     Batches multiple scene redos into ONE locked operation with ONE final
@@ -5954,15 +5974,20 @@ async def redo_scenes_batch(
         _release_job_lock(job_id)
         raise
 
-    background_tasks.add_task(run_redo_scenes_batch, job_id=job_id, scene_ids=redo_ids)
+    try:
+        _reasons = json.loads(rework_reasons) if rework_reasons else None
+    except Exception:
+        _reasons = None   # a malformed reason never blocks a rework: logged as "non_indicato"
+    background_tasks.add_task(run_redo_scenes_batch, job_id=job_id, scene_ids=redo_ids, trigger="manual",
+                              reasons=_reasons if isinstance(_reasons, dict) else None)
     return {"job_id": job_id, "status": "running", "scenes_to_redo": redo_ids}
 
 
-async def run_redo_scenes_batch(job_id: str, scene_ids: list):
+async def run_redo_scenes_batch(job_id: str, scene_ids: list, trigger: str = "manual", reasons: dict = None):
     """Regenerates MULTIPLE scenes in one locked operation, then reassembles
     once at the end. See redo_scenes_batch() above for context. Thin wrapper:
     see _run_redo()."""
-    await _run_redo(job_id, scene_ids, video=True, strict=False, policy=True, label="Rework")
+    await _run_redo(job_id, scene_ids, video=True, strict=False, policy=True, label="Rework", trigger=trigger, reasons=reasons)
 
 
 async def run_redo_audio_only(job_id: str, scene_ids: list):
@@ -6365,7 +6390,8 @@ async def run_pipeline(
                 except Exception as e:
                     log.warning(f"[Job {job_id}] Could not record cost before auto rework (non-fatal): {e}")
                 log.info(f"[Job {job_id}] auto rework on measured reject: {_ap['scene_ids']}")
-                await _run_redo(job_id, _ap["scene_ids"], video=True, strict=False, policy=True, label="Rework automatico")
+                await _run_redo(job_id, _ap["scene_ids"], video=True, strict=False, policy=True, label="Rework automatico",
+                                trigger="auto_qc")
                 return
             update(
                 "awaiting_approval", 75,
