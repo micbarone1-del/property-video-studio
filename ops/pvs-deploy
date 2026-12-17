@@ -1,0 +1,41 @@
+#!/bin/bash
+# pvs-deploy (root). The ONLY release path for pvsdev (via sudo), after Michele's ok. No arguments.
+# Refuses with jobs running; notes the rollback commit; pulls main (plain merge); checks the changed files; restarts with start.sh; verifies.
+D=/var/www/property-video-studio; L=/var/log/pvs-deploy.log; PY=$D/venv/bin/python3
+cd "$D" || exit 1
+say() { echo "$*" | tee -a "$L"; }
+say "=== pvs-deploy $(date -u '+%F %T UTC') requested by ${SUDO_USER:-root}"
+BUSY=$($PY - <<'PYX'
+import glob, json
+for f in sorted(glob.glob("jobs/*/job_meta.json")):
+    try: j = json.load(open(f)); s = j.get("status")
+    except Exception: continue
+    if s == "queued" and j.get("pronunciation_hold"): continue   # 2026-12-17 (Michele): waiting for the agency's pronunciation, nothing runs; job_recovery keeps it across a restart
+    if s in ("running", "queued", "processing", "generating", "pending"): print(f.split("/")[1][:8], s)
+PYX
+)
+[ -n "$BUSY" ] && { say "REFUSED: jobs in progress:"; say "$BUSY"; exit 2; }
+[ -n "$(git status --porcelain | grep -v '^??')" ] && { say "REFUSED: local changes to tracked files"; exit 3; }
+RB=$(git rev-parse --short HEAD); say "ROLLBACK commit: $RB"
+git pull --no-rebase https://github.com/micbarone1-del/property-video-studio.git main 2>&1 | tail -3 | tee -a "$L"
+[ "${PIPESTATUS[0]}" = 0 ] || { say "PULL FAILED: not restarted"; exit 4; }
+NEW=$(git rev-parse --short HEAD); say "now at: $NEW"
+[ "$NEW" = "$RB" ] && { say "nothing new: not restarted"; exit 0; }
+CH=$(git diff --name-only "$RB" HEAD); FAIL=0
+for f in $(echo "$CH" | grep '\.py$'); do [ -f "$f" ] && { $PY -m py_compile "$f" && say "PASS py_compile $f" || { say "FAIL py_compile $f"; FAIL=1; }; }; done
+if echo "$CH" | grep -q '^ui.html$'; then
+  $PY - > /tmp/pvs_ui_check.js <<'PYX'
+import re
+print(max(re.findall(r"<script[^>]*>(.*?)</script>", open("ui.html").read(), re.S), key=len))
+PYX
+  node --check /tmp/pvs_ui_check.js && say "PASS node --check ui.html" || { say "FAIL node --check ui.html"; FAIL=1; }
+fi
+[ "$FAIL" = 0 ] || { say "CHECKS FAILED: NOT restarted (old process still running). Code on disk is NEW. Go back: git -C $D reset --hard $RB"; exit 5; }
+N0=$(wc -l < /tmp/property-video.log)
+./start.sh >> "$L" 2>&1
+sleep 6
+H=$(curl -s --max-time 5 localhost:8000/health); T=$(sed -n "$((N0+1)),\$p" /tmp/property-video.log | grep -c Traceback)
+P=$(fuser 8000/tcp 2>/dev/null | awk '{print $1}')
+say "health: $H | process: ${P:-NONE} | new tracebacks: $T"
+{ echo "$H" | grep -q ok && [ -n "$P" ] && [ "$T" = 0 ]; } || { say "RESTART CHECK FAILED. Go back: git -C $D reset --hard $RB, then ./start.sh"; exit 6; }
+say "OK: deployed $RB -> $NEW (return point $RB)"

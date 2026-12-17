@@ -1723,3 +1723,10 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Real-case check (zero cost): the app assembly on the 6 raw clips of job feb62738 (Loft Piazza Vittorio), portrait canvas, texts on: 1080x1920, 27.6 s, texts and the "Generated with AI" label inside the frame (contact sheet checked).
 - Fresh sub-agent review (no context): nothing blocking. Applied: (1) never on a partner job (a second assembly would delay release and webhook, rule 4); (2) UI: the 9:16 link of a job opened earlier never shows on another job; (3) checkbox tooltip says landscape, non-partner only. Not changed, noted: unticking leaves the old _9x16 file on disk (no deletion, not served); on 9:16 the text sits about 210 px from the bottom, where Reels/TikTok buttons may cover it (to place in the safe area with the hospitality mode); clips of an off-ratio size in a landscape job are now cropped instead of stretched (none seen in 300 recent production clips).
 - Not done: release (needs Michele's ok), a test through the fake instance end to end.
+
+## Block 274 - 2026-12-17 - pvs-deploy refused the release of PR 92 because of a job held for pronunciation; fix proposed
+- sudo pvs-deploy at 14:01 UTC: "REFUSED: jobs in progress: 7a6c6ce8 queued". 7a6c6ce8 (Relinx, ACROPOLI) is queued with pronunciation_hold (until 2026-12-24): nothing runs for it. The app already keeps such a job across a restart (job_recovery: "queued" + pronunciation_hold is skipped, block 266); only the deploy script's busy check counted it.
+- Michele: a waiting job must never block anything.
+- Fix: the busy check skips status "queued" with pronunciation_hold. The script is root-owned and was not in the repo: copied to ops/pvs-deploy (identical to /usr/local/bin/pvs-deploy except this line), so it is versioned from now on.
+- Test (read only, on the production job files): the new busy check prints nothing (7a6c6ce8 no longer blocks); bash -n OK.
+- To install (Michele, root): sudo install -m 755 /home/pvsdev/property-video-studio/ops/pvs-deploy /usr/local/bin/pvs-deploy
