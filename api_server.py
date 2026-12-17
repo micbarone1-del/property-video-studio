@@ -4860,7 +4860,7 @@ async def _park_after_rework_stop(job_id: str, job_dir, result: dict, *, policy:
 
 
 async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
-                    policy: bool, label: str, trigger: str = None, reasons: dict = None):
+                    policy: bool, label: str, trigger: str = None, reasons: dict = None, qc_scene_ids: list = None):
     """2026-10-22 (backlog 75, architecture discipline): the ONE runner behind
     every rework entry point. The per-scene work (voiceover, clip length,
     photo, clip, scene status) is scene_rework.redo_scenes; this adds what only
@@ -4875,7 +4875,7 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
         job_dir = JOBS_DIR / job_id
         if policy and scene_ids:   # 2026-12-03 (Michele): nothing to redo (a reassembly after a list change) is not a rework round
             # 2026-12-17 (PREV-4, register 278): the reason of each reworked scene, with the QC verdict as it is BEFORE the rework
-            _rwp.log_reasons(job, scene_ids, trigger or ("manual" if video else "audio"), reasons)
+            _rwp.log_reasons(job, scene_ids, trigger or ("manual" if video else "audio"), reasons, qc_scene_ids=qc_scene_ids)
             if video:
                 _rwp.count(job, scene_ids)
             _rwp.begin(job, scene_ids, "video" if video else "audio")
@@ -5964,6 +5964,7 @@ async def redo_scenes_batch(
             # 2026-12-03 (block 146): the voice must follow the new order of rooms: run_reassemble_only writes it again before assembling
             job["scene_facts"] = _facts_by_ids(job, new_scenes_config)
             job["narration_stale"] = True
+        _qc_ids_before = [str((c or {}).get("scene_id") or "") for c in (job.get("scenes_config") or [])]   # PREV-4 review: qc_results use the OLD order
         job["scenes_config"] = new_scenes_config
         job["total_scenes"]  = len(new_scenes_config)
         _clear_old_stop(job_id)
@@ -5979,15 +5980,16 @@ async def redo_scenes_batch(
     except Exception:
         _reasons = None   # a malformed reason never blocks a rework: logged as "non_indicato"
     background_tasks.add_task(run_redo_scenes_batch, job_id=job_id, scene_ids=redo_ids, trigger="manual",
-                              reasons=_reasons if isinstance(_reasons, dict) else None)
+                              reasons=_reasons if isinstance(_reasons, dict) else None, qc_scene_ids=_qc_ids_before)
     return {"job_id": job_id, "status": "running", "scenes_to_redo": redo_ids}
 
 
-async def run_redo_scenes_batch(job_id: str, scene_ids: list, trigger: str = "manual", reasons: dict = None):
+async def run_redo_scenes_batch(job_id: str, scene_ids: list, trigger: str = "manual", reasons: dict = None, qc_scene_ids: list = None):
     """Regenerates MULTIPLE scenes in one locked operation, then reassembles
     once at the end. See redo_scenes_batch() above for context. Thin wrapper:
     see _run_redo()."""
-    await _run_redo(job_id, scene_ids, video=True, strict=False, policy=True, label="Rework", trigger=trigger, reasons=reasons)
+    await _run_redo(job_id, scene_ids, video=True, strict=False, policy=True, label="Rework", trigger=trigger, reasons=reasons,
+                    qc_scene_ids=qc_scene_ids)
 
 
 async def run_redo_audio_only(job_id: str, scene_ids: list):

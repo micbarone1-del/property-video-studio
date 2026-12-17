@@ -166,16 +166,18 @@ def _qc_snapshot(qc_results, idx):
             "space_matches": last.get("space_matches"), "issues": [str(x)[:160] for x in (last.get("issues") or [])[:3]]}
 
 
-def log_reasons(job, scene_ids, trigger, reasons=None, now=None):
+def log_reasons(job, scene_ids, trigger, reasons=None, now=None, qc_scene_ids=None):
     """Appends one rework_log line per scene BEFORE the rework runs (so the verdict that caused it is kept: the rework's own QC
     overwrites qc_results). reasons = {scene_id: code or {"code", "note"}} from the operator; a QC trigger without one = "qc".
-    Unknown codes are kept as "altro" with the code in the note. Never raises; returns the lines added."""
+    Unknown codes are kept as "altro" with the code in the note. qc_scene_ids = the scene order qc_results refer to when the list was just
+    reordered (review of PREV-4: qc_results keep the OLD positions); default the current order. Never raises; returns the lines added."""
     try:
         if not isinstance(job, dict) or not scene_ids:
             return []
         trigger = trigger if trigger in REWORK_TRIGGERS else "manual"
         reasons = reasons if isinstance(reasons, dict) else {}
         ids = [str((c or {}).get("scene_id") or "") for c in (job.get("scenes_config") or [])]
+        qc_ids = [str(x or "") for x in qc_scene_ids] if isinstance(qc_scene_ids, list) else ids
         added = []
         for sid in scene_ids:
             r = reasons.get(sid)
@@ -186,10 +188,11 @@ def log_reasons(job, scene_ids, trigger, reasons=None, now=None):
             if not code:
                 code = "qc" if trigger in ("qc_review", "auto_qc", "alt_photo") else "non_indicato"
             idx = ids.index(sid) if sid in ids else None
+            qidx = qc_ids.index(sid) if sid in qc_ids else None
             added.append({"at": (now or datetime.utcnow()).isoformat(), "scene_id": sid,
                           "scene": (idx + 1) if idx is not None else None, "trigger": trigger, "reason": code,
                           "note": (str(note)[:200] if note else None),
-                          "qc": _qc_snapshot(job.get("qc_results"), idx) if idx is not None else None})
+                          "qc": _qc_snapshot(job.get("qc_results"), qidx) if qidx is not None else None})
         log = job.setdefault("rework_log", [])
         log.extend(added)
         del log[:-REWORK_LOG_MAX]

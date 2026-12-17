@@ -1176,6 +1176,14 @@ async function loadReworkReasons() {
   try { const r = await authFetch(`${API_BASE}/rework-reasons`); if (r.ok) window._reworkReasons = (await r.json()).reasons || null; } catch (_) {}
 }
 window.addEventListener('load', loadReworkReasons);
+async function ensureReasonSelect(i) {   // review of PREV-4: a panel drawn before the list arrived gets its select when opened
+  try {
+    if (!window._reworkReasons) await loadReworkReasons();
+    const panel = document.getElementById(`rw-panel-${i}`);
+    if (panel && window._reworkReasons && !document.getElementById(`rw-reason-${i}`))
+      panel.insertAdjacentHTML('beforeend', reworkReasonSelect(i, ''));
+  } catch (_) {}
+}
 function reworkReasonSelect(i, chosen) {
   const list = (typeof window !== 'undefined') ? window._reworkReasons : null;
   if (!list) return '';
@@ -2667,7 +2675,7 @@ function saveSceneData() {
       pov_movement: card.querySelector('.sc-pov-movement')?.value || 'walk_in_explore',
       remove_watermark: card.querySelector('.sc-remove-watermark')?.checked || false,
       rework_open:  document.getElementById(`rw-panel-${i}`)?.classList.contains('open') || false,
-      rework_reason: document.getElementById(`rw-reason-${i}`)?.value || prev.rework_reason || '',   // 2026-12-17 (PREV-4)
+      rework_reason: (document.getElementById(`rw-reason-${i}`) ? document.getElementById(`rw-reason-${i}`).value : (prev.rework_reason || '')),   // 2026-12-17 (PREV-4)
     };
   });
 }
@@ -2954,6 +2962,7 @@ function openReworkPanel(i, btn) {
   sceneUserData[i] = sceneUserData[i] || {};
   sceneUserData[i].rework_open = true;
   const panel = document.getElementById(`rw-panel-${i}`);
+  ensureReasonSelect(i);   // 2026-12-17 (PREV-4)
   if (panel) {
     panel.classList.add('open');
     panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2973,6 +2982,7 @@ function toggleRework(i) {
   sceneUserData[i].rework_open = !sceneUserData[i].rework_open;
   const panel = document.getElementById(`rw-panel-${i}`);
   if (panel) panel.classList.toggle('open');
+  if (sceneUserData[i].rework_open) ensureReasonSelect(i);   // 2026-12-17 (PREV-4)
   updateCostEstimate();
 }
 
@@ -3373,7 +3383,7 @@ genBtn.addEventListener('click', async () => {
   if (!confirmPhotoFeedback()) return;
   if (!confirmBelowStandard()) return;
   Object.keys(sceneUserData).forEach(i => {
-    if (sceneUserData[i]) sceneUserData[i].rework_open = false;
+    if (sceneUserData[i]) { sceneUserData[i].rework_open = false; sceneUserData[i].rework_reason = ""; }   // PREV-4 review: a reason is chosen again each time
   });
   completedScenes = [];
   genBtn.disabled    = true;
@@ -3442,8 +3452,9 @@ async function submitRework(reworkScenes) {
     const _cfg = getScenesConfig(), _missing = [];
     reworkScenes.forEach(idx => {
       if (newlyAddedSceneIndices.has(idx) || !document.getElementById(`rw-panel-${idx}`)?.classList.contains('open')) return;
-      const v = document.getElementById(`rw-reason-${idx}`)?.value || (sceneUserData[idx] || {}).rework_reason || '';
-      const sid = _cfg[idx]?.scene_id;
+      const _sel = document.getElementById(`rw-reason-${idx}`);
+      if (!_sel) return;   // review: no field to fill (list not drawn) -> never block the rework; logged as non_indicato
+      const v = _sel.value, sid = _cfg[idx]?.scene_id;
       if (!v) _missing.push(idx + 1); else if (sid) _reasons[sid] = v;
     });
     if (_missing.length) { showError(`Scegli il motivo del rifacimento per la scena ${_missing.join(', ')}.`); return; }
@@ -3518,7 +3529,7 @@ async function submitRework(reworkScenes) {
 
     // Close all rework panels after submission
     reworkScenes.forEach(idx => {
-      if (sceneUserData[idx]) sceneUserData[idx].rework_open = false;
+      if (sceneUserData[idx]) { sceneUserData[idx].rework_open = false; sceneUserData[idx].rework_reason = ""; }   // PREV-4 review: a reason is chosen again each time
     });
 
 
@@ -3582,7 +3593,7 @@ async function submitAudioOnlyRework() {
     const { job_id } = await res.json();
     activeJobId = job_id;
     reworkScenes.forEach(idx => {
-      if (sceneUserData[idx]) sceneUserData[idx].rework_open = false;
+      if (sceneUserData[idx]) { sceneUserData[idx].rework_open = false; sceneUserData[idx].rework_reason = ""; }   // PREV-4 review: a reason is chosen again each time
     });
     btn.textContent = 'Rework audio in corso...';
     startPolling(job_id);
@@ -3883,7 +3894,7 @@ function showResult(jobId, propName, scenes, realSceneCount, ttsFailures) {
   // Without this, stale rework_open=true causes next "Genera video" to redo everything.
   saveSceneData();          // 2026-12-02: keep what is on the cards, THEN close the panels (before, the new drawing read the open panels again)
   Object.keys(sceneUserData).forEach(i => {
-    if (sceneUserData[i]) sceneUserData[i].rework_open = false;
+    if (sceneUserData[i]) { sceneUserData[i].rework_open = false; sceneUserData[i].rework_reason = ""; }   // PREV-4 review: a reason is chosen again each time
   });
   if (scenes && scenes.length) {
     completedScenes = scenes;

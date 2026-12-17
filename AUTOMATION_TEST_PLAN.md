@@ -1317,3 +1317,9 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 | ID | Step | Failure mode | Effect | Cause | S | O | D | RPN | Current control | Action | Status | Plan |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | F89 | Draft | A draft refused while it is starting | Money spent on a refused video, or a refused video delivered | Race with auto start | 5 | 1 | 2 | 10 | Re-check under the job lock (V31) | - | OPEN | - |
+
+## 2026-12-17 - PREV-4: reason of every rework (branch prev4-rework-reason, register 278-279)
+- What changes in a risk area (rework): before each rework round the single runner _run_redo appends job["rework_log"] lines (trigger, reason, note, QC verdict snapshot). No change to rework budget, cost, job states, partner messages, generation.
+- FMEA: failure mode "logging breaks a rework" -> log_reasons catches everything, returns [] (test R8); "page blocks a rework" -> the reason is required only when its field is on the page (review fix); "wrong cause recorded after a reorder" -> QC snapshot from the order qc_results refer to (R9b); "log grows without end" -> last 300 lines (R9).
+- Tests: test_rework_reason.py R1-R15 + R9b ALL PASS; test_scene_rework 77/77; test_rework_safety 0 FAIL; test_rework_stop 0 FAIL; test_auto_rework FAILS 0; test_alt_photo_rework 25/25; test_rework_qc ALL PASS; test_scene_cards.js 0. Fake instance end to end: fake_rework_stop.py 15 PASS / 0 FAIL (twice, before and after the review fixes); a manual rework with reason neve_puntini through POST /redo-batch recorded with its QC snapshot. NOT RUN: a real production rework (first one after the release).
+- Control plan: after release, read rework_log on the first real reworks; the cause statistics (2026-12-04 method) rerun after 30 reworks with reasons.

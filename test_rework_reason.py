@@ -39,6 +39,10 @@ j = job()
 for k in range(rp.REWORK_LOG_MAX + 20):
     rp.log_reasons(j, ["sc_a"], "manual", {"sc_a": "qualita"})
 chk("R9 the log keeps the last REWORK_LOG_MAX lines", len(j["rework_log"]) == rp.REWORK_LOG_MAX)
+j = job(); j["scenes_config"] = [{"scene_id": "sc_b"}, {"scene_id": "sc_a"}, {"scene_id": "sc_c"}]   # sc_b moved first in the same submit
+out = rp.log_reasons(j, ["sc_b"], "manual", {"sc_b": "qualita"}, qc_scene_ids=["sc_a", "sc_b", "sc_c"])
+chk("R9b (review) reordered in the same submit: scene number from the NEW order, QC snapshot from the OLD position", out[0]["scene"] == 1
+    and out[0]["qc"]["verdict"] == "reject", out)
 chk("R10 the reason list covers the 2026-12-04 causes (A-G) plus specks and quality", set(rp.REWORK_REASONS) >= {"struttura_inventata", "dettagli_cambiati",
     "inquadratura_sbagliata", "posto_diverso", "persona", "deformazione", "scritte", "neve_puntini", "qualita", "altro"})
 
@@ -55,6 +59,7 @@ chk("R13 redo-batch takes rework_reasons (optional; malformed never blocks)", "r
 chk("R14 GET /rework-reasons serves the one list", '@app.get("/rework-reasons")' in src and "_rwp.REWORK_REASONS" in src)
 chk("R15 UI: the Rifai panel asks the reason, Genera refuses without it (new/replaced photos excepted), reasons sent",
     "reworkReasonSelect(i, saved.rework_reason)" in ui and "Scegli il motivo del rifacimento per la scena" in ui
-    and "newlyAddedSceneIndices.has(idx) ||" in ui and "fd.append('rework_reasons'" in ui and "rework_reason: document.getElementById(`rw-reason-${i}`)" in ui)
+    and "newlyAddedSceneIndices.has(idx) ||" in ui and "fd.append('rework_reasons'" in ui
+    and "if (!_sel) return;" in ui and "ensureReasonSelect(i);" in ui and 'rework_reason = ""' in ui and "qc_scene_ids=_qc_ids_before" in src and "rework_reason: (document.getElementById(`rw-reason-${i}`)" in ui)
 print("ALL PASS" if ok_all else "SOME FAILED")
 sys.exit(0 if ok_all else 1)
