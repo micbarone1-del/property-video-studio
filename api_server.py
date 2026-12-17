@@ -5517,7 +5517,8 @@ async def run_reassemble_only(job_id: str):
         # 2026-12-17 (block 272, Michele): option "also vertical": the SAME assembly on the same clips, timeline, texts and logo, on a 9:16
         # canvas (each landscape clip centre cropped), then the same audio. Zero cost. A failure here never touches the landscape video.
         job["output_path_vertical"] = None
-        if _pres["vertical"] and job.get("output_format", "landscape") == "landscape":
+        # review (block 272): never on a partner job: the second assembly would delay the partner's release and webhook (rule 4)
+        if _pres["vertical"] and job.get("output_format", "landscape") == "landscape" and not job.get("partner_id"):
             vertical_path = output_path[:-len(".mp4")] + "_9x16.mp4"
             try:
                 update("running", 97, "Versione verticale 9:16…")

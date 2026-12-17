@@ -542,7 +542,7 @@
       <label><input type="checkbox" id="pres-voice" checked onchange="savePresentation()"> Voce</label>
       <label>Musica <select id="pres-music" onchange="savePresentation()"><option value="">Nessuna</option></select></label>
       <label><input type="checkbox" id="pres-captions" onchange="savePresentation()"> Scritte sul video</label>
-      <label title="Crea anche una copia 9:16 ritagliando le clip orizzontali (nessun costo)"><input type="checkbox" id="pres-vertical" onchange="savePresentation()"> Anche verticale 9:16</label>
+      <label title="Crea anche una copia 9:16 ritagliando le clip orizzontali (nessun costo). Solo per video orizzontali e non per i lavori dei partner."><input type="checkbox" id="pres-vertical" onchange="savePresentation()"> Anche verticale 9:16</label>
       <label>Carattere <select id="pres-font" onchange="savePresentation()"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option></select></label>
       <span id="pres-msg" style="color:var(--muted)"></span>
     </div>
@@ -3872,7 +3872,7 @@ function showResult(jobId, propName, scenes, realSceneCount, ttsFailures) {
     dv.style.display = 'none'; delete dv.dataset.media;
     (async () => { try {
       const r = await authFetch(`${API_BASE}/jobs/${jobId}`); const j = r && r.ok ? await r.json() : null;
-      if (!j || !j.has_vertical) return;
+      if (!j || !j.has_vertical || (typeof currentJobId !== 'undefined' && currentJobId && currentJobId !== jobId)) return;   // review: another job opened meanwhile
       dv.dataset.media = `/jobs/${jobId}/download-vertical`;
       dv.download = `${propName.replace(/\s+/g,'_')}_${jobId}_9x16.mp4`;
       dv.style.display = '';

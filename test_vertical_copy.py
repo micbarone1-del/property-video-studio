@@ -50,8 +50,8 @@ re_seg = src[src.index("# 2026-12-17 (block 272, Michele): option \"also vertica
 chk("V6 reassembly: the SAME assemble_property_video with output_format portrait, same clips / targets / texts / logo, then the same audio step",
     "assemble_property_video," in re_seg and 'output_format="portrait"' in re_seg and "scene_target_secs=_targets" in re_seg
     and "logo_path=_logo_path" in re_seg and "_overlay_narration_audio, vertical_path" in re_seg)
-chk("V7 only for landscape jobs with the option on; a failure is caught (landscape untouched) and the operator told; the field cleared each time",
-    '_pres["vertical"] and job.get("output_format", "landscape") == "landscape"' in re_seg and "except Exception as e:" in re_seg
+chk("V7 only for landscape NON-partner jobs with the option on (review: no delay for the partner); a failure is caught (landscape untouched) and the operator told; the field cleared each time",
+    '_pres["vertical"] and job.get("output_format", "landscape") == "landscape" and not job.get("partner_id")' in re_seg and "except Exception as e:" in re_seg
     and "_notify_operator" in re_seg and re_seg.index('job["output_path_vertical"] = None') < re_seg.index("if _pres[\"vertical\"]"))
 mp = re.search(r'_MEDIA_PATH = re.compile\(r"(.+?)"\)', src).group(1)
 chk("V8 temporary links open /download-vertical too", re.fullmatch(mp, "/jobs/ab12/download-vertical") and re.fullmatch(mp, "/jobs/ab12/download"))
@@ -61,6 +61,6 @@ chk("V9 one download code for both files; job info hides the path and says has_v
 chk("V10 partner delivery not touched (delivered copy = output_path)", "output_path_vertical" not in src[src.index("async def download_video_for_partner"):src.index("async def download_video_for_partner") + 3000])
 chk("V11 UI: checkbox saved and shown; 9:16 download link only when the job has it",
     'id="pres-vertical"' in ui and "fd.append('vertical'" in ui and "pres-vertical').checked = !!p.vertical" in ui
-    and 'id="download-vertical-link"' in ui and "j.has_vertical" in ui)
+    and 'id="download-vertical-link"' in ui and "j.has_vertical" in ui and "currentJobId !== jobId" in ui)
 print("ALL PASS" if ok_all else "SOME FAILED")
 sys.exit(0 if ok_all else 1)
