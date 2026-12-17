@@ -542,6 +542,7 @@
       <label><input type="checkbox" id="pres-voice" checked onchange="savePresentation()"> Voce</label>
       <label>Musica <select id="pres-music" onchange="savePresentation()"><option value="">Nessuna</option></select></label>
       <label><input type="checkbox" id="pres-captions" onchange="savePresentation()"> Scritte sul video</label>
+      <label title="Crea anche una copia 9:16 ritagliando le clip orizzontali (nessun costo)"><input type="checkbox" id="pres-vertical" onchange="savePresentation()"> Anche verticale 9:16</label>
       <label>Carattere <select id="pres-font" onchange="savePresentation()"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option></select></label>
       <span id="pres-msg" style="color:var(--muted)"></span>
     </div>
@@ -595,6 +596,7 @@
       <video id="video-preview" controls preload="metadata"></video>
       <div id="video-preview-info" style="font-size:.72rem;color:var(--muted);margin:6px 0"></div>
       <a class="btn-download" id="download-link" href="#">⬇ Download MP4</a>
+      <a class="btn-download" id="download-vertical-link" href="#" style="display:none;margin-left:8px">⬇ Download 9:16</a>
       <div id="actual-cost" style="margin-top:16px"></div>
       <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn-primary" style="font-size:.8rem;padding:8px 16px;background:var(--muted)"
@@ -1143,6 +1145,7 @@ function showPresentation(job) {
   document.getElementById('pres-music').value = p.music || '';
   document.getElementById('pres-captions').checked = !!(p.captions || (job && job.show_captions));
   document.getElementById('pres-font').value = p.font || 'moderno';   // 2026-12-15 (block 264)
+  document.getElementById('pres-vertical').checked = !!p.vertical;   // 2026-12-17 (block 272)
   document.getElementById('pres-msg').textContent = '';
 }
 async function savePresentation() {
@@ -1152,6 +1155,7 @@ async function savePresentation() {
   const fd = new FormData();
   fd.append('voice', voice); fd.append('music', music); fd.append('captions', document.getElementById('pres-captions').checked);
   fd.append('font', document.getElementById('pres-font').value);
+  fd.append('vertical', document.getElementById('pres-vertical').checked);   // 2026-12-17 (block 272)
   try {
     const r = await authFetch(`${API_BASE}/jobs/${currentJobId}/presentation`, { method: 'POST', body: fd });
     if (!r.ok) { let d = `Errore ${r.status}`; try { d = (await r.json()).detail || d; } catch(_) {} msg.textContent = d; return; }
@@ -3863,6 +3867,16 @@ function showResult(jobId, propName, scenes, realSceneCount, ttsFailures) {
   dl.dataset.media = `/jobs/${jobId}/download`;
   showVideoInfo(jobId, 'video-preview-info');
   document.getElementById('download-link').download = `${propName.replace(/\s+/g,'_')}_${jobId}.mp4`;
+  // 2026-12-17 (block 272): the 9:16 copy, when the job has one (GET /jobs/{id} -> has_vertical)
+  { const dv = document.getElementById('download-vertical-link');
+    dv.style.display = 'none'; delete dv.dataset.media;
+    (async () => { try {
+      const r = await authFetch(`${API_BASE}/jobs/${jobId}`); const j = r && r.ok ? await r.json() : null;
+      if (!j || !j.has_vertical) return;
+      dv.dataset.media = `/jobs/${jobId}/download-vertical`;
+      dv.download = `${propName.replace(/\s+/g,'_')}_${jobId}_9x16.mp4`;
+      dv.style.display = '';
+    } catch (_) {} })(); }
   document.getElementById('actual-cost').innerHTML = '';
   const scenesCount = realSceneCount != null ? realSceneCount : (scenes && scenes.length ? scenes.length : (completedScenes.length || '?'));
   document.getElementById('job-id-display').innerHTML =

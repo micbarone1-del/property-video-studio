@@ -19,9 +19,9 @@ ns = {"os": os, "log": logging.getLogger("t")}
 exec(compile(seg, "api_server_segment", "exec"), ns)
 
 # --- choice logic
-chk("P1 no job setting = today's video: voice, no music, no texts", ns["_job_presentation"]({}) == {"voice": True, "music": None, "captions": False, "font": "moderno"})
+chk("P1 no job setting = today's video: voice, no music, no texts", ns["_job_presentation"]({}) == {"voice": True, "music": None, "captions": False, "font": "moderno", "vertical": False})
 chk("P2 the old show_captions flag still turns the texts on", ns["_job_presentation"]({"show_captions": True})["captions"] is True)
-chk("P3 voice off + a track + texts", ns["_job_presentation"]({"presentation": {"voice": False, "music": "piano", "captions": True}}) == {"voice": False, "music": "piano", "captions": True, "font": "moderno"})
+chk("P3 voice off + a track + texts", ns["_job_presentation"]({"presentation": {"voice": False, "music": "piano", "captions": True}}) == {"voice": False, "music": "piano", "captions": True, "font": "moderno", "vertical": False})
 chk("P4 'none' / '' / False music = no music", all(ns["_job_presentation"]({"presentation": {"music": m}})["music"] is None for m in ("none", "", False, None)))
 chk("P5 no tracks in the folder -> no music path, no error", ns["_music_tracks"]() == [] and ns["_music_path"]("auto") is None)
 def tone(path, secs, freq):
