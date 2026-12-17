@@ -554,6 +554,16 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
                     audio_segments.append((ac, timeline_cursor + SCENE_AUDIO_LEAD_SECS))
 
             if clip.size != (TARGET_W, TARGET_H):
+                # 2026-12-17 (block 272): a clip of another shape (the 9:16 copy of a landscape job) is CENTRE CROPPED to the canvas shape,
+                # never stretched; a clip already in the canvas shape is only resized, as before.
+                _cw, _ch = clip.size
+                if abs(_cw / _ch - TARGET_W / TARGET_H) > 0.01:
+                    if _cw / _ch > TARGET_W / TARGET_H:
+                        _nw = int(round(_ch * TARGET_W / TARGET_H)) // 2 * 2
+                        clip = clip.cropped(x_center=_cw / 2, width=_nw)
+                    else:
+                        _nh = int(round(_cw * TARGET_H / TARGET_W)) // 2 * 2
+                        clip = clip.cropped(y_center=_ch / 2, height=_nh)
                 clip = clip.resized((TARGET_W, TARGET_H))
             # Burn caption text onto clip if provided
             scene_caption = str(scene.get("caption", "")).strip() if scene else ""

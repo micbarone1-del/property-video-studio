@@ -70,7 +70,7 @@ def _check_access(request: Request) -> bool:
 # the pages ask for new links (media_links.js), nothing is stored and no setting is needed.
 MEDIA_LINK_SECS = 3600
 _MEDIA_LINK_SECRET = secrets.token_bytes(32)
-_MEDIA_PATH = re.compile(r"/jobs/[A-Za-z0-9_-]{1,64}/(?:download|preview|image/[0-9]{1,4}|clip/[0-9]{1,4}(?:/preview)?)")
+_MEDIA_PATH = re.compile(r"/jobs/[A-Za-z0-9_-]{1,64}/(?:download(?:-vertical)?|preview|image/[0-9]{1,4}|clip/[0-9]{1,4}(?:/preview)?)")
 
 
 def _media_signature(path: str, exp: str) -> str:
@@ -348,7 +348,8 @@ def _job_presentation(job: dict) -> dict:
     return {"voice": pr.get("voice", True) is not False,
             "music": (str(music) if music not in (None, False, "", "none") else None),
             "captions": bool(pr.get("captions")) if isinstance(job.get("presentation"), dict) else bool(job.get("show_captions")),
-            "font": _caption_font_key(pr.get("font"))}   # 2026-12-15 (block 264)
+            "font": _caption_font_key(pr.get("font")),   # 2026-12-15 (block 264)
+            "vertical": bool(pr.get("vertical"))}   # 2026-12-17 (block 272): also a 9:16 copy (crop of the landscape clips); job level only
 
 
 def _caption_font_key(value) -> str:
@@ -2010,7 +2011,7 @@ async def _write_scene_texts(job: dict) -> int:
 
 @app.post("/jobs/{job_id}/presentation")
 async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str = Form(""), captions: bool = Form(False),
-                               font: str = Form("")):
+                               font: str = Form(""), vertical: bool = Form(False)):
     """2026-12-14 (block 253): saves the presentation of a job (voice, music track or none, on-screen texts). It takes effect at the next
     assembly ("Genera video" on a finished video = reassembly, no new clips); saving while the job works is harmless (only the assembly reads it)."""
     if job_id not in JOBS:
@@ -2039,7 +2040,7 @@ async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str
         if warning:
             captions = False
     job["presentation"] = {"voice": bool(voice), "music": (None if not m or m.lower() == "none" else m), "captions": bool(captions),
-                           "font": _caption_font_key(font)}
+                           "font": _caption_font_key(font), "vertical": bool(vertical)}   # block 272: vertical = also a 9:16 copy
     _save_job(job_id)
     log.info(f"[Job {job_id}] presentation set: {job['presentation']}")
     return {"job_id": job_id, "presentation": _job_presentation(job), "warning": warning,
@@ -3454,6 +3455,8 @@ def get_job(job_id: str):
         raise HTTPException(status_code=404, detail="Job not found")
     job = JOBS[job_id].copy()
     job.pop("output_path", None)
+    _v = job.pop("output_path_vertical", None)   # 2026-12-17 (block 272): the page only needs to know the 9:16 copy exists
+    job["has_vertical"] = bool(_v and Path(_v).exists())
     # 2026-10-15 (Patch A): which clips came from fal.ai instead of the direct Luma API,
     # read from the per-clip sidecars; read-only, no job state is changed.
     try:
@@ -3761,15 +3764,28 @@ def _review_list_by_ids(awaiting, old_cfg: list, new_cfg: list) -> dict:
 
 @app.get("/jobs/{job_id}/download")
 async def download_job(job_id: str, request: Request):
+    return _serve_job_video(job_id, request, "output_path", "_video.mp4")
+
+
+@app.get("/jobs/{job_id}/download-vertical")
+async def download_job_vertical(job_id: str, request: Request):
+    """2026-12-17 (block 272): the 9:16 copy of the video (presentation option "vertical"), same rules as /download."""
+    return _serve_job_video(job_id, request, "output_path_vertical", "_video_9x16.mp4")
+
+
+def _serve_job_video(job_id: str, request: Request, field: str, suffix: str):
+    """The one download of a job's video file (job[field]), with range support. Block 272: shared by /download and /download-vertical."""
     if job_id not in JOBS:
         raise HTTPException(status_code=404, detail="Job not found")
     job = JOBS[job_id]
     if job["status"] not in ["done"]:
         raise HTTPException(status_code=400, detail=f"Job not ready (status: {job['status']})")
-    output_path = job.get("output_path")
+    output_path = job.get(field)
+    if field != "output_path" and not output_path:
+        raise HTTPException(status_code=404, detail="Nessuna versione verticale per questo video")
     if not output_path or not Path(output_path).exists():
         raise HTTPException(status_code=500, detail="Output file missing")
-    filename = f"{job.get('property_name','property').replace(' ','_')}_video.mp4"
+    filename = f"{job.get('property_name','property').replace(' ','_')}{suffix}"
 
 
     file_size = Path(output_path).stat().st_size
@@ -5498,6 +5514,36 @@ async def run_reassemble_only(job_id: str):
             await asyncio.to_thread(_overlay_narration_audio, output_path, narration_path, job.get("transition_style", "fade"), _music)
             log.info(f"[Job {job_id}] Audio applied: narration {narration_path}, music {_music}")
 
+        # 2026-12-17 (block 272, Michele): option "also vertical": the SAME assembly on the same clips, timeline, texts and logo, on a 9:16
+        # canvas (each landscape clip centre cropped), then the same audio. Zero cost. A failure here never touches the landscape video.
+        job["output_path_vertical"] = None
+        # review (block 272): never on a partner job: the second assembly would delay the partner's release and webhook (rule 4)
+        if _pres["vertical"] and job.get("output_format", "landscape") == "landscape" and not job.get("partner_id"):
+            vertical_path = output_path[:-len(".mp4")] + "_9x16.mp4"
+            try:
+                update("running", 97, "Versione verticale 9:16…")
+                ok_v = await asyncio.to_thread(
+                    assemble_property_video,
+                    scenes_config=scenes_config, video_clip_paths=clip_paths, audio_paths=audio_paths, image_paths=clip_paths,
+                    output_path=vertical_path, property_name=job.get("property_name", "Property"),
+                    transition_style=job.get("transition_style", "fade"), output_format="portrait", logo_path=_logo_path,
+                    show_captions=_pres["captions"], caption_font=_pres["font"], scene_target_secs=_targets,
+                )
+                if not ok_v:
+                    raise RuntimeError("assemblaggio 9:16 fallito")
+                if narration_path or _music or not _pres["voice"]:
+                    await asyncio.to_thread(_overlay_narration_audio, vertical_path, narration_path, job.get("transition_style", "fade"), _music)
+                job["output_path_vertical"] = vertical_path
+                log.info(f"[Job {job_id}] Vertical 9:16 copy made: {vertical_path}")
+            except Exception as e:
+                log.warning(f"[Job {job_id}] vertical 9:16 copy NOT made ({e}): the landscape video is unchanged", exc_info=True)
+                try:
+                    await _notify_operator(job_id, "Vertical copy failed",
+                        subject=f"Versione 9:16 non creata: {job.get('property_name') or job_id}",
+                        body_html=f"<p>La versione verticale non è stata creata ({str(e)[:200]}). Il video orizzontale è pronto.</p><p>Job ID: {job_id}</p>",
+                        push_message=f"9:16 non creato: {job.get('property_name') or job_id}", tags=["warning"])
+                except Exception as e2:
+                    log.warning(f"[Job {job_id}] vertical-failure notification failed (non-fatal): {e2}")
 
         job["output_path"] = output_path
         if _has_delivered_copy(job) and job.get("released"):
