@@ -1730,3 +1730,8 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Fix: the busy check skips status "queued" with pronunciation_hold. The script is root-owned and was not in the repo: copied to ops/pvs-deploy (identical to /usr/local/bin/pvs-deploy except this line), so it is versioned from now on.
 - Test (read only, on the production job files): the new busy check prints nothing (7a6c6ce8 no longer blocks); bash -n OK.
 - To install (Michele, root): sudo install -m 755 /home/pvsdev/property-video-studio/ops/pvs-deploy /usr/local/bin/pvs-deploy
+
+## Block 275 - 2026-12-17 - release of PR 92 (vertical 9:16 option) + PR 93 (pvs-deploy skips held jobs)
+- Michele: PR 93 merged, script installed (sudo install ... ops/pvs-deploy), "ok rilascio". Installed script identical to ops/pvs-deploy (diff empty).
+- sudo pvs-deploy 14:24 UTC: not refused (7a6c6ce8 held, skipped); rollback commit 57959c2; now at 00d6840; py_compile / node --check PASS; health ok; new tracebacks 0.
+- After: 7a6c6ce8 still queued with its pronunciation hold (kept across the restart); /jobs/feb62738/download-vertical answers (no 9:16 copy for that job yet, expected); ui.html served with the new checkbox.
