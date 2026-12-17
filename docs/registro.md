@@ -1730,3 +1730,6 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Fix: the busy check skips status "queued" with pronunciation_hold. The script is root-owned and was not in the repo: copied to ops/pvs-deploy (identical to /usr/local/bin/pvs-deploy except this line), so it is versioned from now on.
 - Test (read only, on the production job files): the new busy check prints nothing (7a6c6ce8 no longer blocks); bash -n OK.
 - To install (Michele, root): sudo install -m 755 /home/pvsdev/property-video-studio/ops/pvs-deploy /usr/local/bin/pvs-deploy
+
+## Block 276 - 2026-12-17 - backlog DOC-2026-12-17a (documents only)
+- Michele: put the restart/release handling in the backlog, strategy prioritises; quality and capacity first. Added D1-D6 (release while videos run, hospitality mode, shop and empty-room modes, "[object Object]" error, Opus capacity thresholds) and today's done item. No code.
