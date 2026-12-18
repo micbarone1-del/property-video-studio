@@ -9,7 +9,7 @@ from moviepy import AudioFileClip, VideoFileClip, ImageClip, CompositeAudioClip
 
 # PIL-based caption overlay (no ImageMagick required)
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter
     import numpy as np
     _PIL_AVAILABLE = True
 except ImportError:
@@ -25,8 +25,19 @@ CAPTION_FONTS = {
     "elegante": ("Raleway.ttf", "Medium", 1.0),
     "anni20": ("JosefinSans.ttf", "SemiBold", 1.1),
     "classico": ("PlayfairDisplay.ttf", "Medium", 1.05),
+    "sottile": ("Inter-Light.ttf", "Light", 0.85),   # 2026-12-18 (block 286, Michele): the thin font of the London 9:16 video; an OPTION
 }
 DEFAULT_CAPTION_FONT = "moderno"
+
+# 2026-12-18 (block 286, Michele): the 9:16 copy shows texts and the agency logo with a smooth fade in / fade out (the London video):
+# texts centred low, no dark band; the agency logo centred at the start and at the end instead of the corner. Landscape unchanged.
+VERTICAL_FADE_SECS = 1.0      # length of every fade in / fade out of a text or of the logo
+VERTICAL_RISE = 0.01          # the text rises by this share of the height while it fades in
+
+
+def _smootherstep(x):
+    x = min(max(float(x), 0.0), 1.0)
+    return x * x * x * (x * (x * 6 - 15) + 10)
 
 
 def _caption_font(size, font_key=DEFAULT_CAPTION_FONT):
@@ -73,13 +84,164 @@ def _caption_overlay(w, h, caption_text, font_key=DEFAULT_CAPTION_FONT):
     return overlay
 
 
-def _burn_caption(clip, caption_text, font_size=None, font_key=DEFAULT_CAPTION_FONT):
+def _caption_overlay_vertical(w, h, caption_text, font_key=DEFAULT_CAPTION_FONT):
+    """2026-12-18 (block 286): the caption layer of the 9:16 copy: centred low, no dark band, soft shadow; the thin font in spaced capitals.
+    None if there is nothing to draw."""
+    text = " ".join(str(caption_text or "").split())
+    if not text:
+        return None
+    spaced = font_key == "sottile"
+    if spaced:
+        text = text.upper()
+    size = max(16, int(h * (0.017 if spaced else 0.024)))
+    font = _caption_font(size, font_key)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    track = size * 0.28 if spaced else 0
+
+    def width(f):
+        return sum(draw.textlength(c, font=f) for c in text) + track * (len(text) - 1) if spaced else draw.textlength(text, font=f)
+    max_w = int(w * 0.86)
+    while size > 16 and width(font) > max_w:   # a long text gets smaller, never cut
+        size -= 2
+        font = _caption_font(size, font_key)
+        track = size * 0.28 if spaced else 0
+    y = int(h * 0.86)
+    if spaced:
+        x = w / 2 - width(font) / 2
+        for c in text:
+            draw.text((x, y), c, font=font, fill=(248, 250, 252, 250), anchor="lm")
+            x += draw.textlength(c, font=font) + track
+    else:
+        draw.text((w / 2, y), text, font=font, fill=(248, 250, 252, 250), anchor="mm")
+    alpha = np.array(overlay)[:, :, 3]
+    shadow = Image.fromarray((alpha * 0.45).astype("uint8")).filter(ImageFilter.GaussianBlur(max(2, size // 4)))
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.putalpha(shadow)
+    out.alpha_composite(overlay)
+    return out
+
+
+def _fade_alpha(t, start, end, hold_to_end=False):
+    """Opacity of a fading element shown from start to end (seconds): smooth fade in, smooth fade out (none when hold_to_end)."""
+    if t < start or t > end:
+        return 0.0
+    a = _smootherstep((t - start) / VERTICAL_FADE_SECS)
+    if not hold_to_end:
+        a = min(a, _smootherstep((end - t) / VERTICAL_FADE_SECS))
+    return a
+
+
+def _blend_region(frame, rgb, alpha, x, y, a):
+    """Blend an RGBA patch (rgb 0-255 float, alpha 0-1 float) at (x, y) with opacity a; only the patch region is touched."""
+    h, w = alpha.shape[:2]
+    out = frame.copy()
+    reg = out[y:y + h, x:x + w].astype("float32")
+    al = alpha * a
+    out[y:y + h, x:x + w] = (rgb * al + reg * (1 - al)).astype("uint8")
+    return out
+
+
+def _vertical_title_and_logo(final, W, H, logo_path, property_name, font_key=DEFAULT_CAPTION_FONT):
+    """2026-12-18 (block 286, Michele): the 9:16 copy shows the AGENCY logo (none if the agency has none) centred with the property name
+    under it at the start (fade in / fade out), and the logo alone at the end (fade in, it stays to the last frame). Never raises."""
+    try:
+        logo = None
+        if logo_path and os.path.exists(str(logo_path)):
+            logo = Image.open(str(logo_path)).convert("RGBA")
+            bb = logo.getbbox()
+            if bb:
+                logo = logo.crop(bb)
+            lw = int(W * 0.42)
+            lh = int(logo.height * lw / logo.width)
+            if lh > int(H * 0.12):
+                lh = int(H * 0.12)
+                lw = max(1, int(logo.width * lh / logo.height))
+            logo = logo.resize((lw, lh), Image.LANCZOS)
+        name = " ".join(str(property_name or "").split())
+        if name.lower() == "property":   # the default when a job has no name: not shown
+            name = ""
+
+        def layer(with_name):
+            parts_h = (logo.height if logo else 0)
+            size = max(16, int(H * 0.026))
+            font = _caption_font(size, font_key)
+            d = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+            text = name if with_name else ""
+            while text and size > 16 and d.textlength(text, font=font) > W * 0.86:
+                size -= 2
+                font = _caption_font(size, font_key)
+            gap = int(size * 0.9) if (text and logo) else 0
+            th = int(size * 1.4) if text else 0
+            if not logo and not text:
+                return None
+            pad = max(12, int(H * 0.012))
+            img = Image.new("RGBA", (W, parts_h + gap + th + 2 * pad), (0, 0, 0, 0))
+            if logo:
+                img.alpha_composite(logo, ((W - logo.width) // 2, pad))
+            if text:
+                ImageDraw.Draw(img).text((W / 2, pad + parts_h + gap + th / 2), text, font=font, fill=(248, 250, 252, 250), anchor="mm")
+            sh = Image.fromarray((np.array(img)[:, :, 3] * 0.35).astype("uint8")).filter(ImageFilter.GaussianBlur(pad // 2))
+            out = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            out.putalpha(sh)
+            out.alpha_composite(img)
+            arr = np.array(out).astype("float32")
+            return arr[:, :, :3], arr[:, :, 3:4] / 255.0
+
+        intro, outro = layer(True), (layer(False) if logo else None)
+        if intro is None:
+            return final
+        dur = final.duration
+        t_in = (0.3, min(3.4, dur * 0.3))
+        t_out = (max(t_in[1] + 0.5, dur - 3.0), dur)
+        y_of = lambda lay: int(H * 0.40) - lay[0].shape[0] // 2
+
+        def _apply(get_frame, t):
+            frame = get_frame(t)
+            a = _fade_alpha(t, *t_in)
+            if a > 0:
+                return _blend_region(frame, intro[0], intro[1], 0, y_of(intro), a)
+            if outro is not None:
+                a = _fade_alpha(t, *t_out, hold_to_end=True)
+                if a > 0:
+                    return _blend_region(frame, outro[0], outro[1], 0, y_of(outro), a)
+            return frame
+        return final.transform(_apply)
+    except Exception as e:
+        print(f"[Assemble] 9:16 title/logo failed, continuing without it: {e}")
+        return final
+
+
+def _burn_caption(clip, caption_text, font_size=None, font_key=DEFAULT_CAPTION_FONT, vertical=False):
     """Burn the scene's on-screen text into a MoviePy clip (PIL, no ImageMagick). Keeps fps/size/duration/audio.
     font_size is ignored since 2026-12-14 (the size follows the video height); kept for old callers."""
     if not caption_text or not _PIL_AVAILABLE:
         return clip
     try:
         w, h = clip.size
+        if vertical:
+            # 2026-12-18 (block 286): the 9:16 copy: the text fades in after the scene's crossfade and fades out before the next one
+            overlay = _caption_overlay_vertical(w, h, caption_text, font_key)
+            if overlay is None:
+                return clip
+            rise = int(h * VERTICAL_RISE)
+            bb = overlay.getbbox()
+            if not bb:
+                return clip
+            y0, y1 = max(0, bb[1] - rise - 2), min(h, bb[3] + 2)   # only the text rows (and the rise) are blended
+            arr = np.array(overlay.crop((0, y0, w, y1))).astype("float32")
+            rgb, alpha = arr[:, :, :3], arr[:, :, 3:4] / 255.0
+            start, end = 0.35, max(0.4, clip.duration - 0.35)
+
+            def _fade_caption(get_frame, t):
+                frame = get_frame(t)
+                a = _fade_alpha(t, start, end)
+                if a <= 0:
+                    return frame
+                dy = int(round((1 - _smootherstep((t - start) / VERTICAL_FADE_SECS)) * rise))
+                r, al = (np.roll(rgb, dy, axis=0), np.roll(alpha, dy, axis=0)) if dy else (rgb, alpha)
+                return _blend_region(frame, r, al, 0, y0, a)
+            return clip.transform(_fade_caption)
         overlay = _caption_overlay(w, h, caption_text, font_key)
         if overlay is None:
             return clip
@@ -569,7 +731,7 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
             scene_caption = str(scene.get("caption", "")).strip() if scene else ""
             # 2026-10-08: captions OFF by default; text stays stored on the scene, only the burn-in is gated here.
             if show_captions and scene_caption:
-                clip = _burn_caption(clip, scene_caption, font_key=caption_font)
+                clip = _burn_caption(clip, scene_caption, font_key=caption_font, vertical=(output_format == "portrait"))
             # Add 1s tail on last scene — prevents audio cutting at final frame
             if i == len(clips) - 1:
                 clip = clip.with_duration(clip.duration + 1.0)
@@ -635,7 +797,10 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
         import numpy as np
         from PIL import Image as _PILImage
 
-        if logo_path and os.path.exists(logo_path):
+        if output_format == "portrait":
+            # 2026-12-18 (block 286, Michele): the 9:16 copy: agency logo + property name centred at the start, logo at the end, with fades
+            final = _vertical_title_and_logo(final, TARGET_W, TARGET_H, logo_path, property_name, caption_font)
+        elif logo_path and os.path.exists(logo_path):
             try:
                 logo_img = _PILImage.open(logo_path).convert("RGBA")
                 # Normalize for visual consistency: crop to the logo's actual

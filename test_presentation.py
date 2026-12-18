@@ -213,9 +213,9 @@ chk("P48 UI: the job's track stays selectable when the list lacks it (never save
 
 # ── P51-P57 (block 264): texts = room names; font of the texts ──
 ovs = {k: va._caption_overlay(1920, 1080, "Soggiorno", k) for k in va.CAPTION_FONTS}
-chk("P51 each of the 4 fonts draws the text, with its own shape (moderno / elegante / anni20 / classico)",
-    set(va.CAPTION_FONTS) == {"moderno", "elegante", "anni20", "classico"} and all(o is not None for o in ovs.values())
-    and len({o.tobytes() for o in ovs.values()}) == 4 and va.DEFAULT_CAPTION_FONT == "moderno"
+chk("P51 each of the 5 fonts draws the text, with its own shape (moderno / elegante / anni20 / classico / sottile, block 286)",
+    set(va.CAPTION_FONTS) == {"moderno", "elegante", "anni20", "classico", "sottile"} and all(o is not None for o in ovs.values())
+    and len({o.tobytes() for o in ovs.values()}) == 5 and va.DEFAULT_CAPTION_FONT == "moderno"
     and all(os.path.exists("assets/fonts/" + f[0].replace(".ttf", "-OFL.txt")) for f in va.CAPTION_FONTS.values()))
 chk("P52 an unknown font draws with moderno (never fails)", va._caption_overlay(1920, 1080, "Soggiorno", "comic").tobytes() == ovs["moderno"].tobytes())
 FK = ns["_caption_font_key"]
