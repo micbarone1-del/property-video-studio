@@ -16,6 +16,7 @@ VS12 the operator cannot save "sottile" as the default of a partner (Relinx) age
 VS13 a NATIVE portrait job (no vertical_style: manual / URL / partner) keeps the old style: corner logo, no centred logo
 VS14 the operator cannot put "sottile" on a Relinx job
 VS15 only the 9:16 copy call passes vertical_style=True
+VS16 the name under the logo: capital initials for names in capitals / lower case, mixed names kept; long names on two lines broken at a comma or " - "
 """
 import os, sys, types, logging, tempfile, subprocess, json, shutil
 from pathlib import Path
@@ -108,7 +109,7 @@ okn = va.assemble_property_video(scenes, [str(c1), str(c2)], [None, None], [str(
 chk("VS9 portrait without agency logo: no logo", okn and all(red(frame(outn, t)) == 0 for t in (1.8, dur(outn) - 0.05)))
 
 def name_px(f):   # white text rows just under the logo band
-    reg = f[int(1920 * 0.44):int(1920 * 0.50), 200:880]
+    reg = f[int(1920 * 0.40):int(1920 * 0.48), 200:880]
     return int((reg.min(axis=2) > 150).sum())
 chk("VS10 portrait: the property name under the start logo, not at the end", ok and name_px(fl[0]) > 100 and name_px(fl[2]) == 0, (name_px(fl[0]), name_px(fl[2])) if ok else "")
 outd = tmp / "d.mp4"
@@ -133,6 +134,15 @@ jp = jp[:jp.index('job["presentation"] = {')]
 chk("VS14 a Relinx job cannot get the sottile font", 'job.get("partner_id") and _caption_font_key(font) not in PARTNER_CAPTION_FONTS' in jp)
 chk("VS15 only the 9:16 copy passes vertical_style=True", src.count("vertical_style=True") == 1
     and src.index("vertical_style=True") > src.index('output_path=vertical_path'))
+
+from PIL import ImageFont
+dn = va._display_name
+d = ImageDraw.Draw(Image.new("RGBA", (1, 1))); fnt = va._caption_font(42, "moderno")
+chk("VS16 display name and line breaks",
+    dn("via teleuda 55, Roma") == "Via Teleuda 55, Roma" and dn("VILLA O VILLETTA ALBANO LAZIALE") == "Villa o Villetta Albano Laziale"
+    and dn("Duplex loft in a converted 1899 schoolhouse") == "Duplex loft in a converted 1899 schoolhouse" and dn("Property") == ""
+    and va._wrap_lines(d, "Via Madonna degli Angeli 9 P, Albano Laziale", fnt, 864) == ["Via Madonna degli Angeli 9 P,", "Albano Laziale"]
+    and va._wrap_lines(d, "Palazzo Donarelli Ricci - Appartamento Unico nel Cuore di Roma", fnt, 864) == ["Palazzo Donarelli Ricci", "Appartamento Unico nel Cuore di Roma"])
 
 shutil.rmtree(str(tmp), ignore_errors=True)
 print("ALL PASS" if ok_all else "SOME FAIL")
