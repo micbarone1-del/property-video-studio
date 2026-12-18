@@ -707,6 +707,7 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
         print(f"[Assemble] transition_style={transition_style!r}, clips={len(clips)}, output={output_path}")
         final.write_videofile(
             str(output_path),
+            temp_audiofile_path=os.path.dirname(os.path.abspath(str(output_path))),   # 2026-12-18 (block 284): MoviePy's temp audio in the JOB folder, not the server cwd
             fps=FPS,
             codec="libx264",
             audio_codec="aac",

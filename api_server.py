@@ -512,6 +512,7 @@ def _overlay_narration_audio(video_path: str, narration_path, transition_style: 
     tmp_output = video_path + ".narration_tmp.mp4"
     final.write_videofile(
         tmp_output,
+        temp_audiofile_path=os.path.dirname(os.path.abspath(tmp_output)),   # 2026-12-18 (block 284): MoviePy's temp audio in the JOB folder, not the server cwd
         codec="libx264",
         audio_codec="aac",
         audio_bitrate="128k",

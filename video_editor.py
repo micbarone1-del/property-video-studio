@@ -365,7 +365,7 @@ class VideoCompositor:
 
     def render(self, output_path, fps=24):
         final_video = CompositeVideoClip(self.elements, size=self.base_clip.size)
-        final_video.write_videofile(output_path, fps=fps, codec='libx264', audio_codec='aac', threads=1)
+        final_video.write_videofile(output_path, temp_audiofile_path=os.path.dirname(os.path.abspath(output_path)), fps=fps, codec='libx264', audio_codec='aac', threads=1)
 
 # --- New Story Sequencer ---
 class StorySequencer:
@@ -680,6 +680,7 @@ class StorySequencer:
         print(f"Rendering full story to {output_path} (Duration: {total_duration:.2f}s)...")
         final_movie.write_videofile(
             output_path, 
+            temp_audiofile_path=os.path.dirname(os.path.abspath(output_path)),   # 2026-12-18 (block 284): not the server cwd
             fps=fps, 
             codec='libx264', 
             audio_codec='aac',
