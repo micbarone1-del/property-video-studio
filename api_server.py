@@ -2036,6 +2036,9 @@ async def set_job_presentation(job_id: str, voice: bool = Form(True), music: str
     m = (music or "").strip()
     if m and m.lower() not in ("none", "auto") and m not in _music_tracks():
         raise HTTPException(status_code=400, detail=f"Brano sconosciuto: {m}")
+    if job.get("partner_id") and _caption_font_key(font) not in PARTNER_CAPTION_FONTS:
+        # 2026-12-18 (block 287, Opus review): a Relinx video keeps the fonts agreed with Relinx
+        raise HTTPException(status_code=400, detail="Carattere non disponibile per i video Relinx: scegli Moderno, Elegante, Anni '20 o Classico")
     if voice and not job.get("narration_path") and job.get("narration_mode") == "none":
         raise HTTPException(status_code=400, detail="Questa bozza è stata creata senza voce: non c'è una narrazione da usare.")
     warning = None
@@ -5555,6 +5558,7 @@ async def run_reassemble_only(job_id: str):
                     output_path=vertical_path, property_name=job.get("property_name", "Property"),
                     transition_style=job.get("transition_style", "fade"), output_format="portrait", logo_path=_logo_path,
                     show_captions=_pres["captions"], caption_font=_pres["font"], scene_target_secs=_targets,
+                    vertical_style=True,   # 2026-12-18 (block 287): the new 9:16 style only on this copy
                 )
                 if not ok_v:
                     raise RuntimeError("assemblaggio 9:16 fallito")

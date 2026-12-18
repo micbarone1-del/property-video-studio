@@ -142,6 +142,53 @@ def _blend_region(frame, rgb, alpha, x, y, a):
     return out
 
 
+_SMALL_WORDS = {"di", "del", "della", "delle", "dei", "degli", "dello", "da", "dal", "dalla", "in", "nel", "nella", "a", "al", "alla", "ai",
+                "e", "ed", "o", "con", "su", "per", "tra", "fra", "of", "the", "and", "in", "on", "at", "to"}
+
+
+def _display_name(property_name):
+    """The property name as shown under the logo: spaces normalised; a name written ALL in capitals, all in lower case or starting in
+    lower case gets capital initials (small words lower case); a name already written properly is left as it is; "Property" = nothing."""
+    name = " ".join(str(property_name or "").split())
+    if name.lower() == "property":
+        return ""
+    letters = [c for c in name if c.isalpha()]
+    if letters and (all(c.isupper() for c in letters) or all(c.islower() for c in letters) or name[:1].islower()):   # also "via teleuda 55, Roma"
+        words = name.lower().split(" ")
+        name = " ".join(w if (i > 0 and w in _SMALL_WORDS) else w[:1].upper() + w[1:] for i, w in enumerate(words))
+    return name
+
+
+def _wrap_lines(draw, text, font, max_w):
+    """The title under the logo on one line, else two: broken after a comma or at " - " when there is one and both parts fit, else at
+    the space that makes the two lines most even; never cuts a word. More than two lines only when two are not enough (caller shrinks)."""
+    if draw.textlength(text, font=font) <= max_w:
+        return [text]
+    for sep, keep in ((", ", ","), (" - ", "")):
+        if sep in text:
+            a, b = text.split(sep, 1)
+            a = a + keep
+            if draw.textlength(a, font=font) <= max_w and draw.textlength(b, font=font) <= max_w:
+                return [a, b]
+    words = text.split(" ")
+    best = None
+    for k in range(1, len(words)):
+        a, b = " ".join(words[:k]), " ".join(words[k:])
+        wa, wb = draw.textlength(a, font=font), draw.textlength(b, font=font)
+        if wa <= max_w and wb <= max_w and (best is None or max(wa, wb) < best[0]):
+            best = (max(wa, wb), [a, b])
+    if best:
+        return best[1]
+    lines, cur = [], ""
+    for w in words:
+        t = (cur + " " + w).strip()
+        if cur and draw.textlength(t, font=font) > max_w:
+            lines.append(cur); cur = w
+        else:
+            cur = t
+    return lines + ([cur] if cur else [])
+
+
 def _vertical_title_and_logo(final, W, H, logo_path, property_name, font_key=DEFAULT_CAPTION_FONT):
     """2026-12-18 (block 286, Michele): the 9:16 copy shows the AGENCY logo (none if the agency has none) centred with the property name
     under it at the start (fade in / fade out), and the logo alone at the end (fade in, it stays to the last frame). Never raises."""
@@ -152,35 +199,37 @@ def _vertical_title_and_logo(final, W, H, logo_path, property_name, font_key=DEF
             bb = logo.getbbox()
             if bb:
                 logo = logo.crop(bb)
-            lw = int(W * 0.42)
+            lw = int(W * 0.28)   # Michele 2026-12-18: 0.42 was too big
             lh = int(logo.height * lw / logo.width)
-            if lh > int(H * 0.12):
-                lh = int(H * 0.12)
+            if lh > int(H * 0.08):
+                lh = int(H * 0.08)
                 lw = max(1, int(logo.width * lh / logo.height))
             logo = logo.resize((lw, lh), Image.LANCZOS)
-        name = " ".join(str(property_name or "").split())
-        if name.lower() == "property":   # the default when a job has no name: not shown
-            name = ""
+        name = _display_name(property_name)
 
         def layer(with_name):
             parts_h = (logo.height if logo else 0)
-            size = max(16, int(H * 0.026))
+            size = max(16, int(H * 0.022))
             font = _caption_font(size, font_key)
             d = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
             text = name if with_name else ""
-            while text and size > 16 and d.textlength(text, font=font) > W * 0.86:
+            lines = _wrap_lines(d, text, font, W * 0.80) if text else []
+            while len(lines) > 2 and size > 16:   # a long name goes on two lines; smaller only if two lines are not enough
                 size -= 2
                 font = _caption_font(size, font_key)
-            gap = int(size * 0.9) if (text and logo) else 0
-            th = int(size * 1.4) if text else 0
-            if not logo and not text:
+                lines = _wrap_lines(d, text, font, W * 0.80)
+            lines = lines[:2]
+            line_h = int(size * 1.35)
+            gap = int(size * 1.7) if (lines and logo) else 0   # Michele 2026-12-18: the name a little lower under the logo
+            th = line_h * len(lines)
+            if not logo and not lines:
                 return None
             pad = max(12, int(H * 0.012))
             img = Image.new("RGBA", (W, parts_h + gap + th + 2 * pad), (0, 0, 0, 0))
             if logo:
                 img.alpha_composite(logo, ((W - logo.width) // 2, pad))
-            if text:
-                ImageDraw.Draw(img).text((W / 2, pad + parts_h + gap + th / 2), text, font=font, fill=(248, 250, 252, 250), anchor="mm")
+            for k, ln in enumerate(lines):
+                ImageDraw.Draw(img).text((W / 2, pad + parts_h + gap + line_h * k + line_h / 2), ln, font=font, fill=(248, 250, 252, 250), anchor="mm")
             sh = Image.fromarray((np.array(img)[:, :, 3] * 0.35).astype("uint8")).filter(ImageFilter.GaussianBlur(pad // 2))
             out = Image.new("RGBA", img.size, (0, 0, 0, 0))
             out.putalpha(sh)
@@ -634,7 +683,7 @@ def final_video_encode_args() -> dict:
     return {"bitrate": "4000k"}
 
 
-def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_paths, output_path, property_name, transition_style="fade", output_format="landscape", logo_path=None, show_captions=False, scene_target_secs=None, caption_font=DEFAULT_CAPTION_FONT):
+def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_paths, output_path, property_name, transition_style="fade", output_format="landscape", logo_path=None, show_captions=False, scene_target_secs=None, caption_font=DEFAULT_CAPTION_FONT, vertical_style=False):
     """Assembles the final property video with the selected transition style.
     Supports: cut, fade, slide_left, slide_right.
 
@@ -642,6 +691,9 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
     is the length each clip must have ON THE TIMELINE (cross-fade overlap included), decided from the measured voice by
     scene_timing.plan_from_anchors. The clip is sped up or slowed down to that length (speed = real length / target); nothing
     is cut. None = every clip keeps its own length (all other jobs, unchanged).
+
+    2026-12-18 (block 287, Opus review): vertical_style=True ONLY for the 9:16 copy of a landscape job: texts and agency logo fade, property
+    name under the start logo. A native portrait job (manual / URL / partner) keeps the old style.
     """
     try:
         from moviepy import (
@@ -731,7 +783,7 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
             scene_caption = str(scene.get("caption", "")).strip() if scene else ""
             # 2026-10-08: captions OFF by default; text stays stored on the scene, only the burn-in is gated here.
             if show_captions and scene_caption:
-                clip = _burn_caption(clip, scene_caption, font_key=caption_font, vertical=(output_format == "portrait"))
+                clip = _burn_caption(clip, scene_caption, font_key=caption_font, vertical=(vertical_style and output_format == "portrait"))
             # Add 1s tail on last scene — prevents audio cutting at final frame
             if i == len(clips) - 1:
                 clip = clip.with_duration(clip.duration + 1.0)
@@ -797,7 +849,7 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
         import numpy as np
         from PIL import Image as _PILImage
 
-        if output_format == "portrait":
+        if vertical_style and output_format == "portrait":
             # 2026-12-18 (block 286, Michele): the 9:16 copy: agency logo + property name centred at the start, logo at the end, with fades
             final = _vertical_title_and_logo(final, TARGET_W, TARGET_H, logo_path, property_name, caption_font)
         elif logo_path and os.path.exists(logo_path):
