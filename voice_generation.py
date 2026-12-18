@@ -370,8 +370,12 @@ def generate_speech(
             audio_bytes = response.content
 
         # 5. Save Audio to Temp File
-        temp_path = f"temp_{os.path.basename(output_path)}"
-        with open(temp_path, 'wb') as f:
+        # 2026-12-18 (block 283, T-V3 n=50): the temp file was "temp_<name>" in the SERVER's folder, the same name for every job
+        # ("temp_sentence_001.mp3"): two narrations built together deleted / renamed each other's file and the job failed
+        # ("TTS measurement failed on initial narration"). Now a unique file next to the output.
+        import tempfile
+        _fd, temp_path = tempfile.mkstemp(prefix="temp_", suffix=".mp3", dir=os.path.dirname(os.path.abspath(output_path)))
+        with os.fdopen(_fd, 'wb') as f:
             f.write(audio_bytes)
 
         # 6. Apply Noise Gate
