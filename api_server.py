@@ -352,6 +352,11 @@ def _job_presentation(job: dict) -> dict:
             "vertical": bool(pr.get("vertical"))}   # 2026-12-17 (block 272): also a 9:16 copy (crop of the landscape clips); job level only
 
 
+# 2026-12-18 (block 286): the fonts a PARTNER can choose (profile font_options and the presentation check) stay the 4 agreed with Relinx;
+# a font added for the operator ("sottile") reaches the partner list only after Relinx agrees (Relinx-visible change).
+PARTNER_CAPTION_FONTS = ("anni20", "classico", "elegante", "moderno")
+
+
 def _caption_font_key(value) -> str:
     """The font of the texts: one of video_assembly.CAPTION_FONTS (moderno / elegante / anni20 / classico); anything else = moderno."""
     import video_assembly
@@ -392,9 +397,8 @@ def _partner_presentation_error(raw):
             return f"presentation.{k} must be true or false"
     if "music" in raw and not (raw["music"] is None or isinstance(raw["music"], (bool, str))):
         return "presentation.music must be true, false, null or a track name"
-    if "font" in raw and _caption_font_key(raw["font"]) != str(raw["font"] or "").strip().lower():
-        import video_assembly
-        return f"presentation.font must be one of {sorted(video_assembly.CAPTION_FONTS)}"
+    if "font" in raw and str(raw["font"] or "").strip().lower() not in PARTNER_CAPTION_FONTS:
+        return f"presentation.font must be one of {sorted(PARTNER_CAPTION_FONTS)}"
     why = _presentation_problem(_normalise_presentation(raw))
     if why == "unknown_track":
         return f"presentation.music: unknown track; available: {_music_tracks()}"
@@ -625,6 +629,9 @@ async def set_agency_presentation_ep(agency_id: str, voice: bool = Form(True), m
     m = (music or '').strip()
     pres = {'voice': bool(voice), 'music': (None if not m or m.lower() == 'none' else m), 'captions': bool(captions),
             'font': _caption_font_key(font)}   # 2026-12-15 (block 264)
+    if cost_model.get_agency(agency_id).get('partner_id') and pres['font'] not in PARTNER_CAPTION_FONTS:
+        # 2026-12-18 (block 286, review): a partner agency keeps the fonts agreed with Relinx (its profile shows defaults.font)
+        raise HTTPException(status_code=400, detail="Carattere non disponibile per le agenzie Relinx: scegli Moderno, Elegante, Anni '20 o Classico")
     why = _presentation_problem(pres)
     if why == 'unknown_track':
         raise HTTPException(status_code=400, detail=f'Brano sconosciuto: {m}')
@@ -5271,7 +5278,7 @@ def _agency_profile_payload(a: dict, agency_external_id: str) -> dict:
         "defaults": {"voice": pres["voice"], "music": pres["music"] or False, "captions": pres["captions"], "font": pres["font"]},
         "music_options": [False, "auto"] + tracks,
         "music_previews": {t: f"https://api.propertyvideostudioai.com/v1/music/{t}" for t in tracks},
-        "font_options": sorted(video_assembly.CAPTION_FONTS),
+        "font_options": sorted(PARTNER_CAPTION_FONTS),   # block 286: the partner list, not every operator font
     }
 
 

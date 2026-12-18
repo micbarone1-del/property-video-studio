@@ -543,7 +543,7 @@
       <label>Musica <select id="pres-music" onchange="savePresentation()"><option value="">Nessuna</option></select></label>
       <label><input type="checkbox" id="pres-captions" onchange="savePresentation()"> Scritte sul video</label>
       <label title="Crea anche una copia 9:16 ritagliando le clip orizzontali (nessun costo). Solo per video orizzontali e non per i lavori dei partner."><input type="checkbox" id="pres-vertical" onchange="savePresentation()"> Anche verticale 9:16</label>
-      <label>Carattere <select id="pres-font" onchange="savePresentation()"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option></select></label>
+      <label>Carattere <select id="pres-font" onchange="savePresentation()"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option><option value="sottile">Sottile</option></select></label>
       <span id="pres-msg" style="color:var(--muted)"></span>
     </div>
     <button class="btn-primary" id="generate-btn" disabled>Generate Video</button>
@@ -1906,7 +1906,7 @@ function renderCostReport(ent, agencies, jobs, salesData, investmentData) {
       <label><input type="checkbox" id="agpres-voice" checked> Voce</label>
       <label>Musica <select id="agpres-music"><option value="">Nessuna</option><option value="auto">Automatica (tipo di immobile)</option>${musicOpts}</select></label>
       <label><input type="checkbox" id="agpres-captions"> Scritte</label>
-      <label>Carattere <select id="agpres-font"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option></select></label>
+      <label>Carattere <select id="agpres-font"><option value="moderno">Moderno</option><option value="elegante">Elegante</option><option value="anni20">Anni '20</option><option value="classico">Classico</option><option value="sottile">Sottile</option></select></label>
       <button class="lib-btn" onclick="saveAgencyPresentation(false)">Predefinito agenzia</button>
       <button class="lib-btn" onclick="saveAgencyPresentation(true)">Ripristina</button>
       <span id="agpres-msg" style="color:var(--muted)"></span>
