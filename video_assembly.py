@@ -634,7 +634,7 @@ def final_video_encode_args() -> dict:
     return {"bitrate": "4000k"}
 
 
-def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_paths, output_path, property_name, transition_style="fade", output_format="landscape", logo_path=None, show_captions=False, scene_target_secs=None, caption_font=DEFAULT_CAPTION_FONT):
+def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_paths, output_path, property_name, transition_style="fade", output_format="landscape", logo_path=None, show_captions=False, scene_target_secs=None, caption_font=DEFAULT_CAPTION_FONT, vertical_style=False):
     """Assembles the final property video with the selected transition style.
     Supports: cut, fade, slide_left, slide_right.
 
@@ -642,6 +642,9 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
     is the length each clip must have ON THE TIMELINE (cross-fade overlap included), decided from the measured voice by
     scene_timing.plan_from_anchors. The clip is sped up or slowed down to that length (speed = real length / target); nothing
     is cut. None = every clip keeps its own length (all other jobs, unchanged).
+
+    2026-12-18 (block 287, Opus review): vertical_style=True ONLY for the 9:16 copy of a landscape job: texts and agency logo fade, property
+    name under the start logo. A native portrait job (manual / URL / partner) keeps the old style.
     """
     try:
         from moviepy import (
@@ -731,7 +734,7 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
             scene_caption = str(scene.get("caption", "")).strip() if scene else ""
             # 2026-10-08: captions OFF by default; text stays stored on the scene, only the burn-in is gated here.
             if show_captions and scene_caption:
-                clip = _burn_caption(clip, scene_caption, font_key=caption_font, vertical=(output_format == "portrait"))
+                clip = _burn_caption(clip, scene_caption, font_key=caption_font, vertical=(vertical_style and output_format == "portrait"))
             # Add 1s tail on last scene — prevents audio cutting at final frame
             if i == len(clips) - 1:
                 clip = clip.with_duration(clip.duration + 1.0)
@@ -797,7 +800,7 @@ def assemble_property_video(scenes_config, video_clip_paths, audio_paths, image_
         import numpy as np
         from PIL import Image as _PILImage
 
-        if output_format == "portrait":
+        if vertical_style and output_format == "portrait":
             # 2026-12-18 (block 286, Michele): the 9:16 copy: agency logo + property name centred at the start, logo at the end, with fades
             final = _vertical_title_and_logo(final, TARGET_W, TARGET_H, logo_path, property_name, caption_font)
         elif logo_path and os.path.exists(logo_path):
