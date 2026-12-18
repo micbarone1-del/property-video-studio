@@ -220,7 +220,7 @@ def _vertical_title_and_logo(final, W, H, logo_path, property_name, font_key=DEF
                 lines = _wrap_lines(d, text, font, W * 0.80)
             lines = lines[:2]
             line_h = int(size * 1.35)
-            gap = int(size * 0.9) if (lines and logo) else 0
+            gap = int(size * 1.7) if (lines and logo) else 0   # Michele 2026-12-18: the name a little lower under the logo
             th = line_h * len(lines)
             if not logo and not lines:
                 return None
