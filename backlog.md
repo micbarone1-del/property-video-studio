@@ -2039,3 +2039,9 @@ This session does not work on these; it records the results Michele passes on (D
 - **D5 [CORE] Manual upload error shown as "[object Object]".** A 422 from POST /jobs/ (photos not received, iPad Chrome from a zip folder, 2026-12-17 09:24) shows the raw list. Show "foto non ricevute" and the field names.
 - **D6 [CORE] Capacity thresholds (Opus 2026-12-17, opinion, Michele decides):** server cap 50 EUR/day with alert at 50 % (today 100); per partner from wave 2 Relinx 30/300 EUR, HOSP 15/80 EUR (day/month); agency limit 5-10/day (today 20). Part of T1.
 - **Done today:** vertical 9:16 option (PR 92, released 14:24 UTC, register 272-275): job level, not for partner jobs; first real 9:16 (Loft) made by hand and shared with Zen.
+
+<!-- DOC-2026-12-19a -->
+### 2026-12-19 - T-V2 results and two items to prioritise (register 290)
+- **F4 / T-V2 done (provider limits measured, ~1.6 USD).** Luma: max 4 generations at once on this account, plus a request-rate limit (429 "Rate limit exceeded"); Claude, Google voice and Topaz: no refusal up to 8 / 8 / 4 together. Today production stays under the Luma limit (scenes one after the other, at most 2 jobs at once).
+- **NEW F4-L1 (proposal, not built): Luma 429 = wait and retry, plus a shared cap of 4 Luma generations in flight.** Today a 429 makes the scene fail at once (no retry, fal fallback off). Needed BEFORE raising PVS_AUTO_START_MAX_ACTIVE above 2 or running many reworks together. Touches the generation path: LETTURA, fake test, review; Michele decides.
+- **D3/D4 (commercial premises, empty rooms) - Michele 2026-12-19: important, "ci perdiamo una bella fetta di annunci relinx".** Data: about 15% of Relinx requests refused at intake (10 of 67 as not suitable + the shop 7a6c6ce8). Next step: classify those refused listings by looking at their photos (shop / office / empty rooms / too few photos), then the proposal to Relinx (rule 4). Priority to be set by Michele with strategy.
