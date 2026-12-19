@@ -1,7 +1,7 @@
 """2026-12-19 (F4-L1, register 291): Luma direct waits for a free slot (at most LUMA_MAX_IN_FLIGHT generations in this process) and retries a
 429 create answer (Luma's concurrent / rate limit, not billed) after a wait. Fake HTTP, no network, no key, no cost.
 Q1 two 429 then accepted: the clip is collected, 3 create calls, waits 15 s and 30 s
-Q2 always 429: no clip, 5 create calls (1 + 4 retries), clear message "HTTP 429 (limite Luma, ritentato 4 volte)", no lost-generation note
+Q2 always 429: no clip, 6 create calls (1 + 5 retries), clear message "HTTP 429 (limite Luma, ritentato 5 volte)", no lost-generation note
 Q3 402 (credits) and 422 (bad input): no retry, one create call, same notes as before
 Q4 10 generations started together: never more than 4 in flight at the same time; all 10 collected
 Q5 no free slot within the wait: no create call at all, clear message
@@ -54,9 +54,9 @@ check("Q1 two 429 then accepted: clip collected, 3 creates, waits 15 + 30 s", ur
 
 c = setup([429] * 10)
 url = vg._generate_luma_direct("http://x/i.jpg", "p", 5)
-check("Q2 always 429: no clip, 1 + 4 creates, clear message, no lost note",
-      url is None and c["post"] == 5 and "HTTP 429 (limite Luma, ritentato 4 volte)" in (vg._LUMA_STATE.direct_error or "")
-      and not vg._LUMA_STATE.lost_generation and [s for s in sleeps if s >= 15] == [15, 30, 45, 60], (c["post"], vg._LUMA_STATE.direct_error, sleeps))
+check("Q2 always 429: no clip, 1 + 5 creates, clear message, no lost note",
+      url is None and c["post"] == 6 and "HTTP 429 (limite Luma, ritentato 5 volte)" in (vg._LUMA_STATE.direct_error or "")
+      and not vg._LUMA_STATE.lost_generation and [s for s in sleeps if s >= 15] == [15, 30, 60, 90, 120], (c["post"], vg._LUMA_STATE.direct_error, sleeps))
 
 c = setup([402]); url = vg._generate_luma_direct("http://x/i.jpg", "p", 5)
 ok402 = url is None and c["post"] == 1 and "402" in (vg._LUMA_STATE.direct_error or "")
@@ -124,7 +124,8 @@ def post10(url, **kw):
 for k in ("direct_error", "lost_generation", "bad_input"): setattr(vg._LUMA_STATE, k, None)
 vg.requests.post = post10
 url = vg._generate_luma_direct("http://x/i.jpg", "p", 5)
-check("Q10 a 429 naming a generation id is not sent again", url is None and len(calls10) == 1)
+check("Q10 a 429 naming a generation id is not sent again and is counted as maybe billed", url is None and len(calls10) == 1
+      and (vg._LUMA_STATE.lost_generation or {}).get("reason") == "429_with_id_maybe_billed" and "con id" in (vg._LUMA_STATE.direct_error or ""))
 
 src = open("video_generation.py", encoding="utf-8").read()
 c = setup([201]); vg._generate_luma_direct("http://x/i.jpg", "PROMPT", 5, aspect_ratio="9:21", end_frame_url="http://x/e.jpg", resolution="720p")

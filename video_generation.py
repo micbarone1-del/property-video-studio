@@ -765,9 +765,9 @@ try:
 except ValueError:
     LUMA_MAX_IN_FLIGHT = 4
     log.warning(f"[VideoGen] PVS_LUMA_MAX_IN_FLIGHT={os.environ.get('PVS_LUMA_MAX_IN_FLIGHT')!r} is not a whole number: using 4")
-# review: 20 min wait + ~2.5 min retries + 15 min poll stays under the 45 min "stuck job" alert (maintenance_scheduler.STUCK_JOB_MINUTES)
+# review: 20 min wait + ~5 min retries + 15 min poll stays under the 45 min "stuck job" alert (maintenance_scheduler.STUCK_JOB_MINUTES)
 LUMA_SLOT_MAX_WAIT_SECS = 1200
-LUMA_429_BACKOFF_SECS = (15, 30, 45, 60)
+LUMA_429_BACKOFF_SECS = (15, 30, 60, 90, 120)   # Opus review: ~5 min, longer than one generation of another process on the same key
 _LUMA_SLOTS = threading.BoundedSemaphore(LUMA_MAX_IN_FLIGHT)
 
 
@@ -861,7 +861,9 @@ def _luma_direct_generation(image_url: str, prompt: str, duration: int, aspect_r
                 _has_id = False
             if _has_id:   # review: a 429 that still names a generation is never sent again (it could be billed twice)
                 log.error(f"[VideoGen] Luma direct create HTTP 429 WITH a generation id: not retried {resp.text[:200]}")
-                break
+                _LUMA_STATE.lost_generation = {"id": resp.json().get("id"), "reason": "429_with_id_maybe_billed"}   # Opus: counted in the cost
+                _LUMA_STATE.direct_error = "Luma diretto: HTTP 429 con id di generazione (non ritentato, forse addebitato)"
+                return None
             # 2026-12-19 (F4-L1): 429 = Luma's concurrent / rate limit, answered before a generation exists (not billed): wait and send again
             _w = LUMA_429_BACKOFF_SECS[_attempt]
             log.warning(f"[VideoGen] Luma direct create HTTP 429 ({resp.text[:120]}): retry {_attempt + 1}/{len(LUMA_429_BACKOFF_SECS)} in {_w}s")
