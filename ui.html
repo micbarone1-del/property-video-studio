@@ -611,6 +611,23 @@
 
 <script src="/static/media_links.js"></script>
 <script>
+// 2026-12-17 D5 (register 294): FastAPI answers a validation error (422) with detail = a LIST of {loc, msg, type}: shown as "[object Object]".
+// ONE place that turns any server `detail` into readable Italian text.
+function detailText(d) {
+  if (d == null || d === '') return '';
+  if (typeof d === 'string') return d;
+  if (Array.isArray(d)) {
+    return d.map(x => {
+      if (!x || typeof x !== 'object') return String(x);
+      const f = (Array.isArray(x.loc) ? x.loc.filter(p => p !== 'body' && p !== 'query' && p !== 'form') : []).join('.');
+      if (/^(files|photos|images|file)(\.|$)/.test(f)) return 'foto non ricevute (riprova da Safari o dalla libreria Foto)';
+      return 'Dato mancante o non valido: ' + (f || '?') + (x.msg ? ' (' + x.msg + ')' : '');
+    }).filter((v, i, a) => a.indexOf(v) === i).join('; ');
+  }
+  if (typeof d === 'object') return detailText(d.message || d.msg || d.detail) || JSON.stringify(d);
+  return String(d);
+}
+
 const API_BASE = '';
 const SESSION_KEY = 'pvs_access';   // 2026-11-24: declared up here: checkGenerationPauseStatus() runs at load and used it before its old place further down (TDZ error on every load)
 
@@ -629,7 +646,7 @@ async function stopCurrentJob() {
   try {
     const res = await authFetch(`/jobs/${jobToStop}/stop`, { method: 'POST' });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { showError(`Fermata non eseguita: ${data.detail || ('errore ' + res.status)}`); return; }
+    if (!res.ok) { showError(`Fermata non eseguita: ${detailText(data.detail) || ('errore ' + res.status)}`); return; }
     // keep following the job: it is not stopped until the clip in progress has finished
     showError(`Fermata richiesta per il job ${jobToStop}. ${data.message || ''} La pagina continua ad aggiornarsi fino alla fine della clip in corso.`);
   } catch(e) {
@@ -703,7 +720,7 @@ async function generateNarration(extraSecsNeeded = 0) {
       const res = await authFetch(`${API_BASE}/jobs/`, { method: 'POST', body: fd });
       if (!res.ok) {
         let detail = `Errore ${res.status}`;
-        try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+        try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
         throw new Error(detail);
       }
       const data = await res.json();
@@ -739,7 +756,7 @@ async function generateNarration(extraSecsNeeded = 0) {
         const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/draft/resync`, { method: 'POST', body: fd });
         if (!res.ok) {
           let detail = `Errore ${res.status}`;
-          try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+          try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
           throw new Error(detail);
         }
         console.log(`Draft job resynced: ${currentJobId}`);
@@ -767,7 +784,7 @@ async function generateNarration(extraSecsNeeded = 0) {
     const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/narration`, { method: 'POST', body: fd });
     if (!res.ok) {
       let detail = `Errore ${res.status}`;
-      try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+      try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
       throw new Error(detail);
     }
     const data = await res.json();
@@ -1084,7 +1101,7 @@ async function resolveNeedsOperator(jobId) {
   try {
     const fd = new FormData(); fd.append('note', 'risolto dalla libreria');
     const r = await authFetch('/jobs/' + jobId + '/rework-budget/reset', { method: 'POST', body: fd });
-    if (!r.ok) { let d = ''; try { d = (await r.json()).detail || ''; } catch (e) {} throw new Error(d || ('HTTP ' + r.status)); }
+    if (!r.ok) { let d = ''; try { d = detailText((await r.json()).detail) || ''; } catch (e) {} throw new Error(d || ('HTTP ' + r.status)); }
     loadLibrary();
   } catch (e) { showError('Operazione non riuscita: ' + e.message); }
 }
@@ -1094,7 +1111,7 @@ async function setJobKeep(jobId, keep) {
   try {
     const fd = new FormData(); fd.append('keep', keep ? 'true' : 'false');
     const r = await authFetch('/jobs/' + jobId + '/keep', { method: 'POST', body: fd });
-    if (!r.ok) { let d = ''; try { d = (await r.json()).detail || ''; } catch (e) {} throw new Error(d || ('HTTP ' + r.status)); }
+    if (!r.ok) { let d = ''; try { d = detailText((await r.json()).detail) || ''; } catch (e) {} throw new Error(d || ('HTTP ' + r.status)); }
     loadLibrary();
   } catch (e) { showError('Operazione non riuscita: ' + e.message); }
 }
@@ -1106,7 +1123,7 @@ async function resumeInterruptedJob(jobId) {
     const res = await authFetch(`/jobs/${jobId}/resume-interrupted`, { method: 'POST' });
     if (!res.ok) {
       let detail = '';
-      try { detail = (await res.json()).detail || ''; } catch (e) {}
+      try { detail = detailText((await res.json()).detail) || ''; } catch (e) {}
       showError(`Impossibile riprendere ${jobId}: ${detail || 'HTTP ' + res.status}`);
       return;
     }
@@ -1158,7 +1175,7 @@ async function savePresentation() {
   fd.append('vertical', document.getElementById('pres-vertical').checked);   // 2026-12-17 (block 272)
   try {
     const r = await authFetch(`${API_BASE}/jobs/${currentJobId}/presentation`, { method: 'POST', body: fd });
-    if (!r.ok) { let d = `Errore ${r.status}`; try { d = (await r.json()).detail || d; } catch(_) {} msg.textContent = d; return; }
+    if (!r.ok) { let d = `Errore ${r.status}`; try { d = detailText((await r.json()).detail) || d; } catch(_) {} msg.textContent = d; return; }
     const d = await r.json().catch(() => ({}));
     // 2026-12-15 (block 264): the server (re)wrote the room names on the scenes: show them on the scene cards too (Genera video sends the cards)
     (d.captions || []).forEach((t, i) => {
@@ -1338,7 +1355,7 @@ async function startFromUrl() {
     const data = await res.json();
 
     if (!res.ok) {
-      statusEl.textContent = `Errore: ${data.detail || 'richiesta fallita'}`;
+      statusEl.textContent = `Errore: ${detailText(data.detail) || 'richiesta fallita'}`;
       statusEl.style.color = 'var(--danger)';
       btn.disabled = false;
       return;
@@ -1710,7 +1727,7 @@ async function handleInlineLogoSelected(fileInput) {
     const res = await authFetch(`${API_BASE}/agencies/${agencyId}/logo`, { method: 'POST', body: fd });
     const data = await res.json();
     if (res.ok === false) {
-      alert(`Errore: ${data.detail || 'upload logo fallito'}`);
+      alert(`Errore: ${detailText(data.detail) || 'upload logo fallito'}`);
     } else {
       alert('Logo caricato con successo.');
     }
@@ -1968,7 +1985,7 @@ async function saveAgencyPresentation(reset) {
   }
   const r = await authFetch(`${API_BASE}/agencies/${id}/presentation`, {method: 'POST', body: fd});
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { msg.textContent = d.detail || 'errore'; return; }
+  if (!r.ok) { msg.textContent = detailText(d.detail) || 'errore'; return; }
   const list = window._agenciesForPres || [], i = list.findIndex(x => x.agency_id === id);
   if (i >= 0) list[i] = d;
   showAgencyPresentation();
@@ -2081,7 +2098,7 @@ async function uploadAgencyLogo() {
     const res = await authFetch(`${API_BASE}/agencies/${agencyId}/logo`, { method: 'POST', body: fd });
     const data = await res.json();
     if (res.ok === false) {
-      alert(`Errore: ${data.detail || 'upload fallito'}`);
+      alert(`Errore: ${detailText(data.detail) || 'upload fallito'}`);
       return;
     }
     alert('Logo caricato con successo.');
@@ -2902,13 +2919,13 @@ async function redoSceneNew(cardIndex, sceneId) {
     });
     if (res.status === 409) {
       const e = await res.json();
-      showError(`⚠ ${e.detail}`);
+      showError(`⚠ ${detailText(e.detail)}`);
       if (btn) { btn.disabled = false; btn.textContent = '↺ Rifai questa scena'; }
       return;
     }
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
-      try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+      try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
       throw new Error(detail);
     }
     activeJobId = currentJobId;  // same job, no sibling — poll the same ID
@@ -2941,12 +2958,12 @@ async function addSceneNewSolid(file, sceneConfig) {
     const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/scenes`, { method: 'POST', body: fd });
     if (res.status === 409) {
       const e = await res.json();
-      showError(`⚠ ${e.detail}`);
+      showError(`⚠ ${detailText(e.detail)}`);
       return;
     }
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
-      try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+      try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
       throw new Error(detail);
     }
     activeJobId = currentJobId;
@@ -3321,7 +3338,7 @@ genBtn.addEventListener('click', async () => {
         const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/start-generation`, { method: 'POST', body: _sfd });
         if (!res.ok) {
           let detail = `Errore ${res.status}`;
-          try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+          try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
           throw new Error(detail);
         }
         activeJobId = currentJobId;
@@ -3362,7 +3379,7 @@ genBtn.addEventListener('click', async () => {
         const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/narration/reassemble`, { method: 'POST' });
         if (!res.ok) {
           let detail = `Errore ${res.status}`;
-          try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+          try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
           throw new Error(detail);
         }
         activeJobId = currentJobId;
@@ -3417,7 +3434,7 @@ genBtn.addEventListener('click', async () => {
     const res = await authFetch(`${API_BASE}/jobs/`, { method: 'POST', body: fd });
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
-      try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+      try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
       throw new Error(detail);
     }
     const data = await res.json();
@@ -3515,7 +3532,7 @@ async function submitRework(reworkScenes) {
     const res = await authFetch(`${API_BASE}/jobs/${targetJobId}/scenes/redo-batch`, { method:'POST', body:fd });
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
-      try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+      try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
       throw new Error(detail);
     }
     const { job_id } = await res.json();
@@ -3587,7 +3604,7 @@ async function submitAudioOnlyRework() {
     const res = await authFetch(`${API_BASE}/jobs/${targetJobId}/scenes/redo-audio-only`, { method:'POST', body:fd });
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
-      try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+      try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
       throw new Error(detail);
     }
     const { job_id } = await res.json();
@@ -3788,7 +3805,7 @@ async function submitApproval() {
     const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/approve`, { method: 'POST', body: fd });
     if (!res.ok) {
       let detail = `Server error ${res.status}`;
-      try { const e = await res.json(); detail = e.detail || detail; } catch(_) {}
+      try { const e = await res.json(); detail = detailText(e.detail) || detail; } catch(_) {}
       throw new Error(detail);
     }
     qcSec.style.display   = 'none';
