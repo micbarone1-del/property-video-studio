@@ -1323,3 +1323,11 @@ Stop during a rework (register blocks 118 and 122). `stop_job` refuses when noth
 - FMEA: failure mode "logging breaks a rework" -> log_reasons catches everything, returns [] (test R8); "page blocks a rework" -> the reason is required only when its field is on the page (review fix); "wrong cause recorded after a reorder" -> QC snapshot from the order qc_results refer to (R9b); "log grows without end" -> last 300 lines (R9).
 - Tests: test_rework_reason.py R1-R15 + R9b ALL PASS; test_scene_rework 77/77; test_rework_safety 0 FAIL; test_rework_stop 0 FAIL; test_auto_rework FAILS 0; test_alt_photo_rework 25/25; test_rework_qc ALL PASS; test_scene_cards.js 0. Fake instance end to end: fake_rework_stop.py 15 PASS / 0 FAIL (twice, before and after the review fixes); a manual rework with reason neve_puntini through POST /redo-batch recorded with its QC snapshot. NOT RUN: a real production rework (first one after the release).
 - Control plan: after release, read rework_log on the first real reworks; the cause statistics (2026-12-04 method) rerun after 30 reworks with reasons.
+
+### 2026-12-19 - F4-L1 Luma limit (register 290-292)
+| Test | What it checks | Result | Where |
+|---|---|---|---|
+| T-V2 provider limits | real calls: Luma max 4 generations at once + request-rate limit (429 before a generation id, not billed); Claude 8, voice 8, Topaz 4 together without refusal | DONE (~1.6 USD) | production keys, run by Michele |
+| test_luma_429 Q1-Q10 | 429 retried after 15/30/45/60 s; 402/422 not retried; at most 4 Luma generations in flight; no slot within 20 min = no call; slot always given back; read time-out on a retry never re-sent (maybe-billed note kept); a 429 with a generation id never re-sent | PASS | sandbox, fake HTTP |
+| Fake instance end to end (LUMA_DIRECT=true, fal fallback off, faults luma_direct 429 x2) | 3 videos: retries 1/4 and 2/4 in the log, 3 released, 0 failed, T-V3 checks 5/5 | PASS | fake instance |
+- FMEA F22 (many simultaneous jobs exhaust provider limits): control added = shared Luma cap (4) + 429 retry. Residual: other processes on the same Luma key (R&D instance, exp tools) are not counted; a scene waiting for a slot shows "Generating video clip" (no "waiting for Luma" message); raising PVS_AUTO_START_MAX_ACTIVE above 2 is still limited by MEMORY (T-V3: 11.9 GB / 15 with 2 videos built together).

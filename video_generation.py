@@ -757,6 +757,18 @@ _LUMA_DIRECT_POLL_INTERVAL_SECS = 4
 # 2026-10-28 (P2): was 300. On job cc33f8af two clips were abandoned at 300 s while Luma kept generating (and billing) them,
 # and the log did not even keep the generation id. Now the SAME generation is followed up to 15 minutes.
 _LUMA_DIRECT_MAX_WAIT_SECS = 900
+# 2026-12-19 (F4-L1, register 291, T-V2 register 290): the Luma account accepts at most 4 generations at the same time and has a request-rate
+# limit; above them it answers 429 BEFORE creating a generation (not billed). Every Luma generation of this process (all jobs, reworks, added
+# scenes: ONE uvicorn process) takes a slot first; a 429 create answer is retried after a wait.
+try:
+    LUMA_MAX_IN_FLIGHT = max(1, min(4, int(os.environ.get("PVS_LUMA_MAX_IN_FLIGHT", "4"))))
+except ValueError:
+    LUMA_MAX_IN_FLIGHT = 4
+    log.warning(f"[VideoGen] PVS_LUMA_MAX_IN_FLIGHT={os.environ.get('PVS_LUMA_MAX_IN_FLIGHT')!r} is not a whole number: using 4")
+# review: 20 min wait + ~2.5 min retries + 15 min poll stays under the 45 min "stuck job" alert (maintenance_scheduler.STUCK_JOB_MINUTES)
+LUMA_SLOT_MAX_WAIT_SECS = 1200
+LUMA_429_BACKOFF_SECS = (15, 30, 45, 60)
+_LUMA_SLOTS = threading.BoundedSemaphore(LUMA_MAX_IN_FLIGHT)
 
 
 def _snap_luma_direct_duration(duration: int) -> str | None:
@@ -769,7 +781,52 @@ def _snap_luma_direct_duration(duration: int) -> str | None:
     return "5s" if duration <= 6 else None
 
 
+def _luma_create(key, prompt, aspect_ratio, resolution, luma_dur, image_url, end_frame_url):
+    """The create request of a Luma direct generation (the body production sends; one place)."""
+    return requests.post(
+        LUMA_DIRECT_API_URL,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": "ray-3.2",
+            "type": "video",
+            "prompt": prompt,
+            "aspect_ratio": aspect_ratio,
+            "video": {
+                "resolution": resolution or luma_resolution(),   # 2026-12-03 (block 156): the job's own resolution when given, else the instance default
+                "duration": luma_dur,
+                "start_frame": {"url": image_url},
+                **({"end_frame": {"url": end_frame_url}} if end_frame_url else {}),   # 2026-10-27: a crop of the photo (the first frame is its twin crop), see end_frame.py
+            },
+        },
+        timeout=30,
+    )
+
+
 def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_ratio: str = "16:9", end_frame_url: str = None, resolution: str = None) -> str | None:
+    """2026-12-19 (F4-L1): takes one of the LUMA_MAX_IN_FLIGHT slots for the whole generation (create + poll), then runs it.
+    No slot within LUMA_SLOT_MAX_WAIT_SECS = no call (no cost), the scene fails with a clear message."""
+    t0 = time.monotonic()
+    if not _LUMA_SLOTS.acquire(blocking=False):
+        log.info(f"[VideoGen] Luma: {LUMA_MAX_IN_FLIGHT} generations already running in this server: waiting for a free slot")
+        if not _LUMA_SLOTS.acquire(timeout=LUMA_SLOT_MAX_WAIT_SECS):
+            _LUMA_STATE.direct_error = f"Luma diretto: nessun posto libero dopo {LUMA_SLOT_MAX_WAIT_SECS // 60} minuti ({LUMA_MAX_IN_FLIGHT} generazioni gia' in corso)"
+            log.error(f"[VideoGen] {_LUMA_STATE.direct_error}")
+            return None
+        _waited = time.monotonic() - t0
+    else:
+        _waited = None
+    try:
+        if _waited is not None:
+            log.info(f"[VideoGen] Luma: slot free after {_waited:.0f}s")
+        return _luma_direct_generation(image_url, prompt, duration, aspect_ratio=aspect_ratio, end_frame_url=end_frame_url, resolution=resolution)
+    finally:
+        _LUMA_SLOTS.release()
+
+
+def _luma_direct_generation(image_url: str, prompt: str, duration: int, aspect_ratio: str = "16:9", end_frame_url: str = None, resolution: str = None) -> str | None:
     """Submits to Luma Ray 3.2 via Luma's AGENTS API (agents.lumalabs.ai) --
     confirmed via live testing (Oct 2026) that this account's key only
     authenticates on this host, not the classic Dream Machine API. SDR
@@ -794,26 +851,25 @@ def _generate_luma_direct(image_url: str, prompt: str, duration: int, aspect_rat
     gen_id = None   # 2026-12-10 (block 205): known once Luma accepted the generation (billed from then on)
     try:
         log.info(f"[VideoGen] Luma Ray 3.2 DIRECT (Agents API) -- {luma_dur} (requested {duration}s) at 1080p SDR")
-        resp = requests.post(
-            LUMA_DIRECT_API_URL,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "ray-3.2",
-                "type": "video",
-                "prompt": prompt,
-                "aspect_ratio": aspect_ratio,
-                "video": {
-                    "resolution": resolution or luma_resolution(),   # 2026-12-03 (block 156): the job's own resolution when given, else the instance default
-                    "duration": luma_dur,
-                    "start_frame": {"url": image_url},
-                    **({"end_frame": {"url": end_frame_url}} if end_frame_url else {}),   # 2026-10-27: a crop of the photo (the first frame is its twin crop), see end_frame.py
-                },
-            },
-            timeout=30,
-        )
+        for _attempt in range(len(LUMA_429_BACKOFF_SECS) + 1):
+            resp = _luma_create(key, prompt, aspect_ratio, resolution, luma_dur, image_url, end_frame_url)
+            if resp.status_code != 429 or _attempt == len(LUMA_429_BACKOFF_SECS):
+                break
+            try:
+                _has_id = bool((resp.json() or {}).get("id"))
+            except Exception:
+                _has_id = False
+            if _has_id:   # review: a 429 that still names a generation is never sent again (it could be billed twice)
+                log.error(f"[VideoGen] Luma direct create HTTP 429 WITH a generation id: not retried {resp.text[:200]}")
+                break
+            # 2026-12-19 (F4-L1): 429 = Luma's concurrent / rate limit, answered before a generation exists (not billed): wait and send again
+            _w = LUMA_429_BACKOFF_SECS[_attempt]
+            log.warning(f"[VideoGen] Luma direct create HTTP 429 ({resp.text[:120]}): retry {_attempt + 1}/{len(LUMA_429_BACKOFF_SECS)} in {_w}s")
+            time.sleep(_w)
+        if resp.status_code == 429:
+            _LUMA_STATE.direct_error = f"Luma diretto: HTTP 429 (limite Luma, ritentato {len(LUMA_429_BACKOFF_SECS)} volte)"
+            log.error(f"[VideoGen] Luma direct create failed: HTTP 429 after {len(LUMA_429_BACKOFF_SECS)} retries {resp.text[:300]}")
+            return None
         if resp.status_code not in (200, 201):
             if resp.status_code in (400, 422):
                 _LUMA_STATE.bad_input = True
