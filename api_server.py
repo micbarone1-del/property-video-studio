@@ -581,7 +581,8 @@ def _generation_pause_payload() -> dict:
             hours = round((datetime.utcnow() - datetime.fromisoformat(st["paused_at"])).total_seconds() / 3600, 1)
         except Exception:
             pass
-        waiting = sum(1 for j in JOBS.values() if j.get("source") == "relinx" and j.get("status") == "draft")
+        waiting = sum(1 for j in JOBS.values() if j.get("source") == "relinx" and j.get("status") == "draft"   # the ones that start by themselves
+                      and (j.get("auto_start") or {}).get("state") not in ("refused", "held"))
         return {"paused": True, "message": st.get("message") or "", "since": st.get("paused_at"), "hours": hours, "partner_drafts": waiting}
     except Exception:
         return {"paused": False}
