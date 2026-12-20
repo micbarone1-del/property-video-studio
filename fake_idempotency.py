@@ -25,6 +25,8 @@ def main():
         print("ABORT: port 8001 is not a fake instance:", hz)
         return 2
     auth = {"Authorization": "Bearer " + KEYFILE.read_text().strip()}
+    for _ag in "abcd":   # 2026-12-20 (register 301): a new agency waits for its pronunciation (block 266); confirm it as the partner does
+        ff.confirm_agency(auth, "pvs-fake-idem-" + _ag, "PVS FAKE IDEM " + _ag)
     tmp = Path(tempfile.mkdtemp(prefix="fakeidem_"))
 
     class Local(http.server.SimpleHTTPRequestHandler):

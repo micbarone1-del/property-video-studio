@@ -8,6 +8,8 @@
 # Runs the code and the venv/ of the folder this script is in. Unset variables = the defaults below (root, /var/www):
 #   PVS_JOBS_DIR (jobs), PVS_FAKE_DIR (state), UVICORN_HOST (address; pvsdev MUST use 127.0.0.1).
 # Faults: edit <state>/faults.json (see fake_providers.py).   Log: <state>/property-video-fake.log
+# Alerts: a dummy sender is set when none is given (2026-12-20, register 301): smtplib is replaced in fake mode, so the mails are recorded
+#   in the outbox and nothing is sent; without a sender every alert was "skipped" and the tests that count mails failed.
 # What would have left the machine: <state>/outbox.jsonl (agency_logo.py uses urllib and is NOT captured: no logos in tests)
 # ─────────────────────────────────────────────────────────────────────────────
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,6 +30,7 @@ sleep 1
 screen -dmS "$SCREEN_NAME" bash -c "
     cd $PROJECT_DIR
     source $VENV_DIR/bin/activate
+    ALERT_EMAIL_FROM=\${ALERT_EMAIL_FROM:-fake-sender@localhost} ALERT_EMAIL_PASSWORD=\${ALERT_EMAIL_PASSWORD:-fake-not-real} \
     PVS_FAKE_PROVIDERS=1 PVS_JOBS_DIR=$FAKE_JOBS PVS_FAKE_DIR=$FAKE_STATE PVS_DATA_DIR=$FAKE_STATE/data \
       uvicorn api_server:app --host $BIND_HOST --port $PORT 2>&1 | tee $LOG_FILE
 "
