@@ -562,6 +562,7 @@ def _set_generation_pause_state(paused: bool, message: str = "") -> dict:
         "paused": paused,
         "message": message,
         "paused_at": datetime.utcnow().isoformat() if paused else None,
+        "resumed_at": None if paused else datetime.utcnow().isoformat(),   # 2026-12-20 (F5, register 297): the stalled-draft alert waits after a resume
     }
     GENERATION_PAUSE_FILE.write_text(json.dumps(state, indent=2))
     return state
@@ -4206,7 +4207,18 @@ async def _auto_start_tick():
         await _expire_pronunciation_holds()   # 2026-12-15 (block 266): held videos past their 7 days fail (also with auto start off)
     except Exception as e:
         log.warning(f"[Hold] expiry check failed (non-fatal): {e}")
-    actions = await asyncio.to_thread(auto_start.decide, dict(JOBS), datetime.utcnow(), _check) if auto_start.enabled() else []
+    # 2026-12-20 (F5, register 297, Michele): during a generation pause nothing is started (start_generation_for_draft refused it anyway, with a
+    # warning per draft every minute); partner drafts show "generazione in pausa" once and start by themselves at the resume
+    paused = bool(_get_generation_pause_state().get("paused"))
+    if paused and auto_start.enabled():
+        for jid, j in list(JOBS.items()):
+            st = j.get("auto_start") or {}
+            if j.get("source") == "relinx" and j.get("status") == "draft" and st.get("state") not in ("refused", "held", "started") \
+                    and st.get("reason") != "generazione in pausa":
+                j["auto_start"] = {"state": "waiting", "reason": "generazione in pausa", "at": datetime.utcnow().isoformat(),
+                                   **({"cap_alerted": True} if st.get("cap_alerted") else {})}
+                _save_job(jid)
+    actions = await asyncio.to_thread(auto_start.decide, dict(JOBS), datetime.utcnow(), _check) if auto_start.enabled() and not paused else []
     await _auto_release_tick()
     await _release_ready_tick()
     for a in actions:
@@ -4261,7 +4273,17 @@ async def _auto_start_tick():
 
 async def _stalled_draft_tick(auto_start):
     """2026-12-13 (block 248, Michele): ONE e-mail per partner draft not started within auto_start.DRAFT_STALL_MINUTES, whether auto
-    start is on or off (0db60b92 waited about 30 h unseen). Called by the loop AFTER _auto_start_tick, so a draft started now is not reported."""
+    start is on or off (0db60b92 waited about 30 h unseen). Called by the loop AFTER _auto_start_tick, so a draft started now is not reported.
+    2026-12-20 (F5, register 297, Michele): no alert during a generation pause (the operator paused on purpose), nor for DRAFT_STALL_MINUTES
+    after the resume (the queued drafts get the usual time to start)."""
+    _ps = _get_generation_pause_state()
+    if _ps.get("paused"):
+        return
+    try:
+        if _ps.get("resumed_at") and datetime.utcnow() - datetime.fromisoformat(_ps["resumed_at"]) < timedelta(minutes=auto_start.DRAFT_STALL_MINUTES):
+            return
+    except Exception:
+        pass
     for jid, reason in auto_start.stalled_drafts(dict(JOBS), datetime.utcnow()):
         job = JOBS.get(jid)
         if not job:
