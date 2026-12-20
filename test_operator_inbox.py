@@ -71,7 +71,7 @@ async def _notify(jid, event, **kw): calls.append((jid, event, kw.get("kind"), k
 JOBS = {"d1": {"status": "draft", "source": "relinx", "property_name": "Casa D", "created_at": "2026-11-20T10:00:00"}}
 ns = {"JOBS": JOBS, "JOBS_DIR": tmp, "_AUTO_START_CHECKED": {}, "_auto_release_tick": _noop, "_release_ready_tick": _noop, "_save_job": lambda j: None,
       "_notify_operator": _notify, "log": Log(), "datetime": datetime, "asyncio": asyncio, "luma_resolution": lambda: "1080p", "BackgroundTasks": object,
-      "start_generation_for_draft": _noop}
+      "start_generation_for_draft": _noop, "_get_generation_pause_state": lambda: {"paused": False}}   # 2026-12-20 (register 297): not paused
 exec(code, ns)
 tick = ns["_auto_start_tick"]
 def run(): asyncio.run(tick())
