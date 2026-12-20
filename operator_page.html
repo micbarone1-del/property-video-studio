@@ -65,10 +65,21 @@
   .ksh { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; margin:0 0 6px; font-size:13px; color:var(--mute); }
   body.kpi-on main > *:not(h1):not(#kpiview) { display:none; }
   body:not(.kpi-on) #kpiview { display:none; }
+  /* 2026-12-20 (F5, register 299, Michele): while generation is paused the whole page says so */
+  #stopall { display:none; }
+  body.all-stopped { background:repeating-linear-gradient(45deg,#fde2e2 0 22px,#f9caca 22px 44px) !important; }
+  body.all-stopped #stopall { display:block; position:sticky; top:env(safe-area-inset-top,0px); z-index:50; margin:0 0 12px; padding:14px 16px; border-radius:10px;
+    background:#b91c1c; color:#fff; font-size:20px; font-weight:700; line-height:1.3; box-shadow:0 4px 14px rgba(0,0,0,.25); }
+  body.all-stopped #stopall .sub { display:block; font-size:14px; font-weight:400; margin-top:4px; }
+  body.all-stopped #stopall button { margin-top:8px; font-size:15px; padding:8px 14px; border-radius:8px; border:0; background:#fff; color:#b91c1c; font-weight:700; cursor:pointer; }
+  #stopframe { display:none; }
+  body.all-stopped #stopframe { display:block; position:fixed; inset:0; pointer-events:none; box-shadow:inset 0 0 0 8px #dc2626; z-index:60; }
 </style>
 </head>
 <body>
+<div id="stopframe"></div>
 <main>
+  <div id="stopall"></div>
   <h1>Stato operativo <span class="mute" id="upd"></span></h1>
   <input id="q" placeholder="Cerca: id job, numero annuncio o nome (invio)" style="width:100%;padding:8px;margin:0 0 10px;border-radius:8px;border:1px solid var(--line);font:inherit" onkeydown="if(event.key==='Enter'){Q=this.value.trim();load();}">
   <div><button id="kpi-btn" onclick="kpiGo('#kpi')">📈 Indicatori</button></div>
@@ -300,10 +311,27 @@ function costCell(j) { return j.cost_eur != null ? j.cost_eur.toFixed(2) + ' EUR
 async function loadLight() {
   try {
     const d = await api('/operator/status' + (Q ? '?q=' + encodeURIComponent(Q) : ''));
+    paintPause(d.pause);
     d.jobs.forEach(function (j) { const s = document.getElementById('stc-' + j.job_id), c = document.getElementById('cst-' + j.job_id); if (s) s.innerHTML = statusCell(j); if (c) c.innerHTML = costCell(j); });
     document.getElementById('err').textContent = '';
     document.getElementById('upd').textContent = 'aggiornato ' + new Date().toLocaleTimeString('it-IT') + ' (solo lo stato: chiudi i dettagli per aggiornare tutto)';
   } catch (e) { document.getElementById('err').textContent = 'Errore: ' + e.message; }
+}
+// 2026-12-20 (F5, register 299): everything stopped -> the page turns red, with the reason, how long, the partner drafts waiting and a resume button
+function paintPause(p) {
+  const on = !!(p && p.paused);
+  document.body.classList.toggle('all-stopped', on);
+  const el = document.getElementById('stopall');
+  if (!on) { el.innerHTML = ''; return; }
+  el.innerHTML = '&#9208; TUTTO FERMO: generazione video in pausa' +
+    '<span class="sub">Motivo: ' + esc(p.message || 'non indicato') + (p.hours != null ? ' &middot; da ' + esc(p.hours) + ' ore' : '') +
+    ' &middot; bozze partner in attesa: ' + esc(p.partner_drafts) + '. Nessun video parte finch&eacute; non riprendi.</span>' +
+    '<button onclick="resumeAll()">Riprendi la generazione</button>';
+}
+async function resumeAll() {
+  if (!confirm('Riprendere la generazione? Le bozze in attesa partono da sole.')) return;
+  try { const r = await fetch('/admin/resume-generation', { method: 'POST', headers: { 'X-Access-Key': getKey() } }); if (!r.ok) throw new Error('HTTP ' + r.status); load(); }
+  catch (e) { alert('Ripresa non riuscita: ' + e.message); }
 }
 async function load() {
   try {
@@ -318,6 +346,7 @@ async function load() {
       '<div class="card" style="cursor:pointer;' + (FILTER === 'waiting' ? 'outline:2px solid var(--warn)' : '') + '" onclick="setFilter(\'waiting\')" title="Job fermi in attesa di una tua decisione (scene segnalate dal QC o rework esauriti). Clic per vedere solo quelli."><b>' + waiting + '</b><span>job che aspettano te</span></div>' +
       '<div class="card" style="cursor:pointer;' + (FILTER === 'review' ? 'outline:2px solid var(--warn)' : '') + '" onclick="setFilter(\'review\')" title="Job gia andati avanti: il sistema ha approvato scene con difetti lievi, da rivedere con calma. Clic per vedere solo quelli."><b>' + pending + '</b><span>job con scene da rivedere</span></div>' +
       '<div class="card"><b>' + (d.release_mode === 'auto' ? 'automatico' : 'con il tuo ok') + '</b><span>rilascio all\'agenzia</span><br><button onclick="setRelease(\'' + (d.release_mode === 'auto' ? 'manual' : 'auto') + '\')">' + (d.release_mode === 'auto' ? 'Passa a: con il mio ok' : 'Passa a: automatico') + '</button></div>';
+    paintPause(d.pause);
     paintInbox(d.inbox);
     paintHealth(d.health);
     paintAgencies(d.agencies_pending || []);

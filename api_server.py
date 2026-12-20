@@ -567,6 +567,53 @@ def _set_generation_pause_state(paused: bool, message: str = "") -> dict:
     GENERATION_PAUSE_FILE.write_text(json.dumps(state, indent=2))
     return state
 
+PAUSE_REMINDER_HOURS = 24   # 2026-12-20 (F5, register 299, Michele: "ok promemoria"): one reminder mail a day while the pause stays on
+
+
+def _generation_pause_payload() -> dict:
+    """The pause for the pages: paused, message, since (UTC iso), hours, partner drafts waiting. Never raises."""
+    try:
+        st = _get_generation_pause_state()
+        if not st.get("paused"):
+            return {"paused": False}
+        hours = None
+        try:
+            hours = round((datetime.utcnow() - datetime.fromisoformat(st["paused_at"])).total_seconds() / 3600, 1)
+        except Exception:
+            pass
+        waiting = sum(1 for j in JOBS.values() if j.get("source") == "relinx" and j.get("status") == "draft")
+        return {"paused": True, "message": st.get("message") or "", "since": st.get("paused_at"), "hours": hours, "partner_drafts": waiting}
+    except Exception:
+        return {"paused": False}
+
+
+async def _pause_reminder_tick():
+    """One mail every PAUSE_REMINDER_HOURS while the pause stays on (the first one PAUSE_REMINDER_HOURS after the pause). The time of the
+    last reminder is kept in the pause file (reminded_at): a restart does not send it again; a new pause starts over."""
+    st = _get_generation_pause_state()
+    if not st.get("paused") or not st.get("paused_at"):
+        return
+    try:
+        last = datetime.fromisoformat(st.get("reminded_at") or st["paused_at"])
+    except Exception:
+        return
+    if datetime.utcnow() - last < timedelta(hours=PAUSE_REMINDER_HOURS):
+        return
+    import html as _html
+    p = _generation_pause_payload()
+    st["reminded_at"] = datetime.utcnow().isoformat()
+    GENERATION_PAUSE_FILE.write_text(json.dumps(st, indent=2))   # first: one mail per day even if the send fails
+    import maintenance_scheduler
+    await asyncio.to_thread(
+        maintenance_scheduler.send_notification,
+        f"Generazione ancora in pausa da {p.get('hours')} ore",
+        f"<p>La generazione video e' in pausa da <b>{p.get('hours')} ore</b> (motivo: {_html.escape(st.get('message') or 'non indicato')}).</p>"
+        f"<p>Bozze partner in attesa: <b>{p.get('partner_drafts')}</b>. Partono da sole quando riprendi la generazione (dashboard: Riprendi).</p>",
+        push_message=f"Generazione in pausa da {p.get('hours')} h, {p.get('partner_drafts')} bozze partner in attesa",
+        priority="high", tags=["warning"], level="action", kind="pause_reminder")
+    log.warning(f"[Pause] reminder sent: paused for {p.get('hours')} h, {p.get('partner_drafts')} partner drafts waiting")
+
+
 def _raise_if_generation_paused():
     state = _get_generation_pause_state()
     if state.get("paused"):
@@ -4309,6 +4356,10 @@ async def _auto_start_loop():
         except Exception as e:
             log.warning(f"[AutoStart] tick failed (non-fatal): {e}")
         try:
+            await _pause_reminder_tick()   # 2026-12-20 (F5, register 299)
+        except Exception as e:
+            log.warning(f"[Pause] reminder failed (non-fatal): {e}")
+        try:
             import auto_start
             await _stalled_draft_tick(auto_start)      # after the tick: a draft started in this tick is not reported
         except Exception as e:
@@ -4394,6 +4445,7 @@ async def operator_status(q: str = ""):
                          "auto_approve_flags": on("PVS_AUTO_APPROVE_FLAGS"), "standard_enforce": on("PVS_STANDARD_ENFORCE"),
                          "luma_resolution": luma_resolution()},
             "release_mode": _release_mode(), "agencies_pending": _agencies_pending_payload(),
+            "pause": _generation_pause_payload(),   # 2026-12-20 (F5, register 299): the page turns red while everything is stopped
             "inbox": _operator_inbox_snapshot(), "health": _health_snapshot(), "jobs": rows[:(300 if (q or "").strip() else 80)]}
 
 
