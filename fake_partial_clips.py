@@ -27,6 +27,7 @@ def main():
         print("ABORT: port 8001 is not a fake instance:", hz)
         return 2
     auth = {"Authorization": "Bearer " + KEYFILE.read_text().strip()}
+    ff.confirm_agency(auth, "pvs-fake-part", "PVS FAKE PART")
     tmp = Path(tempfile.mkdtemp(prefix="fakepart_"))
     hooks = []
 
@@ -128,8 +129,9 @@ def main():
     # 2026-12-02 (register block 138): the fake instance now records the decoded subject; two mails for the same problem were accepted by
     # Michele on 2026-11-20 (decision 5): one "Clip mancanti" and one "Rework incompleto". Before: expected exactly one.
     _subj = [str(x.get("subject")) for x in mails("") if "Nuovo job" not in str(x.get("subject"))]
-    check("P1e the operator was told about this job's failed clips: one 'Clip mancanti' and one 'Rework incompleto' mail",
-          sorted(x.split(":")[0] for x in _subj) == ["Clip mancanti", "Rework incompleto"], _subj)
+    # 2026-12-20 (F8, Michele: one mail per problem, register 296): only "Clip mancanti"; the same scenes are no longer repeated in "Rework incompleto".
+    check("P1e the operator was told about this job's failed clips ONCE: one 'Clip mancanti' mail, no 'Rework incompleto'",
+          sorted(x.split(":")[0] for x in _subj) == ["Clip mancanti"], _subj)
     n_calls = creates() - c0
     check("P1f no runaway retry loop (Luma create calls <= 5 per scene)", n_calls <= 5 * n_sc, n_calls)
     good_before = {i: str(clip_provenance.clip_file_for_scene(JOBS / jid, i, (m["scenes_config"][i] or {}).get("scene_id"))) for i in have}
