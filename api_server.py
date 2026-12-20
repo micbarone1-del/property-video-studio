@@ -4603,9 +4603,11 @@ def _missing_clip_scenes(job_id: str) -> list:
             if clip_provenance.clip_file_for_scene(job_dir, i, (sc or {}).get("scene_id")) is None]
 
 
-async def _rework_after(job_id: str, failed_ids: list):
+async def _rework_after(job_id: str, failed_ids: list, told_missing=None):
     """After a batch rework: scenes whose regeneration failed silently kept
-    their OLD clip. The job must not look like a clean success."""
+    their OLD clip. The job must not look like a clean success.
+    2026-12-20 (F8, register 296): told_missing = scene indexes the reassembly already reported in the "Clip mancanti" mail (no clip at all):
+    they are left out of the "Rework incompleto" mail (one mail per problem); no mail when nothing is left. Job state as before."""
     job = JOBS.get(job_id)
     if not job:
         return
@@ -4616,8 +4618,15 @@ async def _rework_after(job_id: str, failed_ids: list):
     job["rework_failed_scenes"] = list(failed_ids)
     reason = ("Rework incompleto: rigenerazione fallita per " + ", ".join(failed_ids)
               + " (resta la versione precedente)")
+    _told = set(told_missing or [])
+    _idx = {(sc or {}).get("scene_id"): i for i, sc in enumerate(job.get("scenes_config") or [])}
+    _mail_ids = [f for f in failed_ids if _idx.get(f) not in _told]
     if _rwp.flag(job, reason, "rework_failed"):
         _save_job(job_id)
+        if not _mail_ids:
+            log.info(f"[Job {job_id}] Rework incompleto {failed_ids}: already in the 'Clip mancanti' mail, no second mail")
+            return
+        reason = ("Rework incompleto: rigenerazione fallita per " + ", ".join(_mail_ids) + " (resta la versione precedente)")
         try:
             await _notify_operator(
                 job_id, "Rework failed",
@@ -4995,12 +5004,12 @@ async def _run_redo(job_id: str, scene_ids: list, *, video: bool, strict: bool,
         if _rework_should_stop(job_id):   # a stop asked during the QC: the clips are judged already, nothing is reassembled
             await _park_after_rework_stop(job_id, job_dir, result, policy=policy, video=video, qc_done=True)
             return
-        await run_reassemble_only(job_id)
+        _told_missing = await run_reassemble_only(job_id)
         if policy:
             _rwp.end(JOBS[job_id])
             _save_job(job_id)
             if video:
-                await _rework_after(job_id, result["failed"])
+                await _rework_after(job_id, result["failed"], told_missing=_told_missing)
 
     except Exception as e:
         log.error(f"[Job {job_id}] redo (video={video}) failed: {e}", exc_info=True)
@@ -5173,10 +5182,11 @@ async def _notify_operator(job_id: str, event: str, subject: str, body_html: str
         )
         if result["email"] or result["push"]:
             log.info(f"[Job {job_id}] {event} alert sent (email={result['email']}, push={result['push']})")
-        else:
-            log.warning(f"[Job {job_id}] {event} alert NOT sent on either channel")
+            return True   # 2026-12-20 (F8, register 296): True = told on at least one channel (callers may ignore it)
+        log.warning(f"[Job {job_id}] {event} alert NOT sent on either channel")
     except Exception as e:
         log.warning(f"[Job {job_id}] {event} alert failed (non-fatal): {e}")
+    return False
 
 
 def _missing_rooms_italian(job, min_missing: int = 2) -> list:
@@ -5637,12 +5647,13 @@ async def run_reassemble_only(job_id: str):
         update("awaiting_approval", 75,
                f"Assemblaggio non eseguito: clip mancante per le scene {mc.scenes}. Rifai queste scene dalla revisione.")
         try:
-            await _notify_operator(
+            if await _notify_operator(
                 job_id, "Clip missing",
                 subject=f"Clip mancanti: {job.get('property_name') or job_id}",
                 body_html=f"<p>Assemblaggio fermato: nessuna clip per le scene {mc.scenes}.</p><p>Job {job_id}.</p>",
                 push_message=f"{job.get('property_name') or job_id} - clip mancanti {mc.scenes}", tags=["warning"],
-            )
+            ):
+                return list(mc.scenes)   # 2026-12-20 (F8, register 296): told to the operator; the caller leaves them out of the rework mail
         except Exception as e2:
             log.warning(f"[Job {job_id}] Missing-clips notification failed (non-fatal): {e2}")
     except Exception as e:

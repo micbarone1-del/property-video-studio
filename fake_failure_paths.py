@@ -26,6 +26,16 @@ if not _k[0]:
 OPH = {'X-Access-Key': _k[0]} if _k else {}
 
 
+def confirm_agency(auth, ext_id, name):
+    """2026-12-20 (register 296): a new partner agency is held until its pronunciation is confirmed (block 266); the partner confirms it once
+    per agency (PUT profile), as fake_load does. Without it these tests wait forever on the hold instead of testing their path."""
+    import requests
+    r = requests.put(BASE + "/v1/agencies/%s/profile" % ext_id, headers=auth, timeout=60,
+                     json={"agency_name": name, "pronunciation": name, "pronunciation_confirmed": True})
+    if r.status_code != 200 or not r.json().get("pronunciation_confirmed"):
+        raise SystemExit("agency %s not confirmed: %s %s" % (ext_id, r.status_code, r.text[:200]))
+
+
 def now():
     return time.strftime("%H:%M:%S")
 
@@ -79,6 +89,7 @@ def main(argv):
         key = partner_api.create_partner("TEST fake-failures")["api_key"]
         KEYFILE.write_text(key)
     auth = {"Authorization": "Bearer " + key}
+    confirm_agency(auth, "pvs-fake-fail", "PVS FAKE FAIL")
     tmp = Path(tempfile.mkdtemp(prefix="fakefail_"))
     hooks = []
 
@@ -210,8 +221,9 @@ def main(argv):
             check("T1c no webhook for this job", not h, h)
             check("T1e job folder kept with its files", len(list((JOBS / jid).glob("*"))) >= 2, len(list((JOBS / jid).glob("*"))))
             subj = [str(x.get("subject")) for x in mails(name) if "Nuovo job" not in str(x.get("subject"))]
-            check("T1g operator told: one 'Clip mancanti' and one 'Rework incompleto' mail, nothing else",
-                  sorted(x.split(":")[0] for x in subj) == ["Clip mancanti", "Rework incompleto"], subj)
+            # 2026-12-20 (F8, Michele: one mail per problem, register 296): only "Clip mancanti"
+            check("T1g operator told ONCE: one 'Clip mancanti' mail, no 'Rework incompleto', nothing else",
+                  sorted(x.split(":")[0] for x in subj) == ["Clip mancanti"], subj)
             info("T1 Luma create calls made: %d (a runaway retry loop would show here)" % (len([o for o in outbox() if o.get("kind") == "luma_create"]) - n0))
         set_faults({})
 
