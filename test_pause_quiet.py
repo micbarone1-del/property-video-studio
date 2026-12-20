@@ -11,6 +11,8 @@ PQ4 resumed 2 h ago: the alert is sent as before (one)
 PQ5 not paused: the tick starts the draft through the same path as before
 PQ6 pause / resume endpoints: resume writes resumed_at, pause clears it
 PQ7 a refused or held draft keeps its state during the pause; a daily-cap draft keeps cap_alerted
+PQ8 a second resume does not move resumed_at
+PQ9 a draft older than PVS_AUTO_START_NOT_BEFORE is not marked
 """
 import asyncio, os, sys, tempfile, types
 from datetime import datetime, timedelta
@@ -93,6 +95,18 @@ check("PQ5 not paused: the draft is started through the same path", STARTS == ["
 s_res = run(A.resume_generation())
 s_pau = run(A.pause_generation("x"))
 check("PQ6 resume writes resumed_at, pause clears it", bool(s_res.get("resumed_at")) and s_pau.get("resumed_at") is None and s_pau["paused"] is True, (s_res, s_pau))
+
+# PQ8 a second resume does not move resumed_at
+r1 = run(A.resume_generation()); r2 = run(A.resume_generation())
+check("PQ8 a second resume keeps the first resumed_at", r1.get("resumed_at") and r2.get("resumed_at") == r1.get("resumed_at"), (r1, r2))
+run(A.pause_generation("x"))
+
+# PQ9 a draft older than PVS_AUTO_START_NOT_BEFORE is not marked (decide never starts it)
+os.environ["PVS_AUTO_START_NOT_BEFORE"] = (datetime.utcnow() - timedelta(hours=1)).isoformat()
+draft("old1", hours_old=5)
+run(A._auto_start_tick())
+check("PQ9 a draft before PVS_AUTO_START_NOT_BEFORE is left as it was", "auto_start" not in A.JOBS["old1"], A.JOBS["old1"].get("auto_start"))
+os.environ.pop("PVS_AUTO_START_NOT_BEFORE")
 
 # PQ7 (still paused)
 draft("r1", auto_start={"state": "refused", "reason": "C3"})

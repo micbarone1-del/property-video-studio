@@ -589,6 +589,8 @@ async def pause_generation(message: str = Form("Manutenzione in corso")):
 
 @app.post("/admin/resume-generation")
 async def resume_generation():
+    if not _get_generation_pause_state().get("paused"):   # 2026-12-20 (register 297): a second resume does not move resumed_at
+        return _get_generation_pause_state()
     state = _set_generation_pause_state(False)
     log.info("[Admin] Generation RESUMED")
     return state
@@ -4211,10 +4213,11 @@ async def _auto_start_tick():
     # warning per draft every minute); partner drafts show "generazione in pausa" once and start by themselves at the resume
     paused = bool(_get_generation_pause_state().get("paused"))
     if paused and auto_start.enabled():
+        _nb = auto_start.not_before()   # the same candidates as decide: drafts before PVS_AUTO_START_NOT_BEFORE are never auto-started
         for jid, j in list(JOBS.items()):
             st = j.get("auto_start") or {}
             if j.get("source") == "relinx" and j.get("status") == "draft" and st.get("state") not in ("refused", "held", "started") \
-                    and st.get("reason") != "generazione in pausa":
+                    and st.get("reason") != "generazione in pausa" and not (_nb and str(j.get("created_at") or "") < _nb):
                 j["auto_start"] = {"state": "waiting", "reason": "generazione in pausa", "at": datetime.utcnow().isoformat(),
                                    **({"cap_alerted": True} if st.get("cap_alerted") else {})}
                 _save_job(jid)
