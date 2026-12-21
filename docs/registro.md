@@ -1971,3 +1971,5 @@ not needed: building the box with `textContent` is enough, no new function. Oper
 - Tests: test_error_text.py E1-E6 ALL PASS (E6 new: a fake DOM in node that throws if innerHTML is used; typed markup shown as text). node --check on the
   page scripts OK.
 - PHOTO-MIRROR-DUP (F8 b): already done on 2026-12-09 (register 186, PR 39), present in production listing_scraper.py; backlog corrected on PR 113.
+- Fresh sub-agent review: no blocking finding; all 36 callers pass plain text; replaceChildren already used in ui.html (no new browser need). Applied: the
+  double "⚠ ⚠" of two callers (they added their own sign). Not changed: line ~1515 appends scene counts with innerHTML += (numbers only, stays safe).
