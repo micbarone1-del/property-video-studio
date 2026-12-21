@@ -1961,3 +1961,13 @@ Tests: test_save_failed.py (fake write failure: first failure no mail; still fai
   Not applied, written as residual in AUTOMATION_TEST_PLAN.md: a save that keeps failing and healing gets one mail per episode (a cooldown is a new constant: Michele's ok);
   a failure is told up to 60 s later, so a crash in that minute is not told.
 - Opus: not needed by the rule (no change to job state, delivery, cost, Relinx or narration: only an alert when the write fails).
+
+## Block 307 - 2026-12-21 - F8 (c) showError writes text, not HTML (branch f8-showerror-escape)
+LETTURA (backlog 2026-12-19, register 294): ui.html `showError(msg)` is the one place that shows an error/info line on the dashboard; it set
+`errorMsg.innerHTML` with the message inside, and some server details repeat what the user typed. Searched the bare name: 36 calls in ui.html, none passes
+markup (all plain text or template strings with values); existing escapers `escH` (local inside one function, ui.html) and `esc` (operator_page.html) are
+not needed: building the box with `textContent` is enough, no new function. Operator page (operator_page.html) not touched: it already uses `esc`.
+- Change: showError builds `<div class="alert alert-error">` with createElement and sets textContent; same class, same place, the old box replaced.
+- Tests: test_error_text.py E1-E6 ALL PASS (E6 new: a fake DOM in node that throws if innerHTML is used; typed markup shown as text). node --check on the
+  page scripts OK.
+- PHOTO-MIRROR-DUP (F8 b): already done on 2026-12-09 (register 186, PR 39), present in production listing_scraper.py; backlog corrected on PR 113.

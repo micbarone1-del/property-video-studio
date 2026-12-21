@@ -3988,7 +3988,11 @@ function showCostPanel(costData, type) {
 
 
 function showError(msg) {
-  errorMsg.innerHTML = `<div class="alert alert-error">⚠ ${msg}</div>`;
+  // 2026-12-21 (F8, register 307): the message goes in as TEXT, never as HTML (some server details repeat what the user typed). No caller passes markup.
+  const box = document.createElement('div');
+  box.className = 'alert alert-error';
+  box.textContent = '⚠ ' + (msg == null ? '' : msg);
+  errorMsg.replaceChildren(box);
 }
 
 
