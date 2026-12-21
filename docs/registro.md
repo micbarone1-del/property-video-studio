@@ -1926,3 +1926,9 @@ Michele, 2026-12-21: "PR111 ok rilascio e ok anteprima fatto merge".
   no pause file in production (generation not paused); `/admin/generation-status` without key answers 403 as before.
 - Declared done: PR 111 is live. NOT yet seen live: the red page and the 24 h reminder in a real pause (they show only when generation is paused).
 - PR 112 (this branch): main merged, register blocks kept in order 299, 300, 301, 302.
+
+## Block 303 - 2026-12-21 - Release of PR 112 (fake-test fixes) and end-of-day docs
+Michele, 2026-12-21: "Ok rilascio e merge fatto".
+- Before: pvs-status: commit 7db5015, http 200, no job generating or queued.
+- `sudo pvs-deploy` 05:36 UTC: "OK: deployed 7db5015 -> 004f9cb (return point 7db5015)"; PASS py_compile fake_idempotency.py; health ok, fake_providers false, new tracebacks 0.
+- Docs: status.md DOC-2026-12-21a and backlog.md DOC-2026-12-21a appended (branch docs-eod-1220, PR 113). Declared done: PR 112 live; docs PR open, not merged.
