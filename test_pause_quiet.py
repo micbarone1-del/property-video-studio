@@ -13,6 +13,8 @@ PQ6 pause / resume endpoints: resume writes resumed_at, pause clears it
 PQ7 a refused or held draft keeps its state during the pause; a daily-cap draft keeps cap_alerted
 PQ8 a second resume does not move resumed_at
 PQ9 a draft older than PVS_AUTO_START_NOT_BEFORE is not marked
+PQ10-PQ11 one reminder mail a day while paused (register 299)
+PQ12-PQ13 the pause for the pages (red full page) and the wiring
 """
 import asyncio, os, sys, tempfile, types
 from datetime import datetime, timedelta
@@ -117,6 +119,32 @@ check("PQ7 refused / held keep their state; a daily-cap draft keeps cap_alerted"
       A.JOBS["r1"]["auto_start"]["state"] == "refused" and A.JOBS["h1"]["auto_start"]["state"] == "held"
       and A.JOBS["c1"]["auto_start"].get("cap_alerted") is True and A.JOBS["c1"]["auto_start"]["reason"] == "generazione in pausa"
       and STARTS == ["d1"], (A.JOBS["r1"].get("auto_start"), A.JOBS["h1"].get("auto_start"), A.JOBS["c1"].get("auto_start"), STARTS))
+
+# PQ10-PQ12 (register 299): one reminder a day while paused; the pause for the pages
+import maintenance_scheduler as MS
+MAILS = []
+MS.send_notification = lambda subject, body, **k: (MAILS.append((subject, body, k.get("kind"))), {"email": True, "push": False})[1]
+set_pause({"paused": True, "message": "Luma <down>", "paused_at": (datetime.utcnow() - timedelta(hours=2)).isoformat()})
+run(A._pause_reminder_tick())
+ok_quiet = MAILS == []
+set_pause({"paused": True, "message": "Luma <down>", "paused_at": (datetime.utcnow() - timedelta(hours=25)).isoformat()})
+run(A._pause_reminder_tick()); run(A._pause_reminder_tick())
+check("PQ10 paused 2 h: no reminder; paused 25 h: ONE reminder, not a second one in the next tick",
+      ok_quiet and len(MAILS) == 1 and MAILS[0][2] == "pause_reminder" and "25" in MAILS[0][0] and "&lt;down&gt;" in MAILS[0][1], MAILS)
+st = A._get_generation_pause_state()
+st["reminded_at"] = (datetime.utcnow() - timedelta(hours=25)).isoformat(); set_pause(st)
+run(A._pause_reminder_tick())
+run(A.resume_generation()); run(A._pause_reminder_tick())
+check("PQ11 a day after the last reminder: one more; after the resume: none", len(MAILS) == 2, MAILS)
+run(A.pause_generation("test pagina"))
+pp = A._generation_pause_payload()
+check("PQ12 the pause for the pages: paused, message, hours, partner drafts waiting; not paused -> paused False",
+      pp.get("paused") is True and pp.get("message") == "test pagina" and pp.get("hours") is not None and isinstance(pp.get("partner_drafts"), int)
+      and (run(A.resume_generation()) or True) and A._generation_pause_payload() == {"paused": False}, pp)
+src = open("api_server.py", encoding="utf-8").read(); op = open("operator_page.html", encoding="utf-8").read(); ui = open("ui.html", encoding="utf-8").read()
+check("PQ13 wiring: status carries the pause, the loop calls the reminder, both pages turn red and poll",
+      '"pause": _generation_pause_payload()' in src and "await _pause_reminder_tick()" in src and op.count("paintPause(d.pause)") == 2
+      and "body.all-stopped" in op and "all-stopped" in ui and "setInterval(checkGenerationPauseStatus" in ui)
 
 print("RESULT: %d PASS / %d FAIL" % (sum(res), len(res) - sum(res)))
 sys.exit(0 if all(res) else 1)
