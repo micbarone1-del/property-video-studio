@@ -1910,3 +1910,19 @@ Cost: one extra clip per missing scene (~0.37 EUR at 720p), at most once per sce
 - Result: fov < 75 deg 31 scenes, new_max median 0.002, mean 0.034, over 0.20: 1 (3%); 75-89 deg 35, median 0.001, mean 0.033, 1 (3%); >= 90 deg 168, median 0.000, mean 0.025, 3 (2%). Spearman fov vs new_max -0.06.
 - Reading: no relation on these clips. The clips move little (median new area about 0), so the camera rarely leaves what the photo shows, whatever its angle; the measure is a share of the frame, so a narrow photo would show a larger share for the same move, and even that is not visible. Nothing to change in production; the hypothesis may matter for larger moves (R&D world model), not for today's Luma clips.
 - Fresh sub-agent review of block 299: nothing blocks (13 PASS re-run; no race: the reminder reads and writes the file with no await between; at most one mail a day; reason escaped in mail and pages; Relinx sees nothing new). Applied: the red bar's button on the main dashboard asks for a confirmation and only resumes (it used the pause toggle: a click after another device resumed opened the pause prompt); "bozze partner in attesa" counts only drafts that start by themselves (not refused / held); the hours on the main dashboard parse the time without microseconds (older iPad Safari could show NaN). Noted: the 60 s poll brings up the access-key prompt sooner when the key is missing.
+
+## Block 301 - 2026-12-20 - Full fake-instance regression on the released code (29dd11c), zero cost; two test-side fixes (branch fake-tests-mail)
+- First run (fake instance started by hand with a dummy alert sender): fake_failure_paths 20/0; fake_partial_clips 12/0; fake_stop_resume 16 PASS / 1 FAIL (S6: recovery mail 0); fake_rework_stop 15/0; fake_idempotency 7 PASS / 3 FAIL (I1c, I3c mails 0; I4 job held for pronunciation); fake_webhook_fail 9 PASS / 1 FAIL (W5 mail 0); fake_media_links 12/0; fake_scene_add_remove 5/0; fake_partner_e2e 20/0; fake_load n=20 k=4 5/0.
+- Cause, test side only: fake_stop_resume restarts the instance with start_fake.sh, which set no alert sender: from then on every alert was "skipped" (no recipients or SMTP creds) and the mail counts were 0 in the following suites. fake_idempotency used new agencies without confirming their pronunciation (hold of block 266).
+- Fixes: start_fake.sh gives a dummy sender (ALERT_EMAIL_FROM / ALERT_EMAIL_PASSWORD) when none is set (smtplib is replaced in fake mode: mails go to the outbox, nothing is sent); fake_idempotency confirms its four agencies first (fake_failure_paths.confirm_agency).
+- Re-run of the three suites with the instance started by start_fake.sh: fake_stop_resume 17 PASS / 0 FAIL; fake_idempotency 10 PASS / 0 FAIL; fake_webhook_fail 10 PASS / 0 FAIL. Result: every fake suite passes on the released code; no app defect found.
+
+## Block 302 - 2026-12-21 - Release of PR 111 (F5 pause reminder + red full-page signal)
+Michele, 2026-12-21: "PR111 ok rilascio e ok anteprima fatto merge".
+- Before: `pvs-status`: commit 29dd11c, http 200, no job generating or queued (draft 42, done 57, awaiting_approval 7, failed 14, interrupted 1).
+- `sudo pvs-deploy` at 05:17 UTC: ROLLBACK commit 29dd11c; now at 7db5015; PASS py_compile api_server.py, test_pause_quiet.py; PASS node --check ui.html;
+  health ok, fake_providers false, new tracebacks 0. "OK: deployed 29dd11c -> 7db5015 (return point 29dd11c)".
+- After: production files contain `_pause_reminder_tick` / `PAUSE_REMINDER_HOURS` (api_server.py) and the `all-stopped` class (ui.html, operator_page.html);
+  no pause file in production (generation not paused); `/admin/generation-status` without key answers 403 as before.
+- Declared done: PR 111 is live. NOT yet seen live: the red page and the 24 h reminder in a real pause (they show only when generation is paused).
+- PR 112 (this branch): main merged, register blocks kept in order 299, 300, 301, 302.
