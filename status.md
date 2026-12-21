@@ -1913,3 +1913,15 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
 - Michele 2026-12-17: base model stability at volume FIRST; no aesthetic work or new features until level 0 (F1-F8) is closed or blocked with a written reason. Section "ORDINE DI PRIORITÀ (17/12)" at the top of backlog.md, pointing to existing items.
 - Checked today (read only): fallback narration 0 of 17 since 2026-11-08 (the "1 in 3" figure is old); T-V1 jobs with phase_log 4 of 20; T-RX1/T-RX2 PASS on one video (register 229), the earlier "NOT RUN" line of 2026-12-15 here was wrong; portrait rule on manual photo changes already done (block 152, 2026-12-03); PREV-6 exists only as a one-line mention (backlog "2026-12-04", cases D, start photo check): moved to F8, first verify whether it still happens on recent jobs.
 - Released today: vertical 9:16 option (PR 92) and pvs-deploy no longer blocked by a held job (PR 93), production 00d6840 (register 275). Relinx 7a6c6ce8 (shop) still held for pronunciation until 2026-12-24; Michele told Relinx it will not be made.
+
+## 2026-12-21 (DOC-2026-12-21a) - state after 2026-12-20..21 (register 295-302)
+- Production 004f9cb (released 2026-12-21 05:36 UTC). Releases since 2026-12-19: PR 107 Luma 429 wait and retry (F4-L1), PR 108 readable manual upload error (D5),
+  PR 109 one mail per missing clip (F8), PR 110 quiet pause (no start attempts and no "Bozza partner ferma" mails during a pause), PR 111 pause reminder every 24 h
+  + red full page on the operator pages while paused (05:17 UTC, register 302), PR 112 fake-test fixes only.
+- NOT seen live yet: the red page and the 24 h reminder in a real pause (they appear only while generation is paused).
+- T-V4 (operator minutes): Michele's estimate replaces the measurement: good video = seconds to check and approve (release should be automatic in production);
+  a problem = from a couple of minutes (another rework, photo change) up to 2-3 hours (a bug).
+- Full fake regression on the released code 29dd11c (register 301), zero cost: every suite PASS (failure paths 20, partial clips 12, stop/resume 17, stop during rework 15,
+  idempotency 10, webhook failure 10, media links 12, scene add/remove 5, partner end-to-end 20, load n=20 5). The 5 failures of the first run were test-side (fake started
+  without a dummy mail sender; agencies not confirmed for pronunciation), fixed in PR 112. No app defect found.
+- R&D photo field of view (/opt/pvs-share/rnd/fov102.csv) vs clip QC and vs measured new area new_max (register 298, 300): no relation on production data.
