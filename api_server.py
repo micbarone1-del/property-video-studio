@@ -870,6 +870,10 @@ def _validate_image_bytes(data: bytes) -> bool:
 
 
 # ── Job persistence ────────────────────────────────────────────────────────────
+# 2026-12-21 (F8, register 304): jobs whose last save failed. The in-memory job is right, the disk copy is old: a restart would reload the old state.
+_SAVE_FAILED: dict = {}
+
+
 def _save_job(job_id: str):
     try:
         job = JOBS.get(job_id)
@@ -879,8 +883,11 @@ def _save_job(job_id: str):
         meta_path = JOBS_DIR / job_id / "job_meta.json"
         meta_path.parent.mkdir(parents=True, exist_ok=True)
         _atomic_write_json(meta_path, job)
+        _SAVE_FAILED.pop(job_id, None)   # 2026-12-21 (F8, register 304): saved again = no longer failing
     except Exception as e:
         log.warning(f"[Jobs] Could not save job meta for {job_id}: {e}")
+        # 2026-12-21 (F8, register 304): remembered so the 60 s loop retries it and tells the operator once (_save_failed_tick)
+        _SAVE_FAILED.setdefault(job_id, {"first_at": datetime.utcnow().isoformat(timespec="seconds"), "reported": False})["error"] = str(e)[:300]
 
 
 def _load_jobs_from_disk():
@@ -4350,6 +4357,35 @@ async def _stalled_draft_tick(auto_start):
             push_message=f"Bozza partner ferma: {name}", priority="high", tags=["warning"])
 
 
+async def _save_failed_tick():
+    """2026-12-21 (F8, register 304): retries every job whose save failed; the ones still failing are told to the operator in ONE mail,
+    once per failure episode (until the job saves again), so a full disk does not send a mail per minute."""
+    if not _SAVE_FAILED:
+        return
+    import html
+    for jid in list(_SAVE_FAILED):
+        _save_job(jid)                         # success removes it; a job deleted from memory meanwhile is dropped
+        if jid not in JOBS:
+            _SAVE_FAILED.pop(jid, None)
+    new = [(j, dict(v)) for j, v in list(_SAVE_FAILED.items()) if not v.get("reported")]
+    if not new:
+        return
+    rows = "".join(f"<li><b>{html.escape(str((JOBS.get(j) or {}).get('property_name') or j))}</b> ({html.escape(j)}) - dal {html.escape(v.get('first_at') or '')} UTC: "
+                   f"{html.escape(v.get('error') or '')}</li>" for j, v in new)
+    body = ("<p>Non riesco a salvare su disco lo stato di questi video. In memoria è giusto, ma un riavvio del server (anche un rilascio) "
+            "tornerebbe allo stato vecchio.</p><ul>" + rows + "</ul><p><b>Non riavviare il server</b> prima di aver risolto "
+            "(spazio su disco, permessi). Riprovo da solo ogni minuto; non ti scrivo di nuovo per gli stessi video finché non si salvano.</p>")
+    names = ", ".join(str((JOBS.get(j) or {}).get("property_name") or j) for j, _ in new)
+    # marked as told even when mail and push both failed: send_notification has already put it on the operator page (a retry every minute
+    # would add one entry there per minute while the mail is down; review of register 305)
+    await _notify_operator(new[0][0] if len(new) == 1 else None, "Save failed", f"Salvataggio non riuscito: {len(new)} video",
+                           body, f"Salvataggio su disco non riuscito: {names}. Non riavviare il server.", priority="high", kind="save_failed")
+    for j, _ in new:
+        e = _SAVE_FAILED.get(j)       # a worker thread may have saved it (and removed it) meanwhile
+        if e:
+            e["reported"] = True
+
+
 async def _auto_start_loop():
     while True:
         try:
@@ -4365,6 +4401,10 @@ async def _auto_start_loop():
             await _stalled_draft_tick(auto_start)      # after the tick: a draft started in this tick is not reported
         except Exception as e:
             log.warning(f"[AutoStart] stalled-draft check failed (non-fatal): {e}")
+        try:
+            await _save_failed_tick()      # 2026-12-21 (F8, register 304)
+        except Exception as e:
+            log.warning(f"[Jobs] save-failed check failed (non-fatal): {e}")
         try:
             import heartbeat_watchdog      # 2026-11-23: mails once if the maintenance cron has stopped (blocking SMTP runs in a thread)
             await asyncio.to_thread(heartbeat_watchdog.tick)
