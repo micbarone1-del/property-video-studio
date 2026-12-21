@@ -1932,3 +1932,18 @@ Michele, 2026-12-21: "Ok rilascio e merge fatto".
 - Before: pvs-status: commit 7db5015, http 200, no job generating or queued.
 - `sudo pvs-deploy` 05:36 UTC: "OK: deployed 7db5015 -> 004f9cb (return point 7db5015)"; PASS py_compile fake_idempotency.py; health ok, fake_providers false, new tracebacks 0.
 - Docs: status.md DOC-2026-12-21a and backlog.md DOC-2026-12-21a appended (branch docs-eod-1220, PR 113). Declared done: PR 112 live; docs PR open, not merged.
+
+## Block 306 - 2026-12-21 - F8 (c) read only: language, characters and format of what the partner API tells agencies (Michele 2026-12-21)
+Searched: partner_messages.py (MESSAGES, public_failure, expiry_message), agency_pronunciation.hold_message, api_server `_partner_status_payload`,
+`_partner_failure_fields`, `_partner_hold_fields`, `_partner_expiry_fields`, `_partner_webhook_payload`, every HTTPException in the /v1 routes, get_current_partner.
+- OK: every sentence meant for the agency's user (failure_message, hold message, link expiry) comes from ONE table per language (it / en, default it),
+  same in the status response and in the webhook; Italian accents correct (è, partirà); dates dd/mm/yyyy in Italian, yyyy-mm-dd in English. The internal
+  job "message" (e.g. "Ricevuto da Relinx ... -- elaborazione in corso") is never in the partner response.
+- DEFECT: partner request with mostly vertical photos, job-level vote (api_server POST /v1/videos, `failure_code: "unsupported_format"`, English text
+  PORTRAIT_REFUSAL_MESSAGE). unsupported_format is not in partner_messages.INPUT_INTERNAL, so the partner gets `generation_failed` "Non è stato possibile
+  produrre il video. Il nostro team è stato avvisato." This contradicts Michele's choice B of 2026-12-02 (portrait = input_not_suitable, comment in
+  listing_scraper.py near PORTRAIT_REFUSAL_MESSAGE). Relinx-visible: proposal to Michele first.
+- English only, whatever the language: the technical errors of the API (401 key, 403/404, 410 expired, 422 fields, 429 limit, 502 sample). They are for
+  the partner's developers. Format differs: our errors have `detail` as text, FastAPI's automatic field validation errors have `detail` as a list.
+- Minor format difference: the pronunciation-hold `expires_at` has microseconds (isoformat()), the link expiry `expires_at` has seconds; both UTC without "Z".
+- Not changed: anything. Decisions for Michele listed in chat.
