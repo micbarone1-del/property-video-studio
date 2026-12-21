@@ -1932,3 +1932,23 @@ Michele, 2026-12-21: "Ok rilascio e merge fatto".
 - Before: pvs-status: commit 7db5015, http 200, no job generating or queued.
 - `sudo pvs-deploy` 05:36 UTC: "OK: deployed 7db5015 -> 004f9cb (return point 7db5015)"; PASS py_compile fake_idempotency.py; health ok, fake_providers false, new tracebacks 0.
 - Docs: status.md DOC-2026-12-21a and backlog.md DOC-2026-12-21a appended (branch docs-eod-1220, PR 113). Declared done: PR 112 live; docs PR open, not merged.
+
+## Block 304 - 2026-12-21 - LETTURA F8 (a): a failed job save is not reported (branch f8-save-job-alert)
+Backlog DOC-2026-12-01m: "`_save_job` logs a failed write but does not report it, so a release can be lost after a restart". Order agreed with Michele 2026-12-21.
+What exists (searched the bare name `_save_job`, `atomic_write_json`, `_notify_operator`, `send_notification`, `_auto_start_loop`):
+- api_server.py `_save_job(job_id)` (one function, 90 call sites, from the event loop and from worker threads): status_log.note_status, mkdir, job_recovery.atomic_write_json
+  (temp file + fsync + os.replace, so a failure leaves the OLD file intact). Any exception -> `log.warning("[Jobs] Could not save job meta ...")` and nothing else.
+  The in-memory JOBS entry stays correct; what is lost is the disk copy, so a restart (or pvs-deploy) reloads the OLD state: e.g. a release, an approval, a rework result.
+- Causes: disk full / permissions / a value json cannot write (a type that is not JSON). Production log since the restart of 05:36 today: 0 occurrences (short window, weak evidence).
+- Existing alert path: `_notify_operator` (async) -> maintenance_scheduler.send_notification (mail + push + operator inbox). Existing 60 s loop `_auto_start_loop`
+  (always running, also with auto start off) already hosts the pause reminder and the stalled-draft check.
+- Existing cooldowns in maintenance_scheduler (ALERT_COOLDOWN_MINUTES, WARN_ALERT_COOLDOWN_HOURS) are for the maintenance checks, not per job: not reused.
+Proposal (extend, no new module, no new switch, no new constant):
+1. `_save_job`: on failure ALSO record `{job_id: {first_at, error}}` in a module dict `_SAVE_FAILED`; on a later success remove the entry.
+   The write itself is unchanged.
+2. New `_save_failed_tick()` in the existing 60 s loop: for each recorded job, try `_save_job` again (a transient failure heals itself, no mail);
+   jobs still failing and not yet reported -> ONE mail listing them (property name, error, "non riavviare il server prima di aver risolto"),
+   kind="save_failed"; each job is reported once per failure episode (until it saves again), so a full disk does not send a mail per minute.
+3. Same text on the operator page through the operator inbox (send_notification already records it).
+Not changed: the write, the job state, anything Relinx sees. NOT in scope: making pvs-deploy refuse while a save is failing (possible later, root script).
+Tests: test_save_failed.py (fake write failure: first failure no mail; still failing at the tick -> one mail; next tick no mail; success removes it; heal at retry -> no mail).
