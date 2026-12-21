@@ -8,7 +8,7 @@ SF3 next tick, still failing -> no second mail
 SF4 the disk works again -> the tick saves it, the record is gone, job_meta.json holds the new state
 SF5 a failure that heals at the first retry -> no mail at all
 SF6 two jobs failing together -> ONE mail listing both
-SF7 the mail could not be sent -> told again at the next tick (not marked as reported)
+SF7 the mail could not be sent -> not sent again every minute (the operator page already has it); name escaped
 SF8 a job removed from memory while failing -> dropped, no mail
 """
 import asyncio, json, os, sys, tempfile, types
@@ -87,9 +87,9 @@ run(A._save_failed_tick())
 # SF7
 MAILS.clear(); MAIL_OK[0] = False
 A.JOBS["j5"] = {"status": "done", "property_name": "Casa <b>Cinque</b>"}; BROKEN.add("j5"); A._save_job("j5")
-run(A._save_failed_tick()); MAIL_OK[0] = True; run(A._save_failed_tick()); run(A._save_failed_tick())
-check("SF7 mail not sent -> told again next tick, then not again; name escaped",
-      len(MAILS) == 2 and "&lt;b&gt;Cinque" in MAILS[1]["body"] and A._SAVE_FAILED["j5"]["reported"] is True, MAILS)
+run(A._save_failed_tick()); run(A._save_failed_tick()); MAIL_OK[0] = True
+check("SF7 mail not sent -> not retried every minute (operator page has it); name escaped",
+      len(MAILS) == 1 and "&lt;b&gt;Cinque" in MAILS[0]["body"] and A._SAVE_FAILED["j5"]["reported"] is True, MAILS)
 BROKEN.discard("j5"); run(A._save_failed_tick())
 
 # SF8

@@ -4376,11 +4376,14 @@ async def _save_failed_tick():
             "tornerebbe allo stato vecchio.</p><ul>" + rows + "</ul><p><b>Non riavviare il server</b> prima di aver risolto "
             "(spazio su disco, permessi). Riprovo da solo ogni minuto; non ti scrivo di nuovo per gli stessi video finché non si salvano.</p>")
     names = ", ".join(str((JOBS.get(j) or {}).get("property_name") or j) for j, _ in new)
-    if await _notify_operator(new[0][0] if len(new) == 1 else None, "Save failed", f"Salvataggio non riuscito: {len(new)} video",
-                              body, f"Salvataggio su disco non riuscito: {names}. Non riavviare il server.", priority="high", kind="save_failed"):
-        for j, _ in new:
-            if j in _SAVE_FAILED:
-                _SAVE_FAILED[j]["reported"] = True
+    # marked as told even when mail and push both failed: send_notification has already put it on the operator page (a retry every minute
+    # would add one entry there per minute while the mail is down; review of register 305)
+    await _notify_operator(new[0][0] if len(new) == 1 else None, "Save failed", f"Salvataggio non riuscito: {len(new)} video",
+                           body, f"Salvataggio su disco non riuscito: {names}. Non riavviare il server.", priority="high", kind="save_failed")
+    for j, _ in new:
+        e = _SAVE_FAILED.get(j)       # a worker thread may have saved it (and removed it) meanwhile
+        if e:
+            e["reported"] = True
 
 
 async def _auto_start_loop():

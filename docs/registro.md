@@ -1952,3 +1952,12 @@ Proposal (extend, no new module, no new switch, no new constant):
 3. Same text on the operator page through the operator inbox (send_notification already records it).
 Not changed: the write, the job state, anything Relinx sees. NOT in scope: making pvs-deploy refuse while a save is failing (possible later, root script).
 Tests: test_save_failed.py (fake write failure: first failure no mail; still failing at the tick -> one mail; next tick no mail; success removes it; heal at retry -> no mail).
+
+## Block 305 - 2026-12-21 - F8 (a) built, tested, reviewed (branch f8-save-job-alert)
+- Code as in the LETTURA of block 304: `_SAVE_FAILED` record in `_save_job`, `_save_failed_tick()` in the existing 60 s loop. No new module, switch or constant.
+- Tests: test_save_failed.py 8 PASS / 0 FAIL; test_pause_quiet 13/0, test_operator_inbox 24/0, test_failed_clips 20/20.
+- Fresh sub-agent review: nothing blocking. Applied: (1) a worker thread that saves the job during the mail no longer causes a KeyError (and a second mail);
+  (2) a job is marked as told even when mail and push both failed, because send_notification already put it on the operator page (otherwise one entry per minute).
+  Not applied, written as residual in AUTOMATION_TEST_PLAN.md: a save that keeps failing and healing gets one mail per episode (a cooldown is a new constant: Michele's ok);
+  a failure is told up to 60 s later, so a crash in that minute is not told.
+- Opus: not needed by the rule (no change to job state, delivery, cost, Relinx or narration: only an alert when the write fails).
