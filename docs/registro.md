@@ -1973,3 +1973,20 @@ not needed: building the box with `textContent` is enough, no new function. Oper
 - PHOTO-MIRROR-DUP (F8 b): already done on 2026-12-09 (register 186, PR 39), present in production listing_scraper.py; backlog corrected on PR 113.
 - Fresh sub-agent review: no blocking finding; all 36 callers pass plain text; replaceChildren already used in ui.html (no new browser need). Applied: the
   double "⚠ ⚠" of two callers (they added their own sign). Not changed: line ~1515 appends scene counts with innerHTML += (numbers only, stays safe).
+
+## Block 310 - 2026-12-22 - F7 cost per full video: 720p + Topaz vs 1080p (read only, zero cost; branch f7-cost-per-video)
+Data: production job_meta `cost_actual` / `cost_actual_raw` of every DONE job (cost_tracker rates, NOT the provider invoices) + ffprobe of the 720p jobs' files.
+Rates in cost_tracker.py: Luma direct per 5 s clip 1080p 1.20 USD (measured on the Luma billing page), 720p 0.30 USD (measured 2026-12-02, register 143)
++ Topaz to 1080p 0.10 USD (5 s x 0.02, fal price page) = 0.40 USD; USD_TO_EUR 0.92.
+| 6-scene video | Luma clips | Claude (median) | Topaz | infra share | total recorded |
+|---|---|---|---|---|---|
+| 1080p (9 done jobs, 2026-11-13..12-03) | 6.62 EUR | 0.51 (0.26-0.63) | 0 | 1.74 | 8.63-9.89 |
+| 720p + Topaz (4 done jobs, 2026-12-03..12-17) | 2.21 EUR (Topaz included) | 0.57 (0.22-0.88) | in the clip price | 1.74-3.48 | 4.84-6.09 |
+- Difference: Luma part -4.42 EUR per video (-67%); a reworked clip 0.37 EUR instead of 1.10. Variable cost without infra: about 2.8 EUR (720p) vs 7.1 EUR (1080p).
+- The infra share is the monthly server cost divided by the month's jobs: it went UP in December (fewer jobs), it is not a cost of the resolution.
+- The 4 720p jobs: final file AND clips 1920x1080 (Topaz applied). Voice cost 0 in all records.
+- Quality: compared on ONE clip (register 212) and T-RX1 on 14d49346 (720p job: sharpness of the delivered file equal to the clips, register 229). No complaint recorded.
+- NOT verified: the real December invoices (Luma credits used, fal Topaz charges) against these rates; the 19 jobs marked "360p" carry the 1080p rate
+  (recorded before the resolution-aware price; they were tests), so they are left out. The old "none" jobs (25, before 2026-11-06) are 1080p by default.
+- Reading: 720p + Topaz is the cheaper default by about 4.4 EUR per standard video, quality not worse in the checks made. Decision of the default and of
+  the tier prices: Michele. Suggested check before deciding: the Luma and fal billing pages for December (Michele, they are not reachable from here).
