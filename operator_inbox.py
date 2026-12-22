@@ -81,6 +81,8 @@ def is_resolved(entry, job):
         return False
     if job is None:
         return True
+    if entry.get("kind") == "video_removal_warning":   # 2026-12-22 (register 318): approved, or its videos already removed
+        return job.get("status") != "awaiting_approval" or bool(job.get("video_removed_at"))
     if entry.get("kind") == "cap_wait":
         return job.get("status") != "draft" or (job.get("auto_start") or {}).get("state") != "waiting"
     return bool(job.get("released")) or job.get("failure_code") in ("rejected_by_operator", "rejected_draft")   # block 268: a refused draft too
