@@ -1981,3 +1981,13 @@ not needed: building the box with `textContent` is enough, no new function. Oper
 - Plural room words (Michele: "penso sia stata già implementata"), read only: scene_script.ROOM_KEYWORDS has "camere" and "bagni" since Patch Q (October);
   the other plurals proposed by Opus on 2026-12-10 (register 195: "terrazze", "balconi", "giardini", ...) are NOT there. The guard against "una delle camere"
   when the listing has only one bedroom is NOT built: only the prompt line of 2026-12-10 (listing_scraper.py, "una delle ... / uno dei ...") exists.
+
+## Block 309 - 2026-12-22 - PREV-6 read only: does a clip still show a different place than its photo? (branch f8-prev6-check)
+Backlog "2026-12-04 - cause dei rifacimenti" case D: 5 of 78 flagged clips, 4 in old jobs without category. Data (production, read only, zero cost):
+- job_meta qc_results (last verdict per scene, type video) with `space_matches: false`: 3 clips in all, all before 2026-11-10 (10e6e3b5 scene 1,
+  3fcff5a9 scene 2 exterior, 0fb0ec48 scene 3; two without category). Since 2026-12-04: 24 clip verdicts, 0 with a different place.
+- scene_risk_events.jsonl since 2026-12-04: first generation 18 pass, 5 flag, 0 reject, 1 failed; rework 1 pass.
+- Reading: not seen again since the categories exist, but only 24 clips since 2026-12-04 (few generations): weak evidence. PREV-6 (a start-photo check)
+  is NOT needed now; the QC field space_matches already catches it and stays watched. Re-check together with F1 at 60-80 first clips.
+- Also found: PREV-4 (reason of each manual rework) is DONE since 2026-12-17 (register 279, released c271eff), the backlog line "NON INIZIATO" was old.
+  The reason is asked in the rework panel (ui.html rw-reason) and stored (api_server `rework_reasons` form field). 0 manual reworks with a reason since then.
