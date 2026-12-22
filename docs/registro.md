@@ -2105,3 +2105,6 @@ Received from the R&D session (message, relayed automatically). Summary:
 - R&D suggested rule (decision is Michele's): among photos of the same room prefer FOV >= 90; depth as needed for video QC.
 Our own data (block 312): first-clip not ok deep 16/67 (24%), medium 5/49 (10%), shallow 0/15.
 Declared: the R&D condition for LEARN-SEL-4 is "do not pick a narrower photo". Nothing built; the FOV is not measured in our pipeline today (it would be a new step: LETTURA + Michele's ok first).
+- Cross-check (read-only, zero cost): R&D fov102.csv joined with production scenes_config depth (scene_NNN.jpg taken as scenes_config[NNN]: assumption, not verified on every job; 31 rows unmatched).
+  deep n=294 wide>=90 70% (median 100 deg); medium n=210 68% (median 99); shallow n=57 50% (median 92); no depth n=66 59%.
+  Reading: deep and medium photos are equally wide, shallow ones are narrower more often. So "prefer medium over deep" fits R&D; "prefer shallow" would often pick a narrower photo.
