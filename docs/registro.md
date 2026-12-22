@@ -2010,3 +2010,8 @@ LETTURA (from block 306; searched INPUT_INTERNAL, unsupported_format, public_fai
 - Retention (Michele "5 ok ma 30 gg"): today retention_policy deletes manual job folders ONLY when the disk is at 80 % or more (now 50 %), oldest first,
   never "keep" jobs or jobs active in the last 14 days. Test material 30 days already decided (2026-12-14). Requirement to confirm before any code.
 - Backup off the server (Michele "4"): postponed until there are volumes.
+- Fresh sub-agent review: one BLOCKING, fixed: test_agency_setup AS10 compared the sent expires_at with the stored one (microseconds); it now compares
+  the first 19 characters (31/31 PASS). MINOR applied: the listing_scraper comment that said unsupported_format reaches Relinx as generation_failed.
+  Noted: the English PORTRAIT_REFUSAL_MESSAGE is no longer sent; the partner gets the standard input_not_suitable sentence of its language (intended).
+  Checked by the reviewer: unsupported_format is written in one place and INPUT_INTERNAL read in one place; status, duplicate answer, creation answer and
+  webhook all go through the same functions.

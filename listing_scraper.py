@@ -466,7 +466,7 @@ def check_listing_acceptance(photos: list) -> dict:
         msg += " Foto escluse: " + ", ".join(f"{n} {r}" for r, n in sorted(excl.items(), key=lambda x: -x[1])) + "."
     result["excluded"] = excl
     # 2026-12-02 (Michele, choice B): a listing refused because of portrait photos is "insufficient_photos" like any other (Relinx: input_not_suitable with this
-    # Italian text, whose "Foto escluse" list names the "foto verticale"); NOT unsupported_format, which Relinx receives as generation_failed.
+    # Italian text, whose "Foto escluse" list names the "foto verticale"); NOT unsupported_format (since 2026-12-22, register 311, unsupported_format is also input_not_suitable for Relinx).
     result.update({"ok": False, "code": "insufficient_photos", "message": msg})
     log.warning(f"[Scraper] Listing rejected (insufficient_photos): {msg}")
     return result
