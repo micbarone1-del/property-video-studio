@@ -2842,7 +2842,12 @@ def _partner_hold_fields(job: dict) -> dict:
     if not hold:
         return {}
     import agency_pronunciation as _ap
-    return {"reason": "waiting_agency_pronunciation", "expires_at": hold.get("expires_at"),
+    exp = hold.get("expires_at")
+    try:   # 2026-12-22 (register 311, Michele "1c"): whole seconds, like the video-link expires_at (the stored value is unchanged)
+        exp = datetime.fromisoformat(exp).isoformat(timespec="seconds")
+    except Exception:
+        pass
+    return {"reason": "waiting_agency_pronunciation", "expires_at": exp,
             "message": _ap.hold_message(partner_messages.normalize_language(job.get("language")), hold.get("expires_at"))}
 
 

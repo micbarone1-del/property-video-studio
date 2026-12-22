@@ -168,7 +168,7 @@ with their own `?v=`.
 
 | `failure_code` | Meaning | What to do |
 |---|---|---|
-| `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, or photo quality, found by our automatic check or by our reviewer before production (for example a duplicate listing or a property type not suited to the video). `failure_message` says why. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
+| `input_not_suitable` | The listing cannot make a standard video: not enough usable photos or environments, photo quality, or mostly vertical (portrait) photos, found by our automatic check or by our reviewer before production (for example a duplicate listing or a property type not suited to the video). `failure_message` says why. | Add photos and send again (a new request with the same `external_ref` starts a fresh attempt). |
 | `generation_failed` | A processing error on our side. Our team is told automatically. | Nothing; we contact you if needed. You may retry later. |
 | `rejected_by_operator` | Our reviewer did not accept the finished video. | Contact us. |
 | `pronunciation_not_confirmed` | The agency did not confirm the pronunciation of its name within 7 days. | Confirm it (agency profile) and send the request again. |

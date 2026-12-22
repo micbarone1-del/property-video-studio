@@ -40,4 +40,10 @@ pipe = src.split("Pipeline failed:")[1][:900]
 check("PM15 a failure in the first generation tells the partner and the operator", "_send_partner_webhook(job_id" in pipe and "_notify_operator" in pipe)
 page = Path("operator_page.html").read_text()
 check("PM16 the dashboard has the Rifiuta button", "rejectJob(" in page and "/reject" in page)
+# 2026-12-22 (register 311): mostly vertical photos (job-level vote) are an input refusal, not a processing error, in both languages
+_pf = F(failure_code="unsupported_format", failure_public_message="Photos are mostly vertical (portrait): this format is not supported at the moment.")
+_pe = F(failure_code="unsupported_format", language="en", failure_public_message="Photos are mostly vertical (portrait): this format is not supported at the moment.")
+check("PM17 unsupported_format -> input_not_suitable, Italian sentence (it) and English sentence (en)",
+      _pf == {"failure_code": "input_not_suitable", "failure_message": pm.MESSAGES["it"]["input_not_suitable"]}
+      and _pe == {"failure_code": "input_not_suitable", "failure_message": pm.MESSAGES["en"]["input_not_suitable"]})
 sys.exit(1 if fails else 0)

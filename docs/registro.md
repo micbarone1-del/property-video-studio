@@ -1962,6 +1962,21 @@ Tests: test_save_failed.py (fake write failure: first failure no mail; still fai
   a failure is told up to 60 s later, so a crash in that minute is not told.
 - Opus: not needed by the rule (no change to job state, delivery, cost, Relinx or narration: only an alert when the write fails).
 
+## Block 306 - 2026-12-21 - F8 (c) read only: language, characters and format of what the partner API tells agencies (Michele 2026-12-21)
+Searched: partner_messages.py (MESSAGES, public_failure, expiry_message), agency_pronunciation.hold_message, api_server `_partner_status_payload`,
+`_partner_failure_fields`, `_partner_hold_fields`, `_partner_expiry_fields`, `_partner_webhook_payload`, every HTTPException in the /v1 routes, get_current_partner.
+- OK: every sentence meant for the agency's user (failure_message, hold message, link expiry) comes from ONE table per language (it / en, default it),
+  same in the status response and in the webhook; Italian accents correct (è, partirà); dates dd/mm/yyyy in Italian, yyyy-mm-dd in English. The internal
+  job "message" (e.g. "Ricevuto da Relinx ... -- elaborazione in corso") is never in the partner response.
+- DEFECT: partner request with mostly vertical photos, job-level vote (api_server POST /v1/videos, `failure_code: "unsupported_format"`, English text
+  PORTRAIT_REFUSAL_MESSAGE). unsupported_format is not in partner_messages.INPUT_INTERNAL, so the partner gets `generation_failed` "Non è stato possibile
+  produrre il video. Il nostro team è stato avvisato." This contradicts Michele's choice B of 2026-12-02 (portrait = input_not_suitable, comment in
+  listing_scraper.py near PORTRAIT_REFUSAL_MESSAGE). Relinx-visible: proposal to Michele first.
+- English only, whatever the language: the technical errors of the API (401 key, 403/404, 410 expired, 422 fields, 429 limit, 502 sample). They are for
+  the partner's developers. Format differs: our errors have `detail` as text, FastAPI's automatic field validation errors have `detail` as a list.
+- Minor format difference: the pronunciation-hold `expires_at` has microseconds (isoformat()), the link expiry `expires_at` has seconds; both UTC without "Z".
+- Not changed: anything. Decisions for Michele listed in chat.
+
 ## Block 307 - 2026-12-21 - F8 (c) showError writes text, not HTML (branch f8-showerror-escape)
 LETTURA (backlog 2026-12-19, register 294): ui.html `showError(msg)` is the one place that shows an error/info line on the dashboard; it set
 `errorMsg.innerHTML` with the message inside, and some server details repeat what the user typed. Searched the bare name: 36 calls in ui.html, none passes
@@ -1991,3 +2006,72 @@ Backlog "2026-12-04 - cause dei rifacimenti" case D: 5 of 78 flagged clips, 4 in
   is NOT needed now; the QC field space_matches already catches it and stays watched. Re-check together with F1 at 60-80 first clips.
 - Also found: PREV-4 (reason of each manual rework) is DONE since 2026-12-17 (register 279, released c271eff), the backlog line "NON INIZIATO" was old.
   The reason is asked in the rework panel (ui.html rw-reason) and stored (api_server `rework_reasons` form field). 0 manual reworks with a reason since then.
+
+
+## Block 310 - 2026-12-22 - F7 cost per full video: 720p + Topaz vs 1080p (read only, zero cost; branch f7-cost-per-video)
+Data: production job_meta `cost_actual` / `cost_actual_raw` of every DONE job (cost_tracker rates, NOT the provider invoices) + ffprobe of the 720p jobs' files.
+Rates in cost_tracker.py: Luma direct per 5 s clip 1080p 1.20 USD (measured on the Luma billing page), 720p 0.30 USD (measured 2026-12-02, register 143)
++ Topaz to 1080p 0.10 USD (5 s x 0.02, fal price page) = 0.40 USD; USD_TO_EUR 0.92.
+| 6-scene video | Luma clips | Claude (median) | Topaz | infra share | total recorded |
+|---|---|---|---|---|---|
+| 1080p (9 done jobs, 2026-11-13..12-03) | 6.62 EUR | 0.51 (0.26-0.63) | 0 | 1.74 | 8.63-9.89 |
+| 720p + Topaz (4 done jobs, 2026-12-03..12-17) | 2.21 EUR (Topaz included) | 0.57 (0.22-0.88) | in the clip price | 1.74-3.48 | 4.84-6.09 |
+- Difference: Luma part -4.42 EUR per video (-67%); a reworked clip 0.37 EUR instead of 1.10. Variable cost without infra: about 2.8 EUR (720p) vs 7.1 EUR (1080p).
+- The infra share is the monthly server cost divided by the month's jobs: it went UP in December (fewer jobs), it is not a cost of the resolution.
+- The 4 720p jobs: final file AND clips 1920x1080 (Topaz applied). Voice cost 0 in all records.
+- Quality: compared on ONE clip (register 212) and T-RX1 on 14d49346 (720p job: sharpness of the delivered file equal to the clips, register 229). No complaint recorded.
+- NOT verified: the real December invoices (Luma credits used, fal Topaz charges) against these rates; the 19 jobs marked "360p" carry the 1080p rate
+  (recorded before the resolution-aware price; they were tests), so they are left out. The old "none" jobs (25, before 2026-11-06) are 1080p by default.
+- Reading: 720p + Topaz is the cheaper default by about 4.4 EUR per standard video, quality not worse in the checks made. Decision of the default and of
+  the tier prices: Michele. Suggested check before deciding: the Luma and fal billing pages for December (Michele, they are not reachable from here).
+- 2026-12-22, invoices (Michele: "Controlla le fatture sul mio gmail", read only): Luma and fal are PREPAID. Luma: six "Luma API credits" top-ups of 50 USD
+  between 2026-11-02 and 2026-11-26 (300 USD in November, 1080p period), NONE since 2026-11-26. fal: 20 USD top-ups, last on 2026-10-15, none since.
+  Receipts show credits bought, not the price per clip: they cannot confirm 0.30 USD (720p) or 0.10 USD (Topaz) per clip. Consistent with the lower cost
+  (no top-up in December), not a proof. The per-clip check needs the usage pages (Luma credits used, fal usage), not reachable from here.
+- Data size for the backup question: production jobs/ 9.8 GB (127 jobs); disk 94 of 197 GB used.
+
+## Block 311 - 2026-12-22 - Partner API messages 1a + 1c (Michele: "1a ok, 1b ok, 1c non servono i decimali"); invoices confirmed (branch api-msg-fixes)
+LETTURA (from block 306; searched INPUT_INTERNAL, unsupported_format, public_failure, _partner_hold_fields, hold_message, new_hold):
+- 1a: the only writer of failure_code "unsupported_format" is POST /v1/videos (job-level portrait vote). partner_messages.public_failure is the ONE
+  translation to the 3 public codes; INPUT_INTERNAL is its list of input refusals. Extended: "unsupported_format" added to INPUT_INTERNAL. Effect for Relinx:
+  failure_code input_not_suitable + the standard "Annuncio non idoneo ..." sentence (en: the English one) instead of generation_failed. Agreed codes unchanged.
+- 1c: agency_pronunciation.new_hold stores expires_at with microseconds; `_partner_hold_fields` (the one builder of the hold fields, status response) now sends
+  it in whole seconds like `_partner_expiry_fields`. The stored value, hold_message and the expiry logic are unchanged.
+- 1b: technical API errors stay in English (Michele). Nothing changed.
+- Tests: test_partner_messages 23 PASS (PM17 new), test_partner_states FAILS 0 (PS-HOLD new), test_partner_download, test_partner_failure,
+  test_photo_orientation, test_en_narration FAILS 0.
+- Invoices (screenshots from Michele, 2026-12-22): Luma usage page: 720p clips 0.30 USD each (2026-12-17, feb62738), 360p 0.06 USD (2026-12-19, T-V2);
+  fal usage December: topaz/upscale/video 3.80 USD + aura-sr 0.18 USD, about 0.60 USD per 6-clip video = 0.10 USD per clip. The cost_tracker rates of
+  register 310 are CONFIRMED.
+- systemd (Michele: "penso che ci sia già"): /etc/systemd/system/property-video.service exists, enabled (starts start.sh at boot, Restart=on-failure),
+  but INACTIVE: pvs-deploy and start.sh launch the screen directly, so systemd does not watch the running server and a crash is NOT restarted (the
+  maintenance check mails "Server is not responding"). Fix proposed: pvs-deploy restarts through `systemctl restart property-video` (root script, Michele).
+- Retention (Michele "5 ok ma 30 gg"): today retention_policy deletes manual job folders ONLY when the disk is at 80 % or more (now 50 %), oldest first,
+  never "keep" jobs or jobs active in the last 14 days. Test material 30 days already decided (2026-12-14). Requirement to confirm before any code.
+- Backup off the server (Michele "4"): postponed until there are volumes.
+- Fresh sub-agent review: one BLOCKING, fixed: test_agency_setup AS10 compared the sent expires_at with the stored one (microseconds); it now compares
+  the first 19 characters (31/31 PASS). MINOR applied: the listing_scraper comment that said unsupported_format reaches Relinx as generation_failed.
+  Noted: the English PORTRAIT_REFUSAL_MESSAGE is no longer sent; the partner gets the standard input_not_suitable sentence of its language (intended).
+  Checked by the reviewer: unsupported_format is written in one place and INPUT_INTERNAL read in one place; status, duplicate answer, creation answer and
+  webhook all go through the same functions.
+- Opus review of PR 118 (/home/pvsdev/opus/reviews/PR-118.md): APPROVE WITH NOTES, nothing blocking. Notes: (1) the Italian user gets the generic
+  "Annuncio non idoneo" sentence, not "foto verticali" (optional Italian sentence, Michele decides); (2) old portrait-refused jobs would change code on a
+  GET: counted in production, 0 jobs with failure_code unsupported_format, so no effect; (3) rule 4: Michele decides whether to tell Relinx; applied the
+  doc line: docs/partner-api.md input_not_suitable row now names mostly vertical (portrait) photos.
+## Block 312 - 2026-12-22 - F1 paid trials (Michele "2 ok"): mechanism checked BEFORE the estimate, zero cost
+- The live Luma prompt path: video_generation.generate_video_single -> movement_director.plan (PVS_DIRECTOR on in production: director_history on the jobs
+  of 2026-12-09..17) -> the director's sentence replaces the movement token. So the pov_movement label (walk_in_explore / walk_in_gentle / outward_view) is
+  NOT what Luma receives; PREV-2b as written ("walk_in_gentle instead of walk_in_explore") would not change the prompt.
+- Director plans joined with the first-generation QC verdict (scene_risk_events.jsonl, first attempt per scene): 156 clips. travel = "short" in 156 of 156
+  (the shortest the director allows); move forward 23/119 not ok (19 %), static 8/37 (22 %); view interior 19/111, ground 9/35, aerial 3/5.
+- Reading: the movement is already at its shortest and a STATIC camera fails as often as a forward one. A "shorter / gentler movement" trial (PREV-1, PREV-2,
+  PREV-2b) has no lever left to test: proposing to NOT spend on it. Consistent with block 171 ("the lever is the PHOTO": deep photos 23 % not ok vs 7 % medium).
+- Proposal instead: LEARN-SEL-4 (prefer a non-deep alternative photo of the same room when one exists), zero cost to build, measured on the next real jobs;
+  aerial (3 of 5 not ok) to watch. Nothing spent.
+
+## Block 313 - 2026-12-22 - Release of PR 118 (partner API: portrait refusal = input_not_suitable, hold expires_at in whole seconds)
+- Michele: "Ok rilascio 118" (PR merged by Michele). pvs-status before: no job generating or queued.
+- `sudo pvs-deploy` 10:00 UTC: "OK: deployed 805346b -> 0fb6484 (return point 805346b)"; py_compile PASS; health ok, new tracebacks 0. Production
+  partner_messages.INPUT_INTERNAL contains "unsupported_format".
+- Register repair (this branch): blocks 306 and 312, two lines of 310 and one backlog line had been pushed to branches already merged (PR 113, PR 117)
+  and never reached main; re-added here from their commits (675c17b, 32aa05e, 5a19ef3, 8942e19), blocks kept in numeric order.
