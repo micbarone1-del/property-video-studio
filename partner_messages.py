@@ -28,7 +28,9 @@ MESSAGES = {
 }
 
 # internal codes (what the job stores) that mean "the input is not suitable"
-INPUT_INTERNAL = {"insufficient_photos", "insufficient_photo_quality", "unfurnished", "input_not_suitable", "rejected_draft"}
+# 2026-12-22 (register 311, Michele "1a ok"): "unsupported_format" = the partner request refused for mostly vertical photos (job-level vote in POST /v1/videos).
+# It was sent as generation_failed ("Il nostro team è stato avvisato"); it is an input refusal, as decided on 2026-12-02 (choice B).
+INPUT_INTERNAL = {"insufficient_photos", "insufficient_photo_quality", "unfurnished", "input_not_suitable", "rejected_draft", "unsupported_format"}
 
 # 2026-12-15 (block 268, Michele): the operator refuses a DRAFT before anything is generated. The partner gets "failed" with input_not_suitable
 # and the sentence of the reason chosen (Italian; an English job gets the standard English sentence). Keys = what the operator page sends.

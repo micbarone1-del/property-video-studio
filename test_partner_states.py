@@ -11,7 +11,8 @@ def check(n, ok, info=""):
 src = Path("api_server.py").read_text()
 want = {"_partner_hold_fields", "_map_internal_status_to_partner_status", "_partner_failure_fields", "_partner_status_payload", "_has_delivered_copy", "_partner_view_status"}   # 2026-12-03: delivered copies
 import partner_messages
-ns = {"partner_messages": partner_messages, "Path": Path}
+from datetime import datetime
+ns = {"partner_messages": partner_messages, "Path": Path, "datetime": datetime}
 exec("\n\n".join(ast.get_source_segment(src, n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in want), ns)
 m, payload = ns["_map_internal_status_to_partner_status"], ns["_partner_status_payload"]
 
@@ -42,4 +43,7 @@ calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and geta
 one_arg = [n for n in calls if len(n.args) + len(n.keywords) < 2]
 check("PS6 the answers use the one mapping (2026-12-03: through _partner_view_status), and only the creation answer ('queued') leaves out released",
       len(calls) == 2 and len(one_arg) == 1 and getattr(one_arg[0].args[0], "value", None) == "queued", (len(calls), len(one_arg)))
+# 2026-12-22 (register 311, Michele "1c"): the pronunciation-hold expires_at is sent in whole seconds, like the video-link expires_at
+_h = ns["_partner_hold_fields"]({"status": "queued", "language": "it", "pronunciation_hold": {"since": "2026-12-22T10:00:00.123456", "expires_at": "2026-12-29T10:00:00.123456"}})
+check("PS-HOLD expires_at in whole seconds, message date unchanged", _h["expires_at"] == "2026-12-29T10:00:00" and "29/12/2026" in _h["message"], _h)
 print("\nFAILS", len(fails)); sys.exit(1 if fails else 0)

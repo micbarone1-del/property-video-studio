@@ -102,7 +102,7 @@ check("AS9 an empty pronunciation -> 422", err(A.agency_pronunciation_sample("ag
 out, bg = request("r1")
 jid = out["id"]; job = A.JOBS[jid]
 check("AS10 a NARRATED video of an unconfirmed agency: answered 'queued' with reason, deadline (+7 days) and the user's sentence; NOT built",
-      out["status"] == "queued" and out["reason"] == "waiting_agency_pronunciation" and out["expires_at"] == job["pronunciation_hold"]["expires_at"]
+      out["status"] == "queued" and out["reason"] == "waiting_agency_pronunciation" and out["expires_at"] == job["pronunciation_hold"]["expires_at"][:19]
       and "Senza conferma entro il" in out["message"] and jid not in BUILT and job["status"] == "queued", out)
 again, _ = request("r1")
 check("AS11b the same request sent again: the same id, still queued with its reason and message", again["id"] == jid and again["status"] == "queued"
