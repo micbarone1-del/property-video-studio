@@ -1973,3 +1973,11 @@ not needed: building the box with `textContent` is enough, no new function. Oper
 - PHOTO-MIRROR-DUP (F8 b): already done on 2026-12-09 (register 186, PR 39), present in production listing_scraper.py; backlog corrected on PR 113.
 - Fresh sub-agent review: no blocking finding; all 36 callers pass plain text; replaceChildren already used in ui.html (no new browser need). Applied: the
   double "⚠ ⚠" of two callers (they added their own sign). Not changed: line ~1515 appends scene counts with innerHTML += (numbers only, stays safe).
+
+## Block 308 - 2026-12-22 - Release of PR 114 (save failure alert) and PR 115 (showError text); plural room words checked
+- Michele: "Fatti merge e ok rilascio". pvs-status before: 004f9cb, http 200, no job generating or queued.
+- `sudo pvs-deploy` 09:18 UTC: "OK: deployed 004f9cb -> 805346b (return point 004f9cb)"; PASS py_compile api_server.py, test_error_text.py, test_save_failed.py;
+  PASS node --check ui.html; health ok, new tracebacks 0. Production api_server.py has `_save_failed_tick` / `_SAVE_FAILED`; ui.html has the textContent showError.
+- Plural room words (Michele: "penso sia stata già implementata"), read only: scene_script.ROOM_KEYWORDS has "camere" and "bagni" since Patch Q (October);
+  the other plurals proposed by Opus on 2026-12-10 (register 195: "terrazze", "balconi", "giardini", ...) are NOT there. The guard against "una delle camere"
+  when the listing has only one bedroom is NOT built: only the prompt line of 2026-12-10 (listing_scraper.py, "una delle ... / uno dei ...") exists.
