@@ -1,0 +1,19 @@
+# /etc/systemd/system/property-video.service - 2026-12-22 (register 322). Reviewed source; Michele installs it with the root block.
+# Type=simple + start.sh --foreground: screen stays in the foreground, so systemd knows the main process and sees the server end.
+# Restart=always: screen exits 0 even when the server crashes (register 321), so on-failure never restarted it. A `systemctl stop` is not restarted.
+[Unit]
+Description=Property Video Studio
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/var/www/property-video-studio
+ExecStart=/bin/bash /var/www/property-video-studio/start.sh --foreground
+ExecStop=/usr/bin/screen -S property-video -X quit
+Restart=always
+RestartSec=10
+Environment=HOME=/root
+
+[Install]
+WantedBy=multi-user.target
