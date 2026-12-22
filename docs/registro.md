@@ -2094,3 +2094,14 @@ NOT told about the input_not_suitable change of PR 118).
   existing English input_not_suitable sentence ("cannot make") is left as Relinx already receives it. Other tests PASS (test_versioned_delivery 34/34,
   test_kpi_page, test_photo_orientation, test_en_narration). Opus requested (partner text).
 - Opus review of PR 119 (/home/pvsdev/opus/reviews/PR-119.md): APPROVE (only unsupported_format changes; the language is always a PORTRAIT_MESSAGES key; tests pass).
+
+## Block 315 - 2026-12-22 - LEARN-SEL-4: R&D answer on walkthrough photo criteria (read-only, zero cost)
+Received from the R&D session (message, relayed automatically). Summary:
+- The 3D walkthrough needs a WIDE photo (horizontal FOV >= 90 deg, estimated by Atlas from one photo, calibrated within ~8 deg in R&D-101), the clip passing the normal clip QC, and a forward move inside the space (as today). Depth is NOT a requirement: it only sets how long the walk path can be.
+- Not every room: 1-3 rooms per listing, each from its own clip. Priority living, kitchen, then a bedroom.
+- Medium and shallow photos are usable. R&D has NO data linking scenes_config.depth to 3D quality. LEARN-SEL-4 (prefer a less deep alternative) does not conflict with R&D, as long as the chosen photo is not narrower.
+- Data: R&D-102 scanned 658 photos; Relinx 358, of which 281 >= 90 deg (78%), 51/56 jobs with >= 3 wide photos. Lot 1 test (5 wide vs 5 narrow): main PASS metric did not discriminate (0/5 vs 0/5); structure differences described by QC wide 0/5, narrow 4/5 (post hoc, indicative).
+- CSV available read-only: /opt/pvs-share/rnd/fov102.csv (658 rows: job, foto, fonte, fov).
+- R&D suggested rule (decision is Michele's): among photos of the same room prefer FOV >= 90; depth as needed for video QC.
+Our own data (block 312): first-clip not ok deep 16/67 (24%), medium 5/49 (10%), shallow 0/15.
+Declared: the R&D condition for LEARN-SEL-4 is "do not pick a narrower photo". Nothing built; the FOV is not measured in our pipeline today (it would be a new step: LETTURA + Michele's ok first).
