@@ -10,10 +10,12 @@ The Claude project "AI proerty video" (claude.ai) holds `claude/controlli-opus.m
 - Michele works from an iPad, writes in Italian: answer him in Italian, short, plain language; group questions in one paragraph; one task at a time.
 - You run as the Linux user `pvsdev` (not root, no general sudo) in `/home/pvsdev/property-video-studio` (your own copy). Production is `/var/www/property-video-studio`
   (readable, NOT writable by you); `jobs/` there is read-only for you; `.env` and `/root/pvs_overrides.env` are not readable and must never be printed or committed.
-- The only two sudo commands you have: `sudo /usr/local/bin/pvs-status` (read-only: process, effective PVS_ settings, job states, last errors) and
-  `sudo /usr/local/bin/pvs-deploy` (release: refuses with jobs running; notes the rollback commit; pulls main; py_compile / node --check; `./start.sh`; checks).
+- The only three sudo commands you have: `sudo /usr/local/bin/pvs-status` (read-only: process, effective PVS_ settings, job states, last errors),
+  `sudo /usr/local/bin/pvs-deploy` (release: refuses with jobs running; notes the rollback commit; pulls main; py_compile / node --check, old code put back if
+  they fail; `systemctl restart property-video`; checks) and `sudo /usr/local/bin/pvs-keep <job_id>` (sets "Tieni" on one job; only sets, never removes; register 322).
   Run `pvs-deploy` ONLY after Michele's explicit ok in this chat for that release.
-- The server runs in a `screen` session (`property-video`), NOT under systemd.
+- The server runs under systemd since 2026-12-22 (`property-video.service`, register 322-323): `start.sh --foreground` inside a `screen` session
+  (`property-video`), restarted automatically within ~10 s if it crashes. Restart only with `systemctl restart property-video` (pvs-deploy does it).
 
 ## Absolute rules
 1. NEVER write or run a command that deletes anything under any `jobs/` folder. If something there must go, name the exact path and let Michele run it. A correction of a risky command comes BEFORE it, never after.
