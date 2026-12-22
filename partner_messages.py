@@ -6,7 +6,7 @@ Three public failure codes, no more:
                        the job (message, failure_code, rework_events) and in the server log, never in the partner response.
   rejected_by_operator the operator refused the finished video instead of releasing it.
 The job keeps its own detailed internal code (insufficient_photos, narration_failed, ...); this module translates it for the outside.
-Language: job["language"] (optional field of the partner request, default "it"). To add a language: add a column to MESSAGES. Nothing else.
+Language: job["language"] (optional field of the partner request, default "it"). To add a language: add a column to MESSAGES and to PORTRAIT_MESSAGES (test PM18 checks they match).
 """
 CODES = ("input_not_suitable", "generation_failed", "rejected_by_operator", "pronunciation_not_confirmed")   # 4th: block 266
 DEFAULT_LANGUAGE = "it"
@@ -41,6 +41,15 @@ DRAFT_REJECT_REASONS = {
     "duplicato": "Annuncio non idoneo: per questo immobile è già stato richiesto un video.",
     "altro": "Annuncio non idoneo al video standard. Per chiarimenti contatta il supporto.",
 }
+# 2026-12-22 (register 314, Michele: "sì, ma con un linguaggio più professionale"): the request refused because the photos are mostly vertical
+# (internal code unsupported_format, job-level vote in POST /v1/videos) says why, in the job's language. Code: input_not_suitable (register 311).
+PORTRAIT_MESSAGES = {
+    "it": "Annuncio non idoneo al video standard: le foto fornite sono prevalentemente in formato verticale, non supportato. "
+          "Per la realizzazione del video sono necessarie foto in formato orizzontale.",
+    "en": "This listing cannot be used for a standard video: the photos provided are mostly in portrait (vertical) format, which is not supported. "
+          "Landscape (horizontal) photos are required to produce the video.",
+}
+
 # a message written by the acceptance gate in Italian says exactly what is missing: it is kept
 _ITALIAN_MARKERS = ("Annuncio non idoneo", "Annuncio non supportato")
 
@@ -57,6 +66,8 @@ def public_failure(job: dict) -> dict:
     internal = (job or {}).get("failure_code")
     if internal in ("rejected_by_operator", "pronunciation_not_confirmed"):
         return {"failure_code": internal, "failure_message": table[internal]}
+    if internal == "unsupported_format":
+        return {"failure_code": "input_not_suitable", "failure_message": PORTRAIT_MESSAGES[lang]}
     if internal in INPUT_INTERNAL:
         detail = str((job or {}).get("failure_public_message") or "")
         keep = lang == "it" and detail.startswith(_ITALIAN_MARKERS)

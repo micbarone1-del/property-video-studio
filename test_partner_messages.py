@@ -43,7 +43,10 @@ check("PM16 the dashboard has the Rifiuta button", "rejectJob(" in page and "/re
 # 2026-12-22 (register 311): mostly vertical photos (job-level vote) are an input refusal, not a processing error, in both languages
 _pf = F(failure_code="unsupported_format", failure_public_message="Photos are mostly vertical (portrait): this format is not supported at the moment.")
 _pe = F(failure_code="unsupported_format", language="en", failure_public_message="Photos are mostly vertical (portrait): this format is not supported at the moment.")
-check("PM17 unsupported_format -> input_not_suitable, Italian sentence (it) and English sentence (en)",
-      _pf == {"failure_code": "input_not_suitable", "failure_message": pm.MESSAGES["it"]["input_not_suitable"]}
-      and _pe == {"failure_code": "input_not_suitable", "failure_message": pm.MESSAGES["en"]["input_not_suitable"]})
+check("PM17 unsupported_format -> input_not_suitable with the portrait sentence of its language",
+      _pf == {"failure_code": "input_not_suitable", "failure_message": pm.PORTRAIT_MESSAGES["it"]}
+      and _pe == {"failure_code": "input_not_suitable", "failure_message": pm.PORTRAIT_MESSAGES["en"]})
+check("PM18 (register 314) the portrait sentence names the vertical photos, starts like the other refusals, one per language",
+      pm.PORTRAIT_MESSAGES["it"].startswith("Annuncio non idoneo") and "verticale" in pm.PORTRAIT_MESSAGES["it"]
+      and "portrait" in pm.PORTRAIT_MESSAGES["en"] and set(pm.PORTRAIT_MESSAGES) == set(pm.MESSAGES))
 sys.exit(1 if fails else 0)
