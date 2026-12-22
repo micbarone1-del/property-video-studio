@@ -278,3 +278,64 @@ def select_expired_partner(jobs_dir, jobs, now=None) -> dict:
         except Exception:
             continue
     return out
+
+
+# ── 2026-12-22 (register 317, Michele "3. Ok", "A", "B"): videos of MANUAL jobs are removed after MANUAL_VIDEO_DAYS idle days, whatever the disk ──
+# Only the videos (every *.mp4 in the folder, preview_cache/): photos (images/, enhanced/), audio and json stay. Not touched: partner jobs
+# (their own rule above), "tieni", running/queued (the caller also checks the job lock), a job already done this way (video_removed_at).
+# A job waiting for approval is never removed silently: it is warned at MANUAL_VIDEO_DAYS - WARN_DAYS idle days (one notification), and removed
+# only WARN_DAYS after the warning if nobody touched it since (any save after the warning cancels it: warned again later).
+# Separate mark video_removed_at, NOT video_expired_at: select_expired_partner removes everything but job_meta.json of any job with that mark.
+MANUAL_VIDEO_DAYS = 30
+WARN_DAYS = 7
+WARN_TOUCH_SLACK_S = 120     # the warning's own save moves the mtime: a later mtime beyond this = someone touched the job after the warning
+
+
+def manual_video_items(job_dir: Path) -> list:
+    """Video files of ONE job (paths): every *.mp4 at any depth, and preview_cache/ (only with a real video). Read only."""
+    job_dir = Path(job_dir)
+    pc = job_dir / "preview_cache"
+    out = [f for f in sorted(job_dir.rglob("*.mp4")) if f.is_file() and not f.is_symlink() and pc not in f.parents]
+    if out and pc.is_dir():   # a job with no real video (a draft) is never selected for its preview cache alone
+        out.append(pc)
+    return out
+
+
+def _warning_valid(job: dict, idle_since: datetime) -> bool:
+    try:
+        w = datetime.fromisoformat(job.get("video_removal_warned_at"))
+    except Exception:
+        return False
+    return idle_since <= w + timedelta(seconds=WARN_TOUCH_SLACK_S)
+
+
+def select_expired_manual(jobs_dir, jobs, now=None) -> dict:
+    """{"remove": {job name: [paths]}, "warn": [job names]} for manual jobs, from the in-memory JOBS. Read only."""
+    jobs_dir = Path(jobs_dir)
+    now = now or datetime.utcnow()
+    out = {"remove": {}, "warn": []}
+    for name, j in (jobs or {}).items():
+        try:   # one bad job never stops the others
+            j = j or {}
+            d = jobs_dir / name
+            if (not d.is_dir() or j.get("source") == "relinx" or j.get("keep") or j.get("status") in BUSY_STATUSES
+                    or j.get("video_removed_at") or j.get("video_expired_at")):
+                continue
+            idle_since = last_activity(d)
+            if j.get("status") == "awaiting_approval":
+                if _warning_valid(j, idle_since):
+                    due = datetime.fromisoformat(j["video_removal_warned_at"]) + timedelta(days=WARN_DAYS) <= now
+                    if due:
+                        items = manual_video_items(d)
+                        if items:
+                            out["remove"][name] = items
+                elif idle_since <= now - timedelta(days=MANUAL_VIDEO_DAYS - WARN_DAYS) and manual_video_items(d):
+                    out["warn"].append(name)
+                continue
+            if idle_since <= now - timedelta(days=MANUAL_VIDEO_DAYS):
+                items = manual_video_items(d)
+                if items:
+                    out["remove"][name] = items
+        except Exception:
+            continue
+    return out

@@ -183,6 +183,9 @@ def _acquire_job_lock(job_id: str, operation: str) -> bool:
     if (JOBS.get(job_id) or {}).get("video_expired_at"):   # 2026-12-15 (block 267): an expired partner video has no files: nothing can run on it
         log.info(f"[Job {job_id}] '{operation}' refused: the delivered video expired and its files were removed")
         return False
+    if (JOBS.get(job_id) or {}).get("video_removed_at"):   # 2026-12-22 (register 317): its clips were removed after 30 idle days
+        log.info(f"[Job {job_id}] '{operation}' refused: its videos were removed after 30 idle days")
+        return False
     existing = _JOB_LOCKS.get(job_id)
     if existing and existing.get("locked"):
         return False
@@ -1186,6 +1189,67 @@ def get_credits():
     return get_all_credits()
 
 
+def _manual_video_retention(_rp) -> tuple:
+    """2026-12-22 (register 317, Michele): videos of manual jobs idle for retention_policy.MANUAL_VIDEO_DAYS days are removed (photos, audio,
+    job_meta.json stay). A job waiting for approval is warned first (one notification), removed WARN_DAYS later if nobody touched it.
+    Called by /diagnostics (once a day by the maintenance cron). Returns (jobs whose videos were removed, jobs warned). Never raises."""
+    import html as _html
+    removed, warned, removed_unapproved = [], [], []
+    try:
+        sel = _rp.select_expired_manual(JOBS_DIR, JOBS)
+    except Exception as e:
+        log.warning(f"[Cleanup] manual video selection failed (non-fatal): {e}")
+        return [], []
+    for name in sel["warn"]:
+        try:
+            j = JOBS.get(name)
+            if not j or j.get("status") != "awaiting_approval" or _job_lock_status(name).get("locked"):
+                continue
+            j["video_removal_warned_at"] = datetime.utcnow().isoformat()
+            _save_job(name)
+            warned.append(name)
+        except Exception as e:
+            log.warning(f"[Cleanup] manual video warning of {name} failed (non-fatal): {e}")
+    for name, items in sel["remove"].items():
+        try:
+            j = JOBS.get(name)
+            if not j or _job_lock_status(name).get("locked"):
+                continue   # an operation running: next run
+            unapproved = j.get("status") == "awaiting_approval"
+            # marked and saved BEFORE anything is removed: from now on every operation is refused (_acquire_job_lock)
+            j["video_removed_at"] = datetime.utcnow().isoformat()
+            j["message"] = (f"Video cancellato dopo {_rp.MANUAL_VIDEO_DAYS} giorni senza attività"
+                            + (" (non era stato approvato)" if unapproved else "") + ": foto e dati restano.")
+            _save_job(name)
+            _ok = lambda n: bool((JOBS.get(n) or {}).get("video_removed_at")) and not _job_lock_status(n).get("locked")
+            _n, _freed, _refused, _failed = _rp.remove_items(items, JOBS_DIR, _ok)
+            log.info(f"[Cleanup] manual job {name}: {_n} video item(s) removed ({_freed / (1024**2):.1f} MB), {_refused} refused, {_failed} failed")
+            removed.append(name)
+            if unapproved:
+                removed_unapproved.append(name)
+        except Exception as e:
+            log.warning(f"[Cleanup] manual video removal of {name} failed (non-fatal): {e}")
+    def _rows(names):
+        return "".join(f"<li>{_html.escape(str((JOBS.get(n) or {}).get('property_name') or n))} ({_html.escape(n)})</li>" for n in names)
+    try:
+        import maintenance_scheduler
+        if warned:
+            body = (f"<p>Questi video non sono stati approvati e sono fermi da {_rp.MANUAL_VIDEO_DAYS - _rp.WARN_DAYS} giorni. "
+                    f"Tra {_rp.WARN_DAYS} giorni i loro video verranno cancellati (foto e dati restano).</p><ul>{_rows(warned)}</ul>"
+                    "<p>Per tenerli: approvali oppure premi Tieni.</p>")
+            maintenance_scheduler.send_notification(f"Video non approvati: cancellazione tra {_rp.WARN_DAYS} giorni ({len(warned)})", body,
+                                                    push_message=f"{len(warned)} video non approvati verranno cancellati tra {_rp.WARN_DAYS} giorni",
+                                                    job_id=warned[0] if len(warned) == 1 else None, kind="video_removal_warning")
+        if removed_unapproved:
+            body = (f"<p>I video di questi lavori non approvati sono stati cancellati dopo {_rp.MANUAL_VIDEO_DAYS} giorni senza attività "
+                    f"(avviso inviato {_rp.WARN_DAYS} giorni fa). Foto e dati restano.</p><ul>{_rows(removed_unapproved)}</ul>")
+            maintenance_scheduler.send_notification(f"Video non approvati cancellati ({len(removed_unapproved)})", body,
+                                                    push_message=f"{len(removed_unapproved)} video non approvati cancellati",
+                                                    job_id=removed_unapproved[0] if len(removed_unapproved) == 1 else None,
+                                                    level="info", kind="video_removed")
+    except Exception as e:
+        log.warning(f"[Cleanup] manual video notification failed (non-fatal): {e}")
+    return removed, warned
 
 
 @app.get("/diagnostics")
@@ -1244,6 +1308,7 @@ def diagnostics():
             log.info(f"[Cleanup] partner video {_name} expired: {_n} item(s) removed ({_freed / (1024**2):.1f} MB), {_refused} refused, {_failed} failed")
         except Exception as _e:
             log.warning(f"[Cleanup] partner video expiry of {_name} failed (non-fatal): {_e}")
+    manual_removed, manual_warned = _manual_video_retention(_rp)
     inter_removed, inter_freed_mb = 0, 0.0
     def _still_eligible(name):   # asked again right before EACH removal (review of block 232): finished, not "tieni", no operation running
         j = JOBS.get(name) or {}
@@ -1352,7 +1417,9 @@ def diagnostics():
         "elevenlabs_reachable": el_ok,
         "cleaned_jobs":     cleaned,
         "cleaned_intermediate": inter_removed,                    # 2026-12-11 (block 232): tier 3 items removed
-        "expired_partner_videos": expired_jobs,                   # 2026-12-15 (block 267): partner videos removed 30 days after delivery
+        "manual_videos_removed": manual_removed,                  # 2026-12-22 (register 317): manual job videos after 30 idle days
+        "manual_videos_warned": manual_warned,
+        "expired_partner_videos": expired_jobs,                 # 2026-12-15 (block 267): partner videos removed 30 days after delivery
         "freed_intermediate_mb": round(inter_freed_mb, 1),
         "freed_mb":         round(freed_mb, 1),
     }
