@@ -1,8 +1,17 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────────────────
 # start.sh — Property Video Studio one-command startup
-# Usage: ./start.sh
+# Usage: ./start.sh                (by hand: starts the server in a detached screen and checks /health)
+#        ./start.sh --foreground   (2026-12-22, register 322: used by systemd, property-video.service. Same checks and settings,
+#                                   then screen stays in the FOREGROUND and ends when the server ends, so systemd restarts it)
 # ─────────────────────────────────────────────────────────────────────────────
+FOREGROUND=0
+[ "${1:-}" = "--foreground" ] && FOREGROUND=1
+# review S5: when systemd runs the server, a manual start would kill it and race with systemd's own restart: hand it to systemd instead
+if [ "$FOREGROUND" = 0 ] && systemctl is-active --quiet property-video 2>/dev/null; then
+    echo "The server runs under systemd: restarting it with 'systemctl restart property-video'."
+    exec systemctl restart property-video
+fi
 
 PROJECT_DIR="/var/www/property-video-studio"
 VENV_DIR="$PROJECT_DIR/venv"
@@ -98,6 +107,13 @@ sleep 1
 
 # ── Step 6: Start server in screen session ────────────────────────────────────
 echo -e "${YELLOW}↑ Starting server...${NC}"
+if [ "$FOREGROUND" = 1 ]; then
+    exec screen -DmS "$SCREEN_NAME" bash -c "
+    cd $PROJECT_DIR
+    source $VENV_DIR/bin/activate
+    uvicorn api_server:app --host 0.0.0.0 --port $PORT 2>&1 | tee -a /tmp/property-video.log
+"
+fi
 screen -dmS "$SCREEN_NAME" bash -c "
     cd $PROJECT_DIR
     source $VENV_DIR/bin/activate
@@ -119,7 +135,7 @@ if echo "$HEALTH" | grep -q "ok"; then
     echo ""
     echo "  Commands:"
     echo "    View logs:   screen -r $SCREEN_NAME"
-    echo "    Stop server: screen -r $SCREEN_NAME → Ctrl+C"
+    echo "    Restart:     systemctl restart property-video (stop: systemctl stop property-video)"
     echo "    Detach:      Ctrl+A then D"
     echo ""
 else

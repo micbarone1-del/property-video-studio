@@ -1,6 +1,6 @@
 #!/bin/bash
 # pvs-deploy (root). The ONLY release path for pvsdev (via sudo), after Michele's ok. No arguments.
-# Refuses with jobs running; notes the rollback commit; pulls main (plain merge); checks the changed files; restarts with start.sh; verifies.
+# Refuses with jobs running; notes the rollback commit; pulls main (plain merge); checks the changed files; restarts through systemd; verifies.
 D=/var/www/property-video-studio; L=/var/log/pvs-deploy.log; PY=$D/venv/bin/python3
 cd "$D" || exit 1
 say() { echo "$*" | tee -a "$L"; }
@@ -30,12 +30,18 @@ print(max(re.findall(r"<script[^>]*>(.*?)</script>", open("ui.html").read(), re.
 PYX
   node --check /tmp/pvs_ui_check.js && say "PASS node --check ui.html" || { say "FAIL node --check ui.html"; FAIL=1; }
 fi
-[ "$FAIL" = 0 ] || { say "CHECKS FAILED: NOT restarted (old process still running). Code on disk is NEW. Go back: git -C $D reset --hard $RB"; exit 5; }
+# review D4: under systemd (Restart=always) any crash would restart on the new unchecked code, so the old code is put back at once
+[ "$FAIL" = 0 ] || { git reset -q --hard "$RB"; say "CHECKS FAILED: NOT restarted, code put back to $RB (old process still running)"; exit 5; }
 N0=$(wc -l < /tmp/property-video.log)
-./start.sh >> "$L" 2>&1
-sleep 6
+# 2026-12-22 (register 322): restarted by systemd (property-video.service, Restart=always), not by ./start.sh: running start.sh here would kill
+# the screen systemd watches and systemd would start a second one at the same time.
+systemctl restart property-video >> "$L" 2>&1
+for i in $(seq 1 30); do sleep 2; curl -s --max-time 3 localhost:8000/health | grep -q ok && break; done
+sleep 2
 H=$(curl -s --max-time 5 localhost:8000/health); T=$(sed -n "$((N0+1)),\$p" /tmp/property-video.log | grep -c Traceback)
 P=$(fuser 8000/tcp 2>/dev/null | awk '{print $1}')
-say "health: $H | process: ${P:-NONE} | new tracebacks: $T"
-{ echo "$H" | grep -q ok && [ -n "$P" ] && [ "$T" = 0 ]; } || { say "RESTART CHECK FAILED. Go back: git -C $D reset --hard $RB, then ./start.sh"; exit 6; }
+# review D1: the process on port 8000 must be the one systemd runs (not a leftover started by hand)
+U=no; systemctl is-active --quiet property-video && [ -n "$P" ] && grep -q property-video.service "/proc/$P/cgroup" 2>/dev/null && U=yes
+say "health: $H | process: ${P:-NONE} | under systemd: $U | new tracebacks: $T"
+{ echo "$H" | grep -q ok && [ -n "$P" ] && [ "$U" = yes ] && [ "$T" = 0 ]; } || { say "RESTART CHECK FAILED. Go back: git -C $D reset --hard $RB, then systemctl restart property-video"; exit 6; }
 say "OK: deployed $RB -> $NEW (return point $RB)"

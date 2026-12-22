@@ -1,0 +1,22 @@
+# /etc/systemd/system/property-video.service - 2026-12-22 (register 322). Reviewed source; Michele installs it with the root block.
+# Type=simple + start.sh --foreground: screen stays in the foreground, so systemd knows the main process and sees the server end.
+# Restart=always: screen exits 0 even when the server crashes (register 321), so on-failure never restarted it. A `systemctl stop` is not restarted.
+# No ExecStop (review S4): systemd sends SIGTERM to the whole group, so uvicorn shuts down cleanly (screen quit sent SIGHUP = abrupt).
+[Unit]
+Description=Property Video Studio
+After=network.target
+# review S3: a start that keeps failing (missing .env, import error) stops after 10 tries in 10 minutes instead of looping for ever
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/var/www/property-video-studio
+ExecStart=/bin/bash /var/www/property-video-studio/start.sh --foreground
+Restart=always
+RestartSec=10
+Environment=HOME=/root
+
+[Install]
+WantedBy=multi-user.target

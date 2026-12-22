@@ -1,0 +1,20 @@
+#!/bin/bash
+# pvs-keep (root, via sudo for pvsdev). 2026-12-22 (register 322, Michele): sets "Tieni" on ONE job through the server's own endpoint
+# (POST /jobs/{id}/keep), so the server stays the only writer of job_meta.json. It can only SET the flag (never remove it, nothing else).
+# The operator key is read here from .env and never printed. Usage: sudo pvs-keep <job_id>. Log: /var/log/pvs-keep.log
+D=/var/www/property-video-studio; L=/var/log/pvs-keep.log
+ID="${1:-}"
+[[ "$ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]] && [ -z "${2:-}" ] || { echo "usage: pvs-keep <job_id>"; exit 2; }
+[ -d "$D/jobs/$ID" ] || { echo "no such job: $ID"; exit 3; }
+KEY=$(grep -h -m1 '^UI_ACCESS_KEY=' "$D/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"' \r")
+# the key is sent only to a server run by root (review B2: while the server is down any local user could listen on port 8000)
+PIDS=$(fuser 8000/tcp 2>/dev/null)
+[ -n "$PIDS" ] || { echo "server not running on port 8000"; exit 6; }
+for P in $PIDS; do [ "$(stat -c %u /proc/$P 2>/dev/null)" = 0 ] || { echo "port 8000 is not held by the server (pid $P): refused"; exit 6; }; done
+T=$(mktemp) || exit 5
+# the key goes to curl on stdin (a config line), never on the command line: arguments are visible to every user in the process list
+CODE=$(printf 'header = "X-Access-Key: %s"\n' "$KEY" | curl -K - -s -o "$T" -w '%{http_code}' --max-time 10 -X POST -F keep=true "http://localhost:8000/jobs/$ID/keep")
+OUT=$(head -c 300 "$T" | tr -d '\n\r'); rm -f "$T"
+echo "$(date -u '+%F %T UTC') ${SUDO_USER:-root} $ID HTTP $CODE $OUT" >> "$L"
+echo "HTTP $CODE $OUT"
+[ "$CODE" = 200 ] || exit 4
