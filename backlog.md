@@ -2055,3 +2055,9 @@ This session does not work on these; it records the results Michele passes on (D
 - F8: missing clip = ONE mail (PR 109, released); D5 "[object Object]" fixed (PR 108, released). Still open, order agreed 2026-12-21: (a) _save_job failure not reported (next); (b) PHOTO-MIRROR-DUP; (c) showError escaping, extended by Michele 2026-12-21: check that EVERY message the partner API sends to agencies is in the selected language with consistent characters and format.
 - Correction: the "+1 s tail on the last scene" listed among F8 is dead code in assemble_property_video (the condition can never be true, see the 2026-10 note): no effect on any video. Not a defect to fix; can be removed in a cleanup.
 - D3/D4: before starting, define the rules with Michele (2026-12-20).
+
+<!-- DOC-2026-12-22a -->
+### 2026-12-22 - R&D walkthrough and photo selection (Michele)
+- R&D will need the Luma video as input of the walkthrough. If the photo angle becomes a selection criterion, the same photo can serve the video and the walkthrough.
+- Open question: apply it to ALL photos of the listing or only to the part needed for the walkthrough.
+- Decision (Michele 2026-12-22, suggestion agreed): first finalise the walkthrough model in R&D; when its criteria are frozen, decide how to apply them to photo selection / Luma generation. Today's data (register 298, 300) show no effect of the angle on the current clips, so nothing changes in production meanwhile.
