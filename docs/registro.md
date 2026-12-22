@@ -1990,3 +1990,23 @@ Rates in cost_tracker.py: Luma direct per 5 s clip 1080p 1.20 USD (measured on t
   (recorded before the resolution-aware price; they were tests), so they are left out. The old "none" jobs (25, before 2026-11-06) are 1080p by default.
 - Reading: 720p + Topaz is the cheaper default by about 4.4 EUR per standard video, quality not worse in the checks made. Decision of the default and of
   the tier prices: Michele. Suggested check before deciding: the Luma and fal billing pages for December (Michele, they are not reachable from here).
+
+## Block 311 - 2026-12-22 - Partner API messages 1a + 1c (Michele: "1a ok, 1b ok, 1c non servono i decimali"); invoices confirmed (branch api-msg-fixes)
+LETTURA (from block 306; searched INPUT_INTERNAL, unsupported_format, public_failure, _partner_hold_fields, hold_message, new_hold):
+- 1a: the only writer of failure_code "unsupported_format" is POST /v1/videos (job-level portrait vote). partner_messages.public_failure is the ONE
+  translation to the 3 public codes; INPUT_INTERNAL is its list of input refusals. Extended: "unsupported_format" added to INPUT_INTERNAL. Effect for Relinx:
+  failure_code input_not_suitable + the standard "Annuncio non idoneo ..." sentence (en: the English one) instead of generation_failed. Agreed codes unchanged.
+- 1c: agency_pronunciation.new_hold stores expires_at with microseconds; `_partner_hold_fields` (the one builder of the hold fields, status response) now sends
+  it in whole seconds like `_partner_expiry_fields`. The stored value, hold_message and the expiry logic are unchanged.
+- 1b: technical API errors stay in English (Michele). Nothing changed.
+- Tests: test_partner_messages 23 PASS (PM17 new), test_partner_states FAILS 0 (PS-HOLD new), test_partner_download, test_partner_failure,
+  test_photo_orientation, test_en_narration FAILS 0.
+- Invoices (screenshots from Michele, 2026-12-22): Luma usage page: 720p clips 0.30 USD each (2026-12-17, feb62738), 360p 0.06 USD (2026-12-19, T-V2);
+  fal usage December: topaz/upscale/video 3.80 USD + aura-sr 0.18 USD, about 0.60 USD per 6-clip video = 0.10 USD per clip. The cost_tracker rates of
+  register 310 are CONFIRMED.
+- systemd (Michele: "penso che ci sia già"): /etc/systemd/system/property-video.service exists, enabled (starts start.sh at boot, Restart=on-failure),
+  but INACTIVE: pvs-deploy and start.sh launch the screen directly, so systemd does not watch the running server and a crash is NOT restarted (the
+  maintenance check mails "Server is not responding"). Fix proposed: pvs-deploy restarts through `systemctl restart property-video` (root script, Michele).
+- Retention (Michele "5 ok ma 30 gg"): today retention_policy deletes manual job folders ONLY when the disk is at 80 % or more (now 50 %), oldest first,
+  never "keep" jobs or jobs active in the last 14 days. Test material 30 days already decided (2026-12-14). Requirement to confirm before any code.
+- Backup off the server (Michele "4"): postponed until there are volumes.
