@@ -1990,3 +1990,8 @@ Rates in cost_tracker.py: Luma direct per 5 s clip 1080p 1.20 USD (measured on t
   (recorded before the resolution-aware price; they were tests), so they are left out. The old "none" jobs (25, before 2026-11-06) are 1080p by default.
 - Reading: 720p + Topaz is the cheaper default by about 4.4 EUR per standard video, quality not worse in the checks made. Decision of the default and of
   the tier prices: Michele. Suggested check before deciding: the Luma and fal billing pages for December (Michele, they are not reachable from here).
+- 2026-12-22, invoices (Michele: "Controlla le fatture sul mio gmail", read only): Luma and fal are PREPAID. Luma: six "Luma API credits" top-ups of 50 USD
+  between 2026-11-02 and 2026-11-26 (300 USD in November, 1080p period), NONE since 2026-11-26. fal: 20 USD top-ups, last on 2026-10-15, none since.
+  Receipts show credits bought, not the price per clip: they cannot confirm 0.30 USD (720p) or 0.10 USD (Topaz) per clip. Consistent with the lower cost
+  (no top-up in December), not a proof. The per-clip check needs the usage pages (Luma credits used, fal usage), not reachable from here.
+- Data size for the backup question: production jobs/ 9.8 GB (127 jobs); disk 94 of 197 GB used.
