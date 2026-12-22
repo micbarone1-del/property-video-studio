@@ -2015,3 +2015,7 @@ LETTURA (from block 306; searched INPUT_INTERNAL, unsupported_format, public_fai
   Noted: the English PORTRAIT_REFUSAL_MESSAGE is no longer sent; the partner gets the standard input_not_suitable sentence of its language (intended).
   Checked by the reviewer: unsupported_format is written in one place and INPUT_INTERNAL read in one place; status, duplicate answer, creation answer and
   webhook all go through the same functions.
+- Opus review of PR 118 (/home/pvsdev/opus/reviews/PR-118.md): APPROVE WITH NOTES, nothing blocking. Notes: (1) the Italian user gets the generic
+  "Annuncio non idoneo" sentence, not "foto verticali" (optional Italian sentence, Michele decides); (2) old portrait-refused jobs would change code on a
+  GET: counted in production, 0 jobs with failure_code unsupported_format, so no effect; (3) rule 4: Michele decides whether to tell Relinx; applied the
+  doc line: docs/partner-api.md input_not_suitable row now names mostly vertical (portrait) photos.
