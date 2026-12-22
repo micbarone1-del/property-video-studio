@@ -20,6 +20,8 @@ MR15 (review) an operation takes the lock between the check and the mark: mark u
 MR16 (review) approve on a removed job: 410 with the message, before the rework gate
 MR17 (review) the warning on the operator page closes when the job is approved or its videos removed
 MR18 (review) "tieni" pressed after the selection: not removed
+MR19 (Opus PR 120) the removal mark cannot be saved: mark undone, nothing removed (a restart would reopen the job)
+MR20 (Opus PR 120) the video of a removed job answers 410 with the message (was 500)
 """
 import json, os, sys, tempfile, time, types
 from datetime import datetime, timedelta
@@ -180,6 +182,30 @@ R.select_expired_manual = sel_then_keep
 removed, warned = run()
 R.select_expired_manual = sel_real
 check("MR18 tieni pressed after the selection: not removed", "keepl31" not in removed and len(mp4s("keepl31")) == 4, removed)
+
+# MR19
+make("savefail31", 31)
+real_write = A._atomic_write_json
+def write(path, obj):
+    if Path(path).parent.name == "savefail31" and obj.get("video_removed_at"):
+        raise OSError(28, "No space left on device")
+    return real_write(path, obj)
+A._atomic_write_json = write
+removed, warned = run()
+A._atomic_write_json = real_write
+check("MR19 mark not saved: undone, nothing removed", "savefail31" not in removed and len(mp4s("savefail31")) == 4
+      and not A.JOBS["savefail31"].get("video_removed_at") and "savefail31" in A._SAVE_FAILED, removed)
+A._SAVE_FAILED.pop("savefail31", None)
+# MR20
+try:
+    A._done_output_path("done31"); code = None
+except HTTPException as e:
+    code, det = e.status_code, e.detail
+try:
+    A._serve_job_video("done31", None, "output_path", "_video.mp4"); code2 = None
+except HTTPException as e:
+    code2 = e.status_code
+check("MR20 removed job video (Guarda and Scarica) -> 410 with the message", code == 410 and "30 giorni" in det and code2 == 410, (code, code2))
 
 print("RESULT: %d PASS / %d FAIL" % (sum(res), len(res) - sum(res)))
 sys.exit(0 if all(res) else 1)

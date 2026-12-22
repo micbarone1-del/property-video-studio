@@ -1224,7 +1224,7 @@ def _manual_video_retention(_rp) -> tuple:
             j = JOBS.get(name)
             # review: everything re-checked right before the mark (the selection may be a few seconds old)
             if (not j or _job_lock_status(name).get("locked") or j.get("keep") or j.get("source") == "relinx"
-                    or j.get("status") in _rp.BUSY_STATUSES or j.get("video_removed_at")):
+                    or j.get("status") in _rp.BUSY_STATUSES or j.get("video_removed_at") or name in _SAVE_FAILED):
                 continue   # an operation running, "tieni" pressed...: next run
             unapproved = j.get("status") == "awaiting_approval"
             # marked and saved BEFORE anything is removed: from now on every operation is refused (_acquire_job_lock)
@@ -1233,6 +1233,11 @@ def _manual_video_retention(_rp) -> tuple:
             j["message"] = (f"Video cancellato dopo {_rp.MANUAL_VIDEO_DAYS} giorni senza attività"
                             + (" (non era stato approvato)" if unapproved else "") + ": foto e dati restano.")
             _save_job(name)
+            if name in _SAVE_FAILED:   # Opus PR 120 note 1: the mark is not on disk; a restart would reopen a job with no videos
+                j.pop("video_removed_at", None)
+                j["message"] = _old_msg   # still in _SAVE_FAILED: the 60 s tick saves this restored state (and tells the operator if it keeps failing)
+                log.warning(f"[Cleanup] manual job {name}: removal mark could not be saved, nothing removed (next run)")
+                continue
             if _job_lock_status(name).get("locked"):   # review: an operation took the lock between the check and the mark: undo the mark
                 j.pop("video_removed_at", None)
                 j["message"] = _old_msg
@@ -3772,6 +3777,8 @@ def _done_output_path(job_id: str) -> str:
     job = JOBS[job_id]
     if job["status"] not in ["done"]:
         raise HTTPException(status_code=400, detail=f"Job not ready (status: {job['status']})")
+    if job.get("video_removed_at"):   # 2026-12-22 (Opus PR 120): removed after 30 idle days, said as such (was 500 "Output file missing")
+        raise HTTPException(status_code=410, detail=job.get("message") or "Video cancellato dopo 30 giorni senza attività.")
     output_path = job.get("output_path")
     if not output_path or not Path(output_path).exists():
         raise HTTPException(status_code=500, detail="Output file missing")
@@ -3943,6 +3950,8 @@ def _serve_job_video(job_id: str, request: Request, field: str, suffix: str):
     job = JOBS[job_id]
     if job["status"] not in ["done"]:
         raise HTTPException(status_code=400, detail=f"Job not ready (status: {job['status']})")
+    if job.get("video_removed_at"):   # 2026-12-22 (review of the Opus PR 120 fix): "Scarica" says it like "Guarda" (was 500)
+        raise HTTPException(status_code=410, detail=job.get("message") or "Video cancellato dopo 30 giorni senza attività.")
     output_path = job.get(field)
     if field != "output_path" and not output_path:
         raise HTTPException(status_code=404, detail="Nessuna versione verticale per questo video")
