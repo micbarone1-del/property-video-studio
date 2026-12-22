@@ -2075,3 +2075,18 @@ LETTURA (from block 306; searched INPUT_INTERNAL, unsupported_format, public_fai
   partner_messages.INPUT_INTERNAL contains "unsupported_format".
 - Register repair (this branch): blocks 306 and 312, two lines of 310 and one backlog line had been pushed to branches already merged (PR 113, PR 117)
   and never reached main; re-added here from their commits (675c17b, 32aa05e, 5a19ef3, 8942e19), blocks kept in numeric order.
+
+## Block 314 - 2026-12-22 - Decisions of Michele; portrait refusal sentence (branch portrait-msg-it)
+Michele 2026-12-22: "1. Ok" (720p + Topaz upscale = the DEFAULT resolution; production already runs PVS_LUMA_RESOLUTION=720p since 2026-12-03; tier
+prices to be built on about 2.8 EUR variable cost per standard video, register 310-311); "2. Ragioniamoci bene con dati e allineamento con R&D (che ha
+bisogno di profondità)" (LEARN-SEL-4 not started: data analysis + R&D alignment first); "3. Ok" (manual job retention 30 days, as proposed in chat:
+folder emptied after 30 days without activity, job_meta kept, "keep" jobs never touched); "4. Sì ma usa linguaggio più professionale"; "5. No" (Relinx is
+NOT told about the input_not_suitable change of PR 118).
+- 4, LETTURA: partner_messages.py is the ONE place for what a partner is told (module docstring). Extended public_failure: internal "unsupported_format"
+  -> input_not_suitable with PORTRAIT_MESSAGES[lang] (it / en, same languages as MESSAGES). No change in api_server (the job keeps its English internal
+  message for the operator). Text:
+  it: "Annuncio non idoneo al video standard: le foto fornite sono prevalentemente in formato verticale, non supportato. Per la realizzazione del video
+  sono necessarie foto in formato orizzontale."
+  en: "This listing cannot be used for a standard video: the photos provided are mostly in portrait (vertical) format, which is not supported.
+  Landscape (horizontal) photos are required to produce the video."
+- Tests: test_partner_messages PM17 (updated) + PM18 new, ALL PASS; test_partner_failure 20/20.
