@@ -1995,3 +1995,14 @@ Rates in cost_tracker.py: Luma direct per 5 s clip 1080p 1.20 USD (measured on t
   Receipts show credits bought, not the price per clip: they cannot confirm 0.30 USD (720p) or 0.10 USD (Topaz) per clip. Consistent with the lower cost
   (no top-up in December), not a proof. The per-clip check needs the usage pages (Luma credits used, fal usage), not reachable from here.
 - Data size for the backup question: production jobs/ 9.8 GB (127 jobs); disk 94 of 197 GB used.
+
+## Block 312 - 2026-12-22 - F1 paid trials (Michele "2 ok"): mechanism checked BEFORE the estimate, zero cost
+- The live Luma prompt path: video_generation.generate_video_single -> movement_director.plan (PVS_DIRECTOR on in production: director_history on the jobs
+  of 2026-12-09..17) -> the director's sentence replaces the movement token. So the pov_movement label (walk_in_explore / walk_in_gentle / outward_view) is
+  NOT what Luma receives; PREV-2b as written ("walk_in_gentle instead of walk_in_explore") would not change the prompt.
+- Director plans joined with the first-generation QC verdict (scene_risk_events.jsonl, first attempt per scene): 156 clips. travel = "short" in 156 of 156
+  (the shortest the director allows); move forward 23/119 not ok (19 %), static 8/37 (22 %); view interior 19/111, ground 9/35, aerial 3/5.
+- Reading: the movement is already at its shortest and a STATIC camera fails as often as a forward one. A "shorter / gentler movement" trial (PREV-1, PREV-2,
+  PREV-2b) has no lever left to test: proposing to NOT spend on it. Consistent with block 171 ("the lever is the PHOTO": deep photos 23 % not ok vs 7 % medium).
+- Proposal instead: LEARN-SEL-4 (prefer a non-deep alternative photo of the same room when one exists), zero cost to build, measured on the next real jobs;
+  aerial (3 of 5 not ok) to watch. Nothing spent.
