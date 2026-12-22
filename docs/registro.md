@@ -2093,3 +2093,4 @@ NOT told about the input_not_suitable change of PR 118).
 - Fresh sub-agent review: no blocking. Applied: module docstring (a new language needs a column in MESSAGES AND PORTRAIT_MESSAGES). Not changed: the
   existing English input_not_suitable sentence ("cannot make") is left as Relinx already receives it. Other tests PASS (test_versioned_delivery 34/34,
   test_kpi_page, test_photo_orientation, test_en_narration). Opus requested (partner text).
+- Opus review of PR 119 (/home/pvsdev/opus/reviews/PR-119.md): APPROVE (only unsupported_format changes; the language is always a PORTRAIT_MESSAGES key; tests pass).
