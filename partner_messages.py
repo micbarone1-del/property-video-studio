@@ -6,7 +6,7 @@ Three public failure codes, no more:
                        the job (message, failure_code, rework_events) and in the server log, never in the partner response.
   rejected_by_operator the operator refused the finished video instead of releasing it.
 The job keeps its own detailed internal code (insufficient_photos, narration_failed, ...); this module translates it for the outside.
-Language: job["language"] (optional field of the partner request, default "it"). To add a language: add a column to MESSAGES. Nothing else.
+Language: job["language"] (optional field of the partner request, default "it"). To add a language: add a column to MESSAGES and to PORTRAIT_MESSAGES (test PM18 checks they match).
 """
 CODES = ("input_not_suitable", "generation_failed", "rejected_by_operator", "pronunciation_not_confirmed")   # 4th: block 266
 DEFAULT_LANGUAGE = "it"
