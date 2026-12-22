@@ -1210,18 +1210,34 @@ def _manual_video_retention(_rp) -> tuple:
             warned.append(name)
         except Exception as e:
             log.warning(f"[Cleanup] manual video warning of {name} failed (non-fatal): {e}")
+    _ok = lambda n: (bool((JOBS.get(n) or {}).get("video_removed_at")) and not (JOBS.get(n) or {}).get("keep")
+                     and not _job_lock_status(n).get("locked"))
+    for name, items in sel.get("retry", {}).items():   # review: a removal cut short earlier is finished now (no new notice)
+        try:
+            if _ok(name):
+                _n, _freed, _refused, _failed = _rp.remove_items(items, JOBS_DIR, _ok)
+                log.info(f"[Cleanup] manual job {name} (finishing): {_n} video item(s) removed, {_refused} refused, {_failed} failed")
+        except Exception as e:
+            log.warning(f"[Cleanup] manual video removal of {name} failed (non-fatal): {e}")
     for name, items in sel["remove"].items():
         try:
             j = JOBS.get(name)
-            if not j or _job_lock_status(name).get("locked"):
-                continue   # an operation running: next run
+            # review: everything re-checked right before the mark (the selection may be a few seconds old)
+            if (not j or _job_lock_status(name).get("locked") or j.get("keep") or j.get("source") == "relinx"
+                    or j.get("status") in _rp.BUSY_STATUSES or j.get("video_removed_at")):
+                continue   # an operation running, "tieni" pressed...: next run
             unapproved = j.get("status") == "awaiting_approval"
             # marked and saved BEFORE anything is removed: from now on every operation is refused (_acquire_job_lock)
             j["video_removed_at"] = datetime.utcnow().isoformat()
+            _old_msg = j.get("message")
             j["message"] = (f"Video cancellato dopo {_rp.MANUAL_VIDEO_DAYS} giorni senza attività"
                             + (" (non era stato approvato)" if unapproved else "") + ": foto e dati restano.")
             _save_job(name)
-            _ok = lambda n: bool((JOBS.get(n) or {}).get("video_removed_at")) and not _job_lock_status(n).get("locked")
+            if _job_lock_status(name).get("locked"):   # review: an operation took the lock between the check and the mark: undo the mark
+                j.pop("video_removed_at", None)
+                j["message"] = _old_msg
+                _save_job(name)
+                continue
             _n, _freed, _refused, _failed = _rp.remove_items(items, JOBS_DIR, _ok)
             log.info(f"[Cleanup] manual job {name}: {_n} video item(s) removed ({_freed / (1024**2):.1f} MB), {_refused} refused, {_failed} failed")
             removed.append(name)
@@ -1234,7 +1250,7 @@ def _manual_video_retention(_rp) -> tuple:
     try:
         import maintenance_scheduler
         if warned:
-            body = (f"<p>Questi video non sono stati approvati e sono fermi da {_rp.MANUAL_VIDEO_DAYS - _rp.WARN_DAYS} giorni. "
+            body = (f"<p>Questi video non sono stati approvati e sono fermi da almeno {_rp.MANUAL_VIDEO_DAYS - _rp.WARN_DAYS} giorni. "
                     f"Tra {_rp.WARN_DAYS} giorni i loro video verranno cancellati (foto e dati restano).</p><ul>{_rows(warned)}</ul>"
                     "<p>Per tenerli: approvali oppure premi Tieni.</p>")
             maintenance_scheduler.send_notification(f"Video non approvati: cancellazione tra {_rp.WARN_DAYS} giorni ({len(warned)})", body,
@@ -4006,6 +4022,8 @@ async def approve_job(
     if job_id not in JOBS:
         raise HTTPException(status_code=404, detail="Job not found")
     job = JOBS[job_id]
+    if job.get("video_removed_at"):   # 2026-12-22 (register 318, review): clips removed after 30 idle days, before the rework gate
+        raise HTTPException(status_code=410, detail=job.get("message") or "Video cancellato dopo 30 giorni senza attività: non si può più approvare.")
     if job["status"] != "awaiting_approval":
         log.warning(f"[approve] {job_id} refused: status is {job['status']}, not awaiting_approval")
         raise HTTPException(status_code=400, detail="Job is not awaiting approval")

@@ -310,16 +310,24 @@ def _warning_valid(job: dict, idle_since: datetime) -> bool:
 
 
 def select_expired_manual(jobs_dir, jobs, now=None) -> dict:
-    """{"remove": {job name: [paths]}, "warn": [job names]} for manual jobs, from the in-memory JOBS. Read only."""
+    """{"remove": {job name: [paths]}, "warn": [job names], "retry": {job name: [paths]}} for manual jobs, from the in-memory JOBS.
+    retry = jobs already marked video_removed_at with video files left. Read only."""
     jobs_dir = Path(jobs_dir)
     now = now or datetime.utcnow()
     out = {"remove": {}, "warn": []}
-    for name, j in (jobs or {}).items():
+    out["retry"] = {}
+    for name, j in list((jobs or {}).items()):   # review: a copy, the live dict may change during the scan
         try:   # one bad job never stops the others
             j = j or {}
             d = jobs_dir / name
-            if (not d.is_dir() or j.get("source") == "relinx" or j.get("keep") or j.get("status") in BUSY_STATUSES
-                    or j.get("video_removed_at") or j.get("video_expired_at")):
+            if not d.is_dir() or j.get("source") == "relinx" or j.get("video_expired_at"):
+                continue
+            if j.get("video_removed_at"):   # review: a removal cut short (refused item, crash) is finished on a later run, no new notice
+                items = manual_video_items(d)
+                if items:
+                    out["retry"][name] = items
+                continue
+            if j.get("keep") or j.get("status") in BUSY_STATUSES:
                 continue
             idle_since = last_activity(d)
             if j.get("status") == "awaiting_approval":

@@ -15,6 +15,11 @@ MR10 awaiting_approval idle 40 days never warned (the 3 old test jobs): warned, 
 MR11 a job whose videos were removed: every operation refused (_acquire_job_lock)
 MR12 a job locked by a running operation: skipped this run
 MR13 already-removed job: not selected again (the partner rule never touches it: photos stay)
+MR14 (review) a removal cut short (a video left after the mark): finished on the next run, no new notice
+MR15 (review) an operation takes the lock between the check and the mark: mark undone, nothing removed
+MR16 (review) approve on a removed job: 410 with the message, before the rework gate
+MR17 (review) the warning on the operator page closes when the job is approved or its videos removed
+MR18 (review) "tieni" pressed after the selection: not removed
 """
 import json, os, sys, tempfile, time, types
 from datetime import datetime, timedelta
@@ -134,6 +139,47 @@ age("done31", 60)
 sel = R.select_expired_manual(A.JOBS_DIR, A.JOBS)
 check("MR13 removed job not selected again; partner rule ignores it",
       "done31" not in sel["remove"] and "done31" not in R.select_expired_partner(A.JOBS_DIR, A.JOBS) and kept("done31"), sel)
+
+# MR14
+(A.JOBS_DIR / "done31" / "clips" / "left.mp4").write_bytes(b"x")
+MAILS.clear(); removed, warned = run()
+check("MR14 cut-short removal finished, no new notice", mp4s("done31") == [] and MAILS == [] and kept("done31"), (mp4s("done31"), MAILS))
+# MR15
+make("race31", 31)
+real_save = A._save_job
+def save_and_lock(jid):
+    real_save(jid)
+    if jid == "race31" and A.JOBS["race31"].get("video_removed_at"):
+        A._JOB_LOCKS["race31"] = {"locked": True, "since": "x", "operation": "redo"}
+A._save_job = save_and_lock
+removed, warned = run()
+A._save_job = real_save; A._JOB_LOCKS.pop("race31", None)
+check("MR15 lock taken after the check: mark undone, nothing removed",
+      "race31" not in removed and len(mp4s("race31")) == 4 and not A.JOBS["race31"].get("video_removed_at")
+      and not json.loads((A.JOBS_DIR / "race31" / "job_meta.json").read_text()).get("video_removed_at"), removed)
+# MR16
+import asyncio
+from fastapi import HTTPException
+try:
+    asyncio.run(A.approve_job("await40", None, approval='{"approved_scenes": [0], "redo_scenes": []}')); code = None
+except HTTPException as e:
+    code, det = e.status_code, e.detail
+check("MR16 approve on a removed job -> 410 with the message", code == 410 and "30 giorni" in det, code)
+# MR17
+import operator_inbox as OI
+e = {"job_id": "x", "kind": "video_removal_warning"}
+check("MR17 warning resolves on approval or removal, open while waiting",
+      OI.is_resolved(e, {"status": "done"}) and OI.is_resolved(e, {"status": "awaiting_approval", "video_removed_at": "t"})
+      and not OI.is_resolved(e, {"status": "awaiting_approval"}))
+# MR18
+make("keepl31", 31)
+sel_real = R.select_expired_manual
+def sel_then_keep(*a, **k):
+    out = sel_real(*a, **k); A.JOBS["keepl31"]["keep"] = True; return out
+R.select_expired_manual = sel_then_keep
+removed, warned = run()
+R.select_expired_manual = sel_real
+check("MR18 tieni pressed after the selection: not removed", "keepl31" not in removed and len(mp4s("keepl31")) == 4, removed)
 
 print("RESULT: %d PASS / %d FAIL" % (sum(res), len(res) - sum(res)))
 sys.exit(0 if all(res) else 1)
