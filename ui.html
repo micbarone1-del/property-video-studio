@@ -2936,7 +2936,7 @@ async function redoSceneNew(cardIndex, sceneId) {
     });
     if (res.status === 409) {
       const e = await res.json();
-      showError(`⚠ ${detailText(e.detail)}`);
+      showError(detailText(e.detail));
       if (btn) { btn.disabled = false; btn.textContent = '↺ Rifai questa scena'; }
       return;
     }
@@ -2975,7 +2975,7 @@ async function addSceneNewSolid(file, sceneConfig) {
     const res = await authFetch(`${API_BASE}/jobs/${currentJobId}/scenes`, { method: 'POST', body: fd });
     if (res.status === 409) {
       const e = await res.json();
-      showError(`⚠ ${detailText(e.detail)}`);
+      showError(detailText(e.detail));
       return;
     }
     if (!res.ok) {
@@ -3988,7 +3988,11 @@ function showCostPanel(costData, type) {
 
 
 function showError(msg) {
-  errorMsg.innerHTML = `<div class="alert alert-error">⚠ ${msg}</div>`;
+  // 2026-12-21 (F8, register 307): the message goes in as TEXT, never as HTML (some server details repeat what the user typed). No caller passes markup.
+  const box = document.createElement('div');
+  box.className = 'alert alert-error';
+  box.textContent = '⚠ ' + (msg == null ? '' : msg);
+  errorMsg.replaceChildren(box);
 }
 
 

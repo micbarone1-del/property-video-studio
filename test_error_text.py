@@ -4,6 +4,7 @@ E2 a FastAPI 422 list for missing photos -> "foto non ricevute ..."
 E3 a 422 list for another field -> "Dato mancante o non valido: <field> (<msg>)"
 E4 an object / null / number never gives "[object Object]"
 E5 every place in ui.html that shows a server `detail` goes through detailText (no raw e.detail / data.detail / d.detail left)
+E6 (2026-12-21, register 307) showError writes the message as TEXT: markup typed by a user is shown, never run; one box, the old one replaced
 """
 import json, re, subprocess, sys
 ui = open("ui.html", encoding="utf-8").read()
@@ -29,4 +30,22 @@ chk("E4 object / null / number never [object Object]", out["E4a"] == "boom" and 
 raw = [l for l in ui.splitlines() if re.search(r"\b(e|data|d)\.detail\b", l) and "detailText(" not in l and "function detailText" not in l and "d.message || d.msg || d.detail" not in l]
 raw += [l for l in ui.splitlines() if re.search(r"\(await (r|res)\.json\(\)\)\.detail", l) and "detailText(" not in l]
 chk("E5 no raw server detail left in ui.html", not raw, raw[:3])
+se = ui[ui.index("function showError(msg)"):]
+se = se[:se.index("\n}\n") + 3]
+dom = """
+class El { constructor(t){ this.tag=t; this.children=[]; this.textContent=''; this.className=''; }
+  set innerHTML(v){ throw new Error('innerHTML used'); }
+  replaceChildren(...c){ this.children=c; } }
+const document = { createElement: t => new El(t) };
+const errorMsg = new El('div');
+"""
+js6 = dom + se + """
+showError('old'); showError('Brano sconosciuto: <img src=x onerror=alert(1)>');
+const b = errorMsg.children;
+console.log(JSON.stringify({n: b.length, cls: b[0].className, text: b[0].textContent}));
+showError(null); console.log(JSON.stringify({t: errorMsg.children[0].textContent}));
+"""
+o6 = [json.loads(x) for x in subprocess.run(["node", "-e", js6], capture_output=True, text=True, check=True).stdout.strip().splitlines()]
+chk("E6 showError writes text, not HTML; one box; null shows nothing after the sign",
+    o6[0] == {"n": 1, "cls": "alert alert-error", "text": "⚠ Brano sconosciuto: <img src=x onerror=alert(1)>"} and o6[1]["t"] == "⚠ ", o6)
 print("ALL PASS" if ok else "SOME FAIL"); sys.exit(0 if ok else 1)
