@@ -2064,3 +2064,12 @@ This session does not work on these; it records the results Michele passes on (D
 - Decision (Michele 2026-12-22, suggestion agreed): first finalise the walkthrough model in R&D; when its criteria are frozen, decide how to apply them to photo selection / Luma generation. Today's data (register 298, 300) show no effect of the angle on the current clips, so nothing changes in production meanwhile.
 - Level 0 corrections 2026-12-22 (register 308-309): F1 PREV-4 is DONE (register 279, released 2026-12-17), not "NON INIZIATO". F8 PREV-6: not needed now (0 clips with a different place in the 24 judged since 2026-12-04; 3 in all, all before 2026-11-10); re-check with F1. F8 plural room words: "camere"/"bagni" recognised since October; other plurals and the "una delle camere" guard not built, left until seen on a real video (Michele 2026-12-22 thought it done). F8 is closed except the three partner-API message decisions (register 306).
 - Correction 2026-12-21: F8 PHOTO-MIRROR-DUP is DONE, not "NON INIZIATO": register 186, PR 39, released 2026-12-09 (05e95c5); production listing_scraper.py has `photo_hash_of_bytes(..., mirrored=True)` (checked 2026-12-21). F8 (c) language check of the partner API messages: register 306, decisions for Michele (portrait refusal code, English technical errors, expires_at format).
+
+<!-- DOC-2026-12-24a -->
+### 2026-12-24 - after the 30-day rule and systemd (register 324)
+- DONE 2026-12-22 (measured on the first run, register 324): manual job videos removed after 30 idle days; one warning 7 days before for not approved ones.
+- TO WATCH: 2026-12-29 20:55 UTC onwards, the 3 warned TEST_batch_redo jobs (10e6e3b5, a49a2b7d, 0fb0ec48) lose their videos at the next daily run unless approved or kept.
+- TO WATCH: first pvs-deploy with the systemctl restart and the cgroup check.
+- NEW (low, log noise): the stale-mtime warning (item 32) fires for jobs whose job_meta.json our own code just wrote (removal mark, warning mark, keep). Possible fix: skip jobs with a recent known write, or retire the check. Not started; ask Michele before changing.
+- Optional (review S2, register 322): no watchdog for a hung server (systemd restarts only a crashed one). Not started.
+- FOV criterion for Luma: ON HOLD (Michele 2026-12-22) until R&D releases it.

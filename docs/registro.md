@@ -2176,3 +2176,12 @@ Declared: the R&D condition for LEARN-SEL-4 is "do not pick a narrower photo". N
 - `sudo pvs-keep` on 12940f6f, fc30cc6b, b263110d, 0db60b92, 0ad424d8, 14d49346: HTTP 200 keep true each; read back from production job_meta.json: keep True on all 6 + c032532b (already kept).
 - Docs: CLAUDE.md (three sudo commands; server under systemd, restart only with systemctl), ARCHITECTURE.md (systemd, deploy routine).
 - Declared: a crashed server now restarts by itself (measured once); the next pvs-deploy is the first with the new script (systemctl restart + cgroup check), to watch.
+
+## Block 324 - 2026-12-24 - First run of the 30-day video removal for manual jobs (read-only check, spend 0)
+- Michele merged PR 125 (docs). Checked production (read only): /tmp/property-video.log, job_meta.json, operator_inbox.json.
+- The daily cleanup ran on 2026-12-22 at 20:55 UTC (first run after the release of 120+121). Log: "[Cleanup] manual job ..." for 26d7a774 (14 items, 193.5 MB), a3e8fbb1 (14, 122.3 MB), e1dccbd4 (14, 194.6 MB), 6dddfd66 (14, 195.5 MB), 9615333c (4, 20.2 MB), b14f91cb (4, 23.0 MB); 0 refused, 0 failed each. Total about 749 MB.
+- On disk: those 6 jobs have status done, video_removed_at 2026-12-22T20:55, 0 mp4 left, photos kept (24, 24, 24, 24, 3, 3), job_meta.json kept. Exactly the 6 of the dry run (register 318); no other job is marked video_removed_at.
+- Warning: 10e6e3b5, a49a2b7d, 0fb0ec48 (TEST_batch_redo, awaiting_approval) have video_removal_warned_at 2026-12-22T20:55, videos still there (6 mp4 each). ONE mail sent ("Alert email sent", one line), inbox entry kind video_removal_warning, level action, subject "Video non approvati: cancellazione tra 7 giorni (3)". Their videos go at the first daily run after 2026-12-29 20:55 UTC unless approved or kept.
+- No "removed and not approved" notice: correct, all 6 removed jobs were done. Tracebacks in the log: 2, both old (lines 4558/4566 of 31730), none from the run.
+- Side effect seen: the existing stale-mtime warning (backlog item 32) now fires for jobs whose job_meta.json we just wrote ourselves (the removal mark, the warning mark, pvs-keep): 26d7a774, 10e6e3b5, a3e8fbb1, 12940f6f, 0ad424d8, fc30cc6b... Log noise only, no action taken by it. Noted in backlog, not changed.
+- Declared: the manual retention rule works on production as agreed (measured on its first run).

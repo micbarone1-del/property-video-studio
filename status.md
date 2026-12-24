@@ -1925,3 +1925,10 @@ NOT proven: end-to-end re-run of the same listing (not run); overlay prompt on a
   idempotency 10, webhook failure 10, media links 12, scene add/remove 5, partner end-to-end 20, load n=20 5). The 5 failures of the first run were test-side (fake started
   without a dummy mail sender; agencies not confirmed for pronunciation), fixed in PR 112. No app defect found.
 - R&D photo field of view (/opt/pvs-share/rnd/fov102.csv) vs clip QC and vs measured new area new_max (register 298, 300): no relation on production data.
+
+## 2026-12-22..24 (DOC-2026-12-24a) - releases 119-125, 30-day video removal, systemd (register 315-324)
+- Production 0d18618 docs only on top of 8383f3b (last code release 2026-12-22, register 323). Released 2026-12-22: PR 119 (portrait refusal sentence), PR 120+121 (manual job videos removed after 30 idle days; not approved = one warning 7 days before), PR 124 (systemd restart + pvs-keep). PR 122/123/125 documents.
+- 30-day rule first run 2026-12-22 20:55 UTC (register 324): videos of 6 done manual jobs removed (about 749 MB), photos and data kept; 3 TEST_batch_redo jobs warned by one mail, removal due after 2026-12-29 20:55 UTC.
+- Server under systemd since 2026-12-22 (property-video.service, Restart=always): crash test once, back in 25 s. pvs-deploy now restarts through systemctl: NOT used yet (next release is the first).
+- "Tieni" (keep) set by Claude with `sudo pvs-keep` on the 6 Relinx high-resolution accepted videos (+ c032532b already kept), read back from disk.
+- Photo angle (FOV) as a Luma selection criterion: ON HOLD by Michele's decision (2026-12-22) until R&D hands it over.
