@@ -11,7 +11,7 @@ partner CRM (Relinx / GIAL). One server, one operator (Michele), Claude as the m
 
 ## 2. Runtime
 - One FastAPI app: `api_server.py` (5018 lines; routes, job state, pipelines) + one single-page UI `ui.html` (+ `operator_page.html`).
-  Started with `./start.sh` (screen session `property-video`, port 8000). Hostinger VPS, folder `/var/www/property-video-studio`.
+  Run by systemd (`property-video.service` = `start.sh --foreground`, screen session `property-video`, port 8000, Restart=always; since 2026-12-22, register 322-323). Hostinger VPS, folder `/var/www/property-video-studio`.
   A second, unrelated codebase lives elsewhere on the same server and must never be touched.
 - Job state: in-memory dict `JOBS` persisted to `jobs/<job_id>/job_meta.json` (`_save_job`). One job = one folder:
   `images/ enhanced/ audio/ clips/ narration.mp3 Property_final.mp4 job_meta.json`.
@@ -79,7 +79,7 @@ Tests: 177 `test_*.py` / `.js` files, each prints PASS/FAIL lines; run the file 
 - Why a decision was made: backlog.md (search the feature), status.md (what is deployed and what is NOT proven).
 - Risk and tests: AUTOMATION_TEST_PLAN.md (FMEA, control plan), QUALITY_CRITERIA.md, V2_TEST_PLAN.md.
 - Deploy routine: commit and push to GitHub, `git pull --no-rebase` on the server, grep check that the change landed, `py_compile` / `node --check`,
-  `./start.sh` only when no job is running, then the PASS/FAIL tests, then update the docs.
+  restart (`sudo pvs-deploy` = `systemctl restart property-video`) only when no job is running, then the PASS/FAIL tests, then update the docs.
 
 ## 7. Known weaknesses (open, see backlog.md)
 Clip QC misses rotation and hallucinations (high priority); rework on existing jobs needs restart-assembly, replace-photo, arrows and a narration sync gate;
